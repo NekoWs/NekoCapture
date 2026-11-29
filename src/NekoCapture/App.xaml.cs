@@ -28,6 +28,7 @@ public partial class App : Application
     const string MsgOcr = "NekoCapture_Ocr";
     const string MsgWelcome = "NekoCapture_Welcome";
     const string MsgPicker = "NekoCapture_Picker";
+    const string MsgTrayMenu = "NekoCapture_TrayMenu";
     /// <summary>合成一次组合键的按下与抬起。wParam = 主键 VK | 修饰键位 <<8，lParam = 按住毫秒数。</summary>
     const string MsgSynthetic = "NekoCapture_Synthetic";
     /// <summary>把一次裸键直投当前编辑器的分派表。wParam = 虚拟键码。</summary>
@@ -319,6 +320,13 @@ public partial class App : Application
                 catch (Exception ex) { Core.Trace.Log("freezetest fail: " + ex); }
             }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
+
+        // 第一次选区冷启动要初始化 WPF 全屏合成、字体与大图纹理，实测多付一百多毫秒。
+        // 所有启动命令都处理完、界面空闲后再预热：正常按热键时只付抓屏与复用窗口，
+        // 首次与后续都能控制在 100ms 内；带会打开窗口的启动参数时跳过，避免拖慢它们。
+        if (!e.Args.Any(a => LaunchWindows.Contains(a, StringComparer.OrdinalIgnoreCase)))
+            _ = Dispatcher.BeginInvoke(() => Services.AppHost.Current.Controller.WarmPicker(),
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
     /// <summary>摆出滚动截图三件套（取景层 / 实时预览 / 控制条）并喂一张合成长图，供截图审查；不启动真实滚动捕获。</summary>
@@ -402,6 +410,14 @@ public partial class App : Application
         return null;
     }
 
+    /// <summary>会立即打开窗口的启动开关：这类启动不做选区预热，预热占的界面线程只会拖慢它们。</summary>
+    static readonly string[] LaunchWindows =
+    {
+        "--settings", "--help", "--edit-last", "--edit-last-video", "--scroll", "--delay", "--pin-clip",
+        "--pause-toggle", "--ocr", "--welcome", "--picker", "--tray-menu", "--scroll-hint", "--editor",
+        "--pin", "--record-test", "--scrollpreview", "--wincap", "--freezetest",
+    };
+
     static readonly (string Flag, string Msg)[] Forwarded =
     {
         ("--settings", MsgOpenSettings), ("--help", MsgOpenHelp), ("--edit-last", MsgEditLast),
@@ -409,7 +425,7 @@ public partial class App : Application
         ("--scroll", MsgScroll), ("--delay", MsgDelay), ("--pin-clip", MsgPinClip),
         ("--pause-toggle", MsgPauseToggle), ("--ocr", MsgOcr), ("--synthetic", MsgSynthetic),
         ("--editorkey", MsgEditorKey), ("--welcome", MsgWelcome),
-        ("--picker", MsgPicker),
+        ("--picker", MsgPicker), ("--tray-menu", MsgTrayMenu),
     };
 
     /// <summary>弹首启欢迎卡，只看不写：不置 <c>FirstRunHintShown</c>，脚本可以反复叫出来截图审查。</summary>
@@ -437,6 +453,8 @@ public partial class App : Application
                 (MsgOcr,          (_, _) => OnUi(() => Services.AppHost.Current.Controller.OcrStoredStill())),
                 (MsgWelcome,      (_, _) => OnUi(ShowWelcomeCard)),
                 (MsgPicker,       (_, _) => OnUi(() => Services.AppHost.Current.Controller.BeginScopeSelection())),
+                (MsgTrayMenu,     (_, l) => OnUi(() => Services.AppHost.Current.Tray.ShowMenu(
+                    l == IntPtr.Zero ? Environment.TickCount64 : l.ToInt64()))),
                 (MsgSynthetic,    SynthesizeChord),
                 (MsgEditorKey,    (w, _) => OnUi(() => FeedEditorKey((int)w.ToInt64()))),
             });
@@ -498,6 +516,7 @@ public partial class App : Application
             IntPtr w = IntPtr.Zero, l = IntPtr.Zero;
             if (msg == MsgSynthetic && !TryEncodeChord(args, out w, out l)) return;
             if (msg == MsgEditorKey && !TryEncodeVk(args, out w)) return;
+            if (msg == MsgTrayMenu) l = new IntPtr(Environment.TickCount64);
             PostToSink(msg, w, l);
             return;
         }

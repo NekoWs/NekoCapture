@@ -92,11 +92,13 @@ public sealed partial class CaptureController : IDisposable
         // 只在捕获收尾时消费该设置会让"拨了没反应"，用户只能判定开关是坏的。
         _settings.Changed += () =>
         {
+            EnsurePickerShellCurrent();
             bool on = _settings.Current.AlwaysShowRegionOutline;
             if (on == _outlineOn) return;
             _outlineOn = on;
             if (on) ShowOutlineIfStored(); else HideOutline();
         };
+        Theme.Changed += EnsurePickerShellCurrent;
     }
 
     bool _outlineOn;   // 上次已应用的「常显轮廓」开关态（Changed 边沿检测用）
@@ -145,6 +147,33 @@ public sealed partial class CaptureController : IDisposable
     /// <summary>打开选区，产物由选区开关决定。</summary>
     public void BeginScopeSelection() => BeginChain(new[] { GestureActions.Select }, Array.Empty<string>());
 
+    /// <summary>按当前设置创建选区窗；正式打开与启动预热共用同一组参数，预热才代表真实首帧成本。</summary>
+    /// <param name="monitor">选区窗覆盖的显示器。</param>
+    /// <param name="frozen">开框瞬间的整屏定格帧；null = 实时模式或抓取失败。</param>
+    /// <param name="source">定格帧已转换的 WPF 位图；可在后台线程预先转换。</param>
+    /// <param name="initialRecordMode">初始是否为录制模式。</param>
+    /// <param name="showModeSwitch">是否显示截图与录制模式按钮。</param>
+    /// <param name="warmup">true = 只渲染首帧，不接管全局键与窗口预抓。</param>
+    /// <returns>尚未显示的选区窗。</returns>
+    RegionPickerWindow CreatePicker(MonitorInfo monitor, CapturedFrame? frozen,
+        System.Windows.Media.Imaging.BitmapSource? source, bool initialRecordMode,
+        bool showModeSwitch, bool warmup)
+    {
+        var s = _settings.Current;
+        var picker = new RegionPickerWindow(monitor,
+            existing: s.ShowLastRegion ? StoredRegion()?.Bounds : null,
+            snapContent: s.SnapContentArea, magnifier: s.PickerMagnifier,
+            colorFormat: Core.ColorFormat.Parse(s.ColorCopyFormat),
+            windowCapture: true, freeze: s.FreezeOnSelect,
+            pregrabMax: s.WindowCaptureEnabled ? s.FreezePregrabMaxWindows : 0,
+            windowShadow: s.WindowCaptureShadow, frozenScreen: frozen,
+            rightClickCancel: s.PickerRightClickCancel, recordMode: initialRecordMode,
+            showModeSwitch: true, snapDwellMs: s.SnapDwellMs, snapLastRegion: s.SnapLastRegion,
+            warmup: warmup, frozenSource: source);
+        picker.ShowModeSwitch(showModeSwitch);
+        return picker;
+    }
+
     async Task OpenChainPickerAsync(RunContext context, bool initialRecordMode, bool showModeSwitch = true)
     {
         CloseEditor();
@@ -153,22 +182,28 @@ public sealed partial class CaptureController : IDisposable
         State = Phase.SelectingScope;
         CaptureToast.DismissCurrent();
         HideOutline();
-        var frozen = _settings.Current.FreezeOnSelect ? await BackgroundWork.Run(() => LiveCapture.Grab(monitor.Bounds)) : null;
+        long tGrab = Environment.TickCount64;
+        // 4K 全屏 BitBlt 在界面线程上要 30–50 ms；放到独立线程后，同一段时间还能并行复用窗口。
+        // 位图转换也在后台做：33 MB 的 BitmapSource 不能在 Show 前再占用界面线程。
+        var grab = _settings.Current.FreezeOnSelect
+            ? Task.Factory.StartNew(() =>
+                {
+                    var frame = LiveCapture.Grab(monitor.Bounds);
+                    System.Windows.Media.Imaging.BitmapSource? image = null;
+                    if (frame != null) try { image = BgraImage.ToSource(frame); } catch { }
+                    return (frame, image);
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+            : Task.FromResult<(CapturedFrame? Frame, System.Windows.Media.Imaging.BitmapSource? Image)>((null, null));
+        var (frozen, source) = await grab;
+        Trace.Log($"picker frozen dt={Environment.TickCount64 - tGrab}ms");
         if (_disposed || context.Cancelled)
         {
             _selectionCompletion?.TrySetResult(false);
             if (!_disposed) State = Phase.Idle;
             return;
         }
-        _picker = new RegionPickerWindow(monitor,
-            existing: _settings.Current.ShowLastRegion ? StoredRegion()?.Bounds : null,
-            snapContent: _settings.Current.SnapContentArea, magnifier: _settings.Current.PickerMagnifier,
-            colorFormat: Core.ColorFormat.Parse(_settings.Current.ColorCopyFormat),
-            windowCapture: true, freeze: _settings.Current.FreezeOnSelect,
-            pregrabMax: _settings.Current.WindowCaptureEnabled ? _settings.Current.FreezePregrabMaxWindows : 0,
-            windowShadow: _settings.Current.WindowCaptureShadow, frozenScreen: frozen,
-            rightClickCancel: _settings.Current.PickerRightClickCancel, recordMode: initialRecordMode,
-            showModeSwitch: showModeSwitch, snapDwellMs: _settings.Current.SnapDwellMs, snapLastRegion: _settings.Current.SnapLastRegion);
+        long tBuild = Environment.TickCount64;
+        _picker = AcquirePicker(monitor, frozen, source, initialRecordMode, showModeSwitch);
         var selectionCompletion = _selectionCompletion;
         _picker.Result += async (region, hwnd) =>
         {
@@ -208,8 +243,10 @@ public sealed partial class CaptureController : IDisposable
                 selectionCompletion?.TrySetResult(false);
             }
         };
+        Trace.Log($"picker built dt={Environment.TickCount64 - tBuild}ms");
+        long tShow = Environment.TickCount64;
         _picker.Show();
-        Trace.Log("chain picker open");
+        Trace.Log($"picker shown dt={Environment.TickCount64 - tShow}ms");
     }
     #endregion
 
@@ -375,6 +412,7 @@ public sealed partial class CaptureController : IDisposable
         _recBadgeTimer?.Stop();
         _outline?.HideSilently(); _outline?.Close(); _outline = null;
         if (_picker != null) { _picker.Close(); _picker = null; }
+        if (_pickerShell != null) { _pickerShell.Close(); _pickerShell = null; }
         if (_recordCompletion != null) DismissRecordPanel();
         ReleaseRecording();
         RestoreAutoCursor();

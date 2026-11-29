@@ -58,7 +58,7 @@ public sealed partial class TrayService
         var anchor = new Window
         {
             Width = 1, Height = 1, WindowStyle = WindowStyle.None, AllowsTransparency = true,
-            Background = System.Windows.Media.Brushes.Transparent, ShowInTaskbar = false, ShowActivated = true,
+            Background = System.Windows.Media.Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false,
             Topmost = true,
         };
         anchor.Resources[SystemParameters.MenuPopupAnimationKey] = PopupAnimation.None;
@@ -93,6 +93,16 @@ public sealed partial class TrayService
         menu.ApplyTemplate();
         menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         menu.Arrange(new Rect(menu.DesiredSize));
+        // 菜单锚窗第一次 Show 要创建 HWND 与 DWM 表面。空闲时在屏外走一遍显示/隐藏，
+        // 正式右键只把锚点移到鼠标处再 Show；否则第一次菜单要多等一次窗口初始化。
+        if (!menu.IsOpen && !anchor.IsVisible)
+        {
+            var handle = new WindowInteropHelper(anchor).EnsureHandle();
+            Win32.SetWindowPos(handle, IntPtr.Zero, -20000, -20000, 1, 1,
+                Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+            anchor.Show();
+            anchor.Hide();
+        }
     }
 
     /// <summary>立即在鼠标处打开已准备的托盘菜单。</summary>

@@ -146,6 +146,7 @@ public sealed partial class LiveCapture : IDisposable
                 }
 
                 IntPtr old = Win32.SelectObject(_stageDc, _stageBmp);
+                long tBlt = Environment.TickCount64;
                 try
                 {
                     if (!Win32.BitBlt(_stageDc, 0, 0, region.W, region.H, hsrc, region.X, region.Y,
@@ -161,9 +162,12 @@ public sealed partial class LiveCapture : IDisposable
                 {
                     if (old != IntPtr.Zero) Win32.SelectObject(_stageDc, old);
                 }
+                long bltDone = Environment.TickCount64;
                 // 马上被整块覆盖：不初始化，省掉十几 MB 的零填充
                 var dst = System.GC.AllocateUninitializedArray<byte>((int)((long)region.W * region.H * 4));
                 System.Runtime.InteropServices.Marshal.Copy(_stageBits, dst, 0, dst.Length);
+                if (TraceGrab)
+                    NekoCapture.Core.Trace.Log($"grab dt={bltDone - tBlt}ms copy={Environment.TickCount64 - bltDone}ms {region.W}x{region.H}");
                 return new CapturedFrame { Bgra = dst, W = region.W, H = region.H, TimeMs = 0 };
             }
         }
@@ -172,6 +176,9 @@ public sealed partial class LiveCapture : IDisposable
             Win32.ReleaseDC(IntPtr.Zero, hsrc);
         }
     }
+
+    /// <summary>抓屏分阶段耗时诊断；默认关闭，只用于排查 4K 下的 BitBlt/拷贝成本。</summary>
+    static readonly bool TraceGrab = Environment.GetEnvironmentVariable("NC_TRACE_GRAB") == "1";
 
     // 暂存位图：只在 Grab 内部用，按尺寸缓存
     static readonly object StageLock = new();

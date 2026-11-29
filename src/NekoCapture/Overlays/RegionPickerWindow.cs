@@ -32,6 +32,7 @@ public sealed partial class RegionPickerWindow : Window
     private readonly bool _windowCapture; // 点吸附窗口时走「真·窗口截图」
     private readonly bool _magnifier;
     private readonly bool _freeze;
+    private bool _warmup;
     readonly bool _showModeSwitch;
 
     /// <summary>整屏定格帧在建窗时就已到手 → 本窗按不透明全屏窗实现，不做分层透明窗。</summary>
@@ -73,7 +74,7 @@ public sealed partial class RegionPickerWindow : Window
                 Dispatcher.BeginInvoke(() =>
                 {
                     _snap = src; _snapBgra = f.Bgra; _snapW = f.W; _snapFrame = f;
-                    if (_freezeBg != null) _freezeBg.Source = src;
+                    if (_freezeBg != null) { _freezeBg.Source = src; _freezeBg.Opacity = 1; }
                     Core.Trace.Log($"picker freeze snapshot ready ({mon.W}x{mon.H}) heap={GC.GetTotalMemory(false) >> 20}MB");
                 });
             }
@@ -200,8 +201,11 @@ public sealed partial class RegionPickerWindow : Window
     /// <param name="showModeSwitch">是否显示截图与录制模式按钮。</param>
     /// <param name="snapDwellMs">控件吸附停留毫秒数；0 表示不等待。</param>
     /// <param name="snapLastRegion">是否吸附到上次选区及其边缘。</param>
-    public RegionPickerWindow(MonitorInfo monitor, RectI? existing, bool snapContent = false, bool magnifier = false, Core.ColorCopyFormat colorFormat = Core.ColorCopyFormat.Hex, bool windowCapture = false, bool freeze = false, int pregrabMax = 0, bool windowShadow = false, CapturedFrame? frozenScreen = null, bool recordMode = false, bool rightClickCancel = true, bool showModeSwitch = true, int snapDwellMs = 25, bool snapLastRegion = true)
+    /// <param name="warmup">true = 启动期离屏预热：只走视觉树与首帧渲染，不接管全局键、不启动巡检与窗口预抓。</param>
+    /// <param name="frozenSource">冻结帧已转换的 WPF 位图；给了就不在界面线程再转一次 4K 像素。</param>
+    public RegionPickerWindow(MonitorInfo monitor, RectI? existing, bool snapContent = false, bool magnifier = false, Core.ColorCopyFormat colorFormat = Core.ColorCopyFormat.Hex, bool windowCapture = false, bool freeze = false, int pregrabMax = 0, bool windowShadow = false, CapturedFrame? frozenScreen = null, bool recordMode = false, bool rightClickCancel = true, bool showModeSwitch = true, int snapDwellMs = 25, bool snapLastRegion = true, bool warmup = false, System.Windows.Media.Imaging.BitmapSource? frozenSource = null)
     {
+        _warmup = warmup;
         _showModeSwitch = showModeSwitch;
         // 覆盖层不需要文本输入：禁用输入法，避免拼音拦截快捷键
         InputMethod.SetIsInputMethodEnabled(this, false);
@@ -222,11 +226,15 @@ public sealed partial class RegionPickerWindow : Window
         // 定格帧在建窗前就到手 → 本窗不必分层透明：整屏已被这一帧盖住，暗化交给遮罩层。
         // AllowsTransparency 强制软件合成，4K 全屏每一帧都在 CPU 上过一遍；不透明窗走硬件合成，
         // 且窗口出现即有完整画面，不必先见桌面再等定格帧盖上。整屏像素表面两种窗都要付，省不掉。
-        _opaqueFreeze = freeze && frozenScreen != null;
-        if (frozenScreen != null)
+        _opaqueFreeze = freeze && (frozenScreen != null || frozenSource != null);
+        if (frozenScreen != null || frozenSource != null)
         {
-            _snapFrame = frozenScreen; _snapBgra = frozenScreen.Bgra; _snapW = frozenScreen.W;
-            try { _snap = Services.BgraImage.ToSource(frozenScreen); } catch { _snap = null; }
+            _snapFrame = frozenScreen;
+            _snapBgra = frozenScreen?.Bgra;
+            _snapW = frozenScreen?.W ?? 0;
+            _snap = frozenSource;
+            if (_snap == null && frozenScreen != null)
+                try { _snap = Services.BgraImage.ToSource(frozenScreen); } catch { _snap = null; }
         }
         // 没有现成定格帧时，全屏快照在 Show 之后异步抓（见 SourceInitialized）：打开关键路径上没有 4K BitBlt。
         // 本窗默认设 WDA_EXCLUDEFROMCAPTURE（见 SourceInitialized）：抓取时即便遮罩已渲染也拍不到本窗，像素颜色仍真实。
@@ -254,15 +262,18 @@ public sealed partial class RegionPickerWindow : Window
             // 放大镜改每次移动实时小区域重抓（跟画面）。定格+窗口截图都开时，后台按 Z 序预抓可见窗口干净画面。
             if (_freeze)
             {
-                if (!_opaqueFreeze) StartFreezeSnapshot();
-                if (_windowCapture && _pregrabMax > 0) DeferWindowPregrab();
+                if (!_opaqueFreeze && !_warmup) StartFreezeSnapshot();
+                if (!_warmup && _windowCapture && _pregrabMax > 0) DeferWindowPregrab();
             }
             // 分层窗（AllowsTransparency）没有黑首帧问题，绝不能屏外停放：
             // 本窗 Left/Top 在 Loaded 才赋值，Park 抓到的 home=NaN，回写 NaN 会让系统级联位兜底（实测偏移 266,266，提示被推出屏外）
             // 定格模式下窗底就是那一帧画面，与按键前的屏幕完全相同——渐显反而让整屏暗、亮一次。
             // 只有分层窗（没有定格帧）才需要它盖住首帧。
-            if (!_opaqueFreeze) Core.Fluent.FadeIn(this, Core.Fluent.Motion.QuickMs);
-            else Opacity = 1;
+            if (!_warmup)
+            {
+                if (!_opaqueFreeze) Core.Fluent.FadeIn(this, Core.Fluent.Motion.QuickMs);
+                else Opacity = 1;
+            }
         };
         {
             var swOpen = System.Diagnostics.Stopwatch.StartNew();
@@ -345,15 +356,9 @@ public sealed partial class RegionPickerWindow : Window
         rootGrid.Children.Add(_hint);
         Content = rootGrid;
 
-        Loaded += (_, _) => { _topTimer.Start(); StartPointerUpdates(); };
         Closed += (_, _) =>
         {
-            _topTimer.Stop();
-            StopPointerUpdates();
-            // 控制器在关闭回调后读取预抓缓存，缓存随窗口实例释放。
-            Services.HotkeyManager.PickerActive = false;
-            Services.HotkeyManager.PickerNudgeKey = null;
-            Services.HotkeyManager.PickerKey = null; // 清零全局键拦截，绝不泄漏成失灵后无人重挂
+            EndSession();
             var sf = _snapFrame;
             ReclaimAfterClose((sf != null ? (long)sf.W * sf.H * 4 : 0) + System.Threading.Interlocked.Read(ref _pregrabBytes));
         };
@@ -364,10 +369,13 @@ public sealed partial class RegionPickerWindow : Window
             var tr = VisualTreeHelper.GetDpi(this);
             sx = tr.DpiScaleX; sy = tr.DpiScaleY;
 
-            Left = _monitorPhys.X / sx;
-            Top = _monitorPhys.Y / sy;
-            Width = _monitorPhys.W / sx;
-            Height = _monitorPhys.H / sy;
+            if (!_warmup)
+            {
+                Left = _monitorPhys.X / sx;
+                Top = _monitorPhys.Y / sy;
+                Width = _monitorPhys.W / sx;
+                Height = _monitorPhys.H / sy;
+            }
 
             // 挖洞遮罩：用 Path 奇偶填充
             _spotPath = new Path
@@ -516,9 +524,7 @@ public sealed partial class RegionPickerWindow : Window
                 st.BeginAnimation(ScaleTransform.ScaleYProperty, MaskAnim(1, 190, 90));
             }
             // 这里不 Activate、不抢键盘焦点——选区窗是非激活窗，键由 HotkeyManager 全局钩子代收（见 OnPickerKey）。
-            AttachNudgeKeys();
-            Services.HotkeyManager.PickerActive = true;
-            Services.HotkeyManager.PickerKey = OnPickerKey;
+            if (!_warmup) StartSession();
         };
 
         // 选区窗没有 WPF KeyDown 处理：非激活窗（WS_EX_NOACTIVATE）收不到路由键事件，

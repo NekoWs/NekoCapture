@@ -280,9 +280,11 @@ public sealed partial class RegionPickerWindow : Window
     private void Finish(RectI? region, IntPtr windowHwnd)
     {
         if (_finished) return;
+        var result = Result;
+        Result = null;
         _finished = true;
-        Result?.Invoke(region, windowHwnd);
-        Close();
+        result?.Invoke(region, windowHwnd);
+        Dismiss();
     }
 
     /// <summary>按点击点与 Z 序选择完整窗口，使用 DWM 外框并保留句柄；窗口其他部分被遮挡不影响本体捕获。</summary>

@@ -25,7 +25,9 @@ internal static class ResidentBridge
     private static DispatcherTimer? _idle;
     private static bool _saving, _retiring, _idlePrepared;
     private static long _nextMemoryCheck;
-    private const long WarmWorkerBudget = 88L << 20;
+    // 正常使用不因待机内存重建界面进程：重建后的第一次热键要重新冷启动（实测 270 ms 以上），
+    // 与「随时按热键立即响应」冲突。只保留一个极高的硬上限兜底，异常泄漏才会走到重建。
+    private const long HardWorkerBudget = 1L << 30;
     private static long _activity, _quietSince;
     private static SettingsService? _settings;
 
@@ -74,7 +76,7 @@ internal static class ResidentBridge
     private static string[] StartupRequest(string[] arguments)
     {
         string[] flags = ["--settings", "--help", "--edit-last", "--edit-last-video", "--scroll", "--delay", "--pin-clip", "--pause-toggle",
-            "--ocr", "--welcome", "--picker", "--tray-menu", "--editor", "--pin"];
+            "--ocr", "--welcome", "--picker", "--tray-menu", "--editor", "--pin", "--run-binding"];
         int index = Array.FindIndex(arguments, argument => flags.Contains(argument));
         if (Environment.GetEnvironmentVariable("NC_TEST_NO_FG") == "1")
         {
@@ -156,12 +158,16 @@ internal static class ResidentBridge
         if (!IsWorker || _retiring || ResidentProtocol.Receive(sender, payload, ResidentPath) is not { } arguments) return false;
         _activity++; _quietSince = Environment.TickCount64;
         _idlePrepared = false;
+        // 窗口入口与热键入口不等会话保存：保存的是上一份产物的元数据，和打开选区/菜单无关。
+        // 让它们走 Send 并立即执行，用户不必为后台写盘多等一拍。
+        bool immediate = arguments.FirstOrDefault() is "--tray-menu" or "--picker" or "--run-binding"
+            or "--run-trigger" or "--settings" or "--help" or "--scroll" or "--delay" or "--pin-clip"
+            or "--pause-toggle" or "--welcome" or "--resident-welcome" or "--editor" or "--pin";
         Application.Current.Dispatcher.BeginInvoke(() =>
         {
-            if (arguments.FirstOrDefault() == "--tray-menu") Execute(arguments);
-            else if (_saving) Deferred.Enqueue(() => Execute(arguments));
-            else Execute(arguments);
-        }, arguments.FirstOrDefault() == "--tray-menu" ? DispatcherPriority.Send : DispatcherPriority.Normal);
+            if (immediate || !_saving) Execute(arguments);
+            else Deferred.Enqueue(() => Execute(arguments));
+        }, immediate ? DispatcherPriority.Send : DispatcherPriority.Normal);
         return true;
     }
 
@@ -233,12 +239,15 @@ internal static class ResidentBridge
         bool visible = Application.Current.Windows.Cast<Window>().Any(window => window.IsVisible);
         if (visible || Busy) { _quietSince = Environment.TickCount64; _idlePrepared = false; return; }
         if (Environment.TickCount64 - _quietSince < 3000) return;
+        // 冷启动时若首个命令先到，预热会被捕获状态跳过；之后回到空闲就补一次，
+        // 让下一击重新走已渲染的选区壳。
+        AppHost.Current.Controller.WarmPicker();
         if (_idlePrepared)
         {
             if (Environment.TickCount64 < _nextMemoryCheck) return;
-            _nextMemoryCheck = Environment.TickCount64 + 15000;
+            _nextMemoryCheck = Environment.TickCount64 + 60000;
             using var process = Process.GetCurrentProcess();
-            if (process.PrivateMemorySize64 > WarmWorkerBudget)
+            if (process.PrivateMemorySize64 > HardWorkerBudget)
             { _idle?.Stop(); _retiring = true; Application.Current.Shutdown(); }
             return;
         }
