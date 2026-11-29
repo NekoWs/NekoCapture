@@ -23,6 +23,7 @@ public sealed partial class CaptureController
         FallbackPolicy fallback = FallbackPolicy.Stop)
     {
         if (_disposed || _updateReserved) return;
+        NoteActivity();
         ChainCaptureTarget(chain).BeginChainCore(chain, onFail, fallback);
     }
 

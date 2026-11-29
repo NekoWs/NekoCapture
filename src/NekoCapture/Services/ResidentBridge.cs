@@ -165,6 +165,7 @@ internal static class ResidentBridge
             or "--pause-toggle" or "--welcome" or "--resident-welcome" or "--editor" or "--pin";
         Application.Current.Dispatcher.BeginInvoke(() =>
         {
+            EnsureIdleTimer();
             if (immediate || !_saving) Execute(arguments);
             else Deferred.Enqueue(() => Execute(arguments));
         }, immediate ? DispatcherPriority.Send : DispatcherPriority.Normal);
@@ -176,12 +177,20 @@ internal static class ResidentBridge
     internal static void RunTrayAction(Action action)
     {
         _activity++; _quietSince = Environment.TickCount64; _idlePrepared = false;
+        EnsureIdleTimer();
         if (_saving) Deferred.Enqueue(action); else action();
+    }
+
+    /// <summary>空闲整理完成后停掉 500 ms 检查，让进程真正静下来；下一次入口再唤醒。</summary>
+    private static void EnsureIdleTimer()
+    {
+        if (_idle is { IsEnabled: false }) _idle.Start();
     }
 
     private static void Execute(string[] arguments)
     {
         var host = AppHost.Current;
+        host.Controller.NoteActivity();
         string command = arguments.FirstOrDefault() ?? "";
         switch (command)
         {
@@ -262,6 +271,7 @@ internal static class ResidentBridge
                 { _idle?.Stop(); _retiring = true; Application.Current.Shutdown(); return; }
                 Memory.Reclaim(); _idlePrepared = true;
                 _nextMemoryCheck = Environment.TickCount64 + 15000;
+                _idle?.Stop();
                 Trace.Log("resident idle-ready");
                 return;
             }
@@ -275,7 +285,11 @@ internal static class ResidentBridge
         while (Deferred.TryDequeue(out var request)) request();
     }
 
-    private static bool Busy => !AppHost.Current.Controller.CanSuspend || BackgroundWork.Busy || VideoComponentInstall.AnyBusy;
+    internal static bool Busy => !AppHost.Current.Controller.CanSuspend
+        || BackgroundWork.Busy || VideoComponentInstall.AnyBusy;
+
+    /// <summary>常驻会话正在写盘；此时清空工作集会让保存线程与产物页一起换出。</summary>
+    internal static bool Saving => _saving;
 
     /// <summary>同步运行时暂停状态；仅传递布尔状态，不传递按键。</summary>
     /// <param name="paused">是否暂停全局手势。</param>

@@ -99,6 +99,13 @@ public sealed partial class CaptureController : IDisposable
             if (on) ShowOutlineIfStored(); else HideOutline();
         };
         Theme.Changed += EnsurePickerShellCurrent;
+        _nextTrim = Environment.TickCount64 + 15000;
+        // 用较长的单拍计时器：每秒唤醒本身会把调度器代码页重新带回工作集，
+        // 15 秒检查一次才能让空闲进程真正停在接近 1 MB。
+        _trimTimer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(15) };
+        _trimTimer.Tick += (_, _) => TrimWorkingSetIfIdle();
+        _trimTimer.Start();
     }
 
     bool _outlineOn;   // 上次已应用的「常显轮廓」开关态（Changed 边沿检测用）
@@ -410,6 +417,7 @@ public sealed partial class CaptureController : IDisposable
         ScrollCancel();
         DelayCancel();
         _recBadgeTimer?.Stop();
+        _trimTimer?.Stop(); _trimTimer = null;
         _outline?.HideSilently(); _outline?.Close(); _outline = null;
         if (_picker != null) { _picker.Close(); _picker = null; }
         if (_pickerShell != null) { _pickerShell.Close(); _pickerShell = null; }

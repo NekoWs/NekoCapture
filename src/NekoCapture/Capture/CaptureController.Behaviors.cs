@@ -26,6 +26,7 @@ public sealed partial class CaptureController
     public void BeginBehavior(BehaviorGraph graph, string entryId, string bindingId)
     {
         if (_disposed || _updateReserved || !graph.IsValid(entryId) || graph.Flow(entryId) == null) return;
+        NoteActivity();
         BehaviorCaptureTarget(graph, entryId, bindingId).BeginBehaviorCore(graph, entryId, bindingId);
     }
 

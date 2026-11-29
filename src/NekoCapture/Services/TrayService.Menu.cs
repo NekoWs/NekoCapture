@@ -106,7 +106,11 @@ public sealed partial class TrayService
     }
 
     /// <summary>立即在鼠标处打开已准备的托盘菜单。</summary>
-    public void ShowMenu() => ShowMenu(Environment.TickCount64);
+    public void ShowMenu()
+    {
+        _host.Controller.NoteActivity();
+        ShowMenu(Environment.TickCount64);
+    }
 
     /// <summary>打开菜单并记录从原始右键请求开始的耗时。</summary>
     /// <param name="requestedAt">原始请求的系统单调毫秒时间。</param>

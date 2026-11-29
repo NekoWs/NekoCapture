@@ -12,6 +12,35 @@ public sealed partial class CaptureController
     private bool _warmupDone;
     private RegionPickerWindow? _pickerShell;
     private string _pickerShellKey = "";
+    private System.Windows.Threading.DispatcherTimer? _trimTimer;
+    private long _nextTrim;
+
+    /// <summary>把最近一次用户活动推迟到下一次空闲工作集整理之后，避免刚用过的窗口资源被立刻换出。</summary>
+    internal void NoteActivity() => _nextTrim = Environment.TickCount64 + 15000;
+
+    /// <summary>
+    /// 界面完全空闲时清空本进程工作集：任务管理器的「内存」降到接近 0，
+    /// 私有提交不变，页面留在 standby；下一次捕获/菜单从软缺页恢复。
+    /// </summary>
+    private void TrimWorkingSetIfIdle()
+    {
+        if (_disposed || State != Phase.Idle) return;
+        if (Environment.TickCount64 < _nextTrim) return;
+        if (ResidentBridge.Busy || ResidentBridge.Saving) return;
+        var app = System.Windows.Application.Current;
+        if (app == null || app.Windows.Cast<System.Windows.Window>().Any(window => window.IsVisible)) return;
+        _nextTrim = Environment.TickCount64 + 15000;
+        long before = 0;
+        try { using var process = System.Diagnostics.Process.GetCurrentProcess(); before = process.WorkingSet64; } catch { }
+        Memory.TrimWorkingSet();
+        try
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            process.Refresh();
+            Trace.Log($"working set trim {before >> 20}->{process.WorkingSet64 >> 20}MB");
+        }
+        catch { }
+    }
 
     /// <summary>
     /// 启动空闲时为第一次选区预热窗口：WPF 首次显示 4K 全屏不透明窗要初始化合成设备、字体与大图纹理，
