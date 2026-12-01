@@ -49,7 +49,7 @@ dotnet run --project tests/NekoCapture.HeadlessTests --no-build
 | --- | --- |
 | 触发、录制路由、行为事件 | `trigger-hold`、`recording-route`、`behavior-presets`、`behavior-events` |
 | 配置、帧仓、编码、拼接 | `settings-storage`、`frame-store`、`recording-fps`、`image-output`、`scroll-stitch` |
-| 剪贴板格式、OCR 路由、离屏排版与启动预热 | `clipboard-wire`、`ocr-result`、`guide-layout`、`picker-startup` |
+| 剪贴板格式、OCR 选字、离屏排版与启动预热 | `clipboard-wire`、`ocr-result`、`ocr-selection`、`update-card-layout`、`guide-layout`、`picker-startup` |
 | 宣传页 | `python scripts/check-site.py` |
 | 真实屏幕采集、剪贴板、焦点、混合 DPI、安装和 UAC | 实机验收，记录实际覆盖的范围；离屏结果只证明相应的布局或逻辑 |
 

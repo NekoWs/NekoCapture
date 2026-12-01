@@ -82,6 +82,7 @@ public sealed class OcrResultWindow : Window
             FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         footer.Children.Add(status); DockPanel.SetDock(footer, Dock.Bottom); dock.Children.Add(footer);
         dock.Children.Add(scroll);
+        int statusGeneration = 0;
         copy.Click += async (_, _) => await Copy(view.SelectedText);
         all.Click += async (_, _) => await Copy(document.Text);
         void RefreshZoom()
@@ -91,18 +92,25 @@ public sealed class OcrResultWindow : Window
                 Math.Max(1, scroll.ViewportHeight - 2) / document.Image.PixelHeight));
         }
         zoom.SelectionChanged += (_, _) => RefreshZoom();
-        scroll.SizeChanged += (_, _) => RefreshZoom();
+        scroll.ScrollChanged += (_, e) =>
+        {
+            if (e.ViewportWidthChange != 0 || e.ViewportHeightChange != 0) RefreshZoom();
+        };
         view.SelectionChanged += () =>
         {
-            copy.IsEnabled = view.SelectedText.Length > 0;
+            statusGeneration++;
+            int count = view.SelectedLength;
+            copy.IsEnabled = count > 0;
             copy.Opacity = copy.IsEnabled ? 1 : 0.45;
-            status.Text = copy.IsEnabled ? Loc.F(K.Capture.SelectedCharacters, view.SelectedText.Length) : Loc.T(K.Capture.SelectTextOnImage);
+            status.Text = count > 0 ? Loc.F(K.Capture.SelectedCharacters, count) : Loc.T(K.Capture.SelectTextOnImage);
         };
         async Task Copy(string text)
         {
             if (text.Length == 0) return;
+            int generation = ++statusGeneration;
             bool copied = await ClipboardService.SetTextAsync(text);
-            if (IsVisible) status.Text = Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable);
+            if (IsVisible && generation == statusGeneration)
+                status.Text = Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable);
         }
         PreviewKeyDown += async (_, e) =>
         {
@@ -117,7 +125,7 @@ public sealed class OcrResultWindow : Window
         var selectAll = new MenuItem { Header = Loc.T(K.Common.SelectAll) };
         selectAll.Click += (_, _) => view.SelectAll();
         menu.Items.Add(menuCopy); menu.Items.Add(menuAll); menu.Items.Add(new Separator()); menu.Items.Add(selectAll);
-        menu.Opened += (_, _) => menuCopy.IsEnabled = view.SelectedText.Length > 0;
+        menu.Opened += (_, _) => menuCopy.IsEnabled = view.SelectedLength > 0;
         view.ContextMenu = menu;
         Loaded += (_, _) => { zoom.SelectedIndex = 0; RefreshZoom(); view.Focus(); };
     }

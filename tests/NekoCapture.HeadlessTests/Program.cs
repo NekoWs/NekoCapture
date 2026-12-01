@@ -21,6 +21,8 @@ static partial class Program
             ("image-output", TestImageOutput),
             ("clipboard-wire", TestClipboardWire),
             ("ocr-result", TestOcrResult),
+            ("ocr-selection", TestOcrSelection),
+            ("update-card-layout", TestUpdateCardLayout),
             ("guide-layout", TestGuideLayout),
             ("picker-startup", TestPickerStartup),
         };

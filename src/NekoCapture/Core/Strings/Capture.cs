@@ -12,7 +12,8 @@ public static partial class K
         public static readonly Str RecordingSession = new("capture.recordingSession", "录制 {0}", "Recording {0}");
         public static readonly Str CopySelection = new("capture.copySelection", "复制所选", "Copy selection");
         public static readonly Str FitImage = new("capture.fitImage", "适合窗口", "Fit to window");
-        public static readonly Str SelectTextOnImage = new("capture.selectTextOnImage", "在图片上拖选文字", "Drag over text to select");
+        /// <summary>原图文字选择的操作提示。</summary>
+        public static readonly Str SelectTextOnImage = new("capture.selectTextOnImage", "可从图片空白处开始拖选文字", "Drag from anywhere on the image to select text");
         public static readonly Str SelectedCharacters = new("capture.selectedCharacters", "已选 {0} 字", "{0} characters selected");
         public static readonly Str RecordReady = new("capture.recordReady", "准备录制", "Ready to record");
         public static readonly Str RecordActive = new("capture.recordActive", "正在录制", "Recording in progress");
