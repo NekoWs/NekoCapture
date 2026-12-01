@@ -154,11 +154,15 @@ internal static partial class ControlBorderCrop
     {
         var roundBounds = new RectI(0, 0, result.W, result.H);
         var transpose = new Arc(arc.Radius, arc.VerticalOffset, arc.HorizontalOffset);
+        var straight = new StraightTones(
+            arc.VerticalOffset == 0 ? ReadStraightTone(source, bounds, corner, arc.CenterX, transpose: false) : null,
+            arc.HorizontalOffset == 0 ? ReadStraightTone(source, bounds, corner, arc.CenterY, transpose: true) : null);
         for (int y = arc.CenterY - 1; y >= 0; y--)
             for (int x = arc.CenterX - 1; x >= 0; x--)
             {
                 double dx = arc.CenterX - x - 0.5, dy = arc.CenterY - y - 0.5;
-                double distance = arc.Radius - Math.Sqrt(dx * dx + dy * dy);
+                double length = Math.Sqrt(dx * dx + dy * dy);
+                double distance = arc.Radius - length;
                 if (distance >= MatteBand) continue;
                 var (px, py) = corner.Position(roundBounds, x, y);
                 var pixel = result.Bgra.AsSpan((py * result.W + px) * 4, 4);
@@ -174,7 +178,9 @@ internal static partial class ControlBorderCrop
                 int stepX = dx >= dy ? 1 : 0, stepY = 1 - stepX;
                 var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
                 var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
-                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far);
+                var stroke = ReadCornerStroke(source, bounds, corner, x, y, dx / length, dy / length,
+                    distance, backdrop.Value, CornerTone(source, bounds, corner, x, y), straight);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke);
             }
     }
 
@@ -194,6 +200,8 @@ internal static partial class ControlBorderCrop
     {
         if (cuts.Length == 0) return;
         var local = new RectI(0, 0, result.W, result.H);
+        var straight = new StraightTones(ReadStraightTone(source, bounds, corner, cuts[0] + 1, transpose: false),
+            ReadStraightTone(source, bounds, corner, cuts.Length, transpose: true));
         for (int y = cuts.Length - 1; y >= 0; y--)
         {
             double start = Edge(y), middle = Edge(y + 0.5), end = Edge(y + 1);
@@ -224,7 +232,9 @@ internal static partial class ControlBorderCrop
                 int stepX = slope <= 1 ? 1 : 0, stepY = 1 - stepX;
                 var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
                 var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
-                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far);
+                var stroke = ReadCornerStroke(source, bounds, corner, x, y, 1 / normal, slope / normal,
+                    distance, backdrop.Value, CornerTone(source, bounds, corner, x, y), straight);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke);
             }
         }
 
@@ -255,7 +265,7 @@ internal static partial class ControlBorderCrop
     }
 
     private static void ApplyEdgeMatte(Span<byte> pixel, double coverage, double distance, double maximum,
-        Tone backdrop, Tone near, Tone far)
+        Tone backdrop, Tone near, Tone far, Tone? stroke)
     {
         var observed = new Tone(pixel[0], pixel[1], pixel[2]);
         if (distance < 0.5 && Difference(observed, backdrop) <= 2)
@@ -278,20 +288,18 @@ internal static partial class ControlBorderCrop
         coverage = Math.Min(coverage, maximum);
         if (coverage > 0 && coverage < 1)
         {
-            pixel[0] = RemoveBackdrop(observed.Blue, backdrop.Blue, reference.Blue, coverage);
-            pixel[1] = RemoveBackdrop(observed.Green, backdrop.Green, reference.Green, coverage);
-            pixel[2] = RemoveBackdrop(observed.Red, backdrop.Red, reference.Red, coverage);
+            var color = new Tone(RemoveBackdrop(observed.Blue, backdrop.Blue, reference.Blue, coverage),
+                RemoveBackdrop(observed.Green, backdrop.Green, reference.Green, coverage),
+                RemoveBackdrop(observed.Red, backdrop.Red, reference.Red, coverage));
+            if (stroke is { } border)
+                color = MixTone(color, border, Math.Clamp((ColorBand - distance) / 0.45, 0, 1));
+            pixel[0] = (byte)color.Blue; pixel[1] = (byte)color.Green; pixel[2] = (byte)color.Red;
         }
         WriteMatte(pixel, coverage);
 
         void Consider(Tone candidate)
         {
-            int b = candidate.Blue - backdrop.Blue, g = candidate.Green - backdrop.Green, r = candidate.Red - backdrop.Red;
-            if (Difference(candidate, backdrop) < MinArcContrast) return;
-            int db = observed.Blue - backdrop.Blue, dg = observed.Green - backdrop.Green, dr = observed.Red - backdrop.Red;
-            double opacity = (double)(db * b + dg * g + dr * r) / (b * b + g * g + r * r);
-            if (opacity <= 0 || opacity >= observedOpacity) return;
-            if (Math.Max(Math.Abs(db - opacity * b), Math.Max(Math.Abs(dg - opacity * g), Math.Abs(dr - opacity * r))) > 5) return;
+            if (StrokeOpacity(observed, backdrop, candidate) is not { } opacity || opacity >= observedOpacity) return;
             observedOpacity = opacity;
             reference = candidate;
         }

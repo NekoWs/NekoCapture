@@ -108,8 +108,29 @@ static partial class Program
             && Enumerable.Range(0, width).Any(x => Pixel(restored, x, height - 1)[3] is > 0 and < 255),
             "The clipboard PNG should preserve both fully transparent pixels and the antialiased edge.");
         CheckSmoothAlpha(restored);
+        CheckGradientBorderTone(restored);
 
         static SolidColorBrush Gray(byte tone) => new(Color.FromRgb(tone, tone, tone));
+    }
+
+    static void CheckGradientBorderTone(CapturedFrame frame)
+    {
+        int topStroke = Pixel(frame, 0, 31)[0], bottomStroke = Pixel(frame, 0, frame.H - 32)[0];
+        Require(bottomStroke - topStroke >= 10, "The fixture must retain the darker top and lighter bottom stroke.");
+        foreach (bool bottom in new[] { false, true })
+        {
+            int expected = bottom ? bottomStroke : topStroke;
+            var tones = new List<int>();
+            for (int row = 0; row < 19; row++)
+                for (int column = 0; column < 27; column++)
+                {
+                    var pixel = Pixel(frame, column, bottom ? frame.H - 1 - row : row);
+                    if (pixel[3] is > 36 and < 188) tones.Add(pixel[0]);
+                }
+            Require(tones.Count >= 6, "The fixture must exercise the colored, partially transparent stroke.");
+            double error = tones.Average(tone => Math.Abs(tone - expected));
+            Require(error <= 4, $"Corner stroke should follow the adjacent straight-edge color. Expected {expected}, got average error {error:F2}.");
+        }
     }
 
     static void CheckSmoothAlpha(CapturedFrame frame)
