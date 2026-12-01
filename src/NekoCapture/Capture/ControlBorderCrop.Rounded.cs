@@ -178,9 +178,10 @@ internal static partial class ControlBorderCrop
                 int stepX = dx >= dy ? 1 : 0, stepY = 1 - stepX;
                 var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
                 var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
-                var stroke = ReadCornerStroke(source, bounds, corner, x, y, dx / length, dy / length,
+                double nx = dx / length, ny = dy / length;
+                var stroke = ReadCornerStroke(source, bounds, corner, x, y, nx, ny,
                     distance, backdrop.Value, CornerTone(source, bounds, corner, x, y), straight);
-                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke, JunctionWeight(nx, ny));
             }
     }
 
@@ -232,9 +233,10 @@ internal static partial class ControlBorderCrop
                 int stepX = slope <= 1 ? 1 : 0, stepY = 1 - stepX;
                 var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
                 var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
-                var stroke = ReadCornerStroke(source, bounds, corner, x, y, 1 / normal, slope / normal,
+                double nx = 1 / normal, ny = slope / normal;
+                var stroke = ReadCornerStroke(source, bounds, corner, x, y, nx, ny,
                     distance, backdrop.Value, CornerTone(source, bounds, corner, x, y), straight);
-                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke, JunctionWeight(nx, ny));
             }
         }
 
@@ -264,8 +266,15 @@ internal static partial class ControlBorderCrop
         return Math.Min(result.Bgra[(y * result.W + column) * 4 + 3], result.Bgra[(row * result.W + x) * 4 + 3]) / 255.0;
     }
 
+    private static double JunctionWeight(double nx, double ny)
+    {
+        // 圆弧接近直边时逐渐增加原帧过渡的权重，远离接缝后继续使用轮廓覆盖率。
+        double towardStraight = Math.Clamp((0.6 - Math.Min(nx, ny)) / 0.38, 0, 1);
+        return towardStraight * towardStraight * (3 - 2 * towardStraight);
+    }
+
     private static void ApplyEdgeMatte(Span<byte> pixel, double coverage, double distance, double maximum,
-        Tone backdrop, Tone near, Tone far, Tone? stroke)
+        Tone backdrop, Tone near, Tone far, Tone? stroke, double junctionWeight)
     {
         var observed = new Tone(pixel[0], pixel[1], pixel[2]);
         if (distance < 0.5 && Difference(observed, backdrop) <= 2)
@@ -292,7 +301,12 @@ internal static partial class ControlBorderCrop
                 RemoveBackdrop(observed.Green, backdrop.Green, reference.Green, coverage),
                 RemoveBackdrop(observed.Red, backdrop.Red, reference.Red, coverage));
             if (stroke is { } border)
+            {
                 color = MixTone(color, border, Math.Clamp((ColorBand - distance) / 0.45, 0, 1));
+                // 让校正后的边框色重新叠回原底色时接近原像素，避免交接处突然加深或变亮。
+                if (junctionWeight > 0 && StrokeOpacity(observed, backdrop, color) is { } opacity && opacity < 1)
+                    coverage = Math.Min(maximum, coverage + (opacity - coverage) * junctionWeight);
+            }
             pixel[0] = (byte)color.Blue; pixel[1] = (byte)color.Green; pixel[2] = (byte)color.Red;
         }
         WriteMatte(pixel, coverage);

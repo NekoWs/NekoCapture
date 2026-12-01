@@ -109,8 +109,34 @@ static partial class Program
             "The clipboard PNG should preserve both fully transparent pixels and the antialiased edge.");
         CheckSmoothAlpha(restored);
         CheckGradientBorderTone(restored);
+        CheckJunctionComposite(source, restored);
 
         static SolidColorBrush Gray(byte tone) => new(Color.FromRgb(tone, tone, tone));
+    }
+
+    static void CheckJunctionComposite(CapturedFrame source, CapturedFrame result)
+    {
+        foreach (bool bottom in new[] { false, true })
+            foreach (bool vertical in new[] { false, true })
+            {
+                int backdrop = bottom ? 50 : 24;
+                double error = 0;
+                int count = 0;
+                foreach (bool right in new[] { false, true })
+                    for (int along = 14; along < 32; along++)
+                    {
+                        int x = vertical ? 0 : along, y = vertical ? along : 0;
+                        if (right) x = result.W - 1 - x;
+                        if (bottom) y = result.H - 1 - y;
+                        var pixel = Pixel(result, x, y);
+                        if (pixel[3] is 0 or 255) continue;
+                        double composite = backdrop + (pixel[0] - backdrop) * pixel[3] / 255.0;
+                        error += Math.Abs(composite - Pixel(source, x, y)[0]);
+                        count++;
+                    }
+                Require(count >= 3 && error / count <= 2,
+                    $"The {(bottom ? "bottom" : "top")} {(vertical ? "side" : "horizontal")} junction should recompose like the source. Samples {count}, mean error {error / count:F2}.");
+            }
     }
 
     static void CheckGradientBorderTone(CapturedFrame frame)
