@@ -8,6 +8,13 @@ namespace NekoCapture.Overlays;
 /// <summary>选区的鼠标拖框、吸附与调整输入。</summary>
 public sealed partial class RegionPickerWindow
 {
+    private RectI? _clickedControlBounds;
+
+    /// <summary>本次未调整的选区是否由点按控件产生。</summary>
+    /// <param name="region">确认的选区，单位为物理像素。</param>
+    /// <returns>点按控件且仍使用其吸附边界时为真。</returns>
+    internal bool IsControlClick(RectI region) => _clickedControlBounds is { } clicked && clicked.Equals(region);
+
     private void OnDown(object sender, MouseButtonEventArgs e)
     {
         CancelProbe();
@@ -29,6 +36,7 @@ public sealed partial class RegionPickerWindow
             }
             HideSelection();
         }
+        _clickedControlBounds = null;
         _dragRawStart = WindowPosToPhys(e.GetPosition(this));
         var p = SnapPreviousPoint(_dragRawStart);
         _dragX1 = p.X; _dragY1 = p.Y;
@@ -63,7 +71,7 @@ public sealed partial class RegionPickerWindow
         }
         else
         {
-            if (PreviousRegionAt(p) is { } previous)
+            if (PreferredPreviousRegionAt(p) is { } previous)
             {
                 CancelProbe(); _curElem = null; ShowSpot(previous); UpdateLoupe(dip, p, previous); return;
             }
@@ -91,6 +99,7 @@ public sealed partial class RegionPickerWindow
             }
             _curElem = null;
             var hit = SnapWindowAt(p);
+            hit = PreviousRegionAt(p) ?? hit;
             if (hit != null) { ShowSpot(hit.Value); UpdateLoupe(dip, p, hit); }
             else if (_existing == null) { ShowSpot(null); UpdateLoupe(dip, p, null); }
             else UpdateLoupe(dip, p, _existing);
@@ -107,7 +116,7 @@ public sealed partial class RegionPickerWindow
         var rect = RectI.FromCorners(_dragX1, _dragY1, p.X, p.Y);
         if (Math.Abs(p.X - _dragRawStart.X) < 8 || Math.Abs(p.Y - _dragRawStart.Y) < 8)
         {
-            if (PreviousRegionAt(p) != null) CompleteClick(p, null);
+            if (PreferredPreviousRegionAt(p) != null) CompleteClick(p, null);
             else if (_snapContent) SelectClickedElement(p);
             else CompleteClick(p, null);
             return;
@@ -122,20 +131,22 @@ public sealed partial class RegionPickerWindow
 
     private void CompleteClick((int X, int Y) p, ElementHit? element)
     {
-        if (PreviousRegionAt(p) is { } previous)
-        {
-            _selHwnd = IntPtr.Zero;
-            if (!Editable) Finish(previous); else ShowSelection(previous);
-            return;
-        }
-        var window = _windowCapture ? WindowHitForCapture(p) : null;
+        var previous = PreviousRegionAt(p);
+        var window = _windowCapture && (previous == null || element != null) ? WindowHitForCapture(p) : null;
         bool wholeWindow = element != null && window is { } target && IsWholeWindowElement(element.Rect, target.Hwnd, target.Bounds);
         Trace.Log($"picker click candidate={window?.Hwnd ?? IntPtr.Zero} element={element?.Rect} wholeWindow={wholeWindow}");
         if (!wholeWindow && element is { Rect.W: >= 8, Rect.H: >= 8 } && element.Rect.Contains(p.X, p.Y))
         {
             _selHwnd = IntPtr.Zero;
+            _clickedControlBounds = element.Rect;
             if (!Editable) { Finish(element.Rect); return; }
             ShowSelection(element.Rect);
+            return;
+        }
+        if (previous is { } stored)
+        {
+            _selHwnd = IntPtr.Zero;
+            if (!Editable) Finish(stored); else ShowSelection(stored);
             return;
         }
         if (window is { } selected)

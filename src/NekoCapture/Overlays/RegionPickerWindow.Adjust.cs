@@ -388,6 +388,7 @@ public sealed partial class RegionPickerWindow
     {
         var p = WindowPosToPhys(dip);
         var moved = AdjustGeometry.Resize(_selAtGrab, _grab, p.X - _grabX, p.Y - _grabY, _monitorPhys);
+        if (!moved.Equals(_selAtGrab)) _clickedControlBounds = null;
         ShowSelection(moved);
     }
     /// <summary>确认当前选区。</summary>

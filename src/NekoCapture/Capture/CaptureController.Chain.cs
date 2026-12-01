@@ -155,6 +155,7 @@ public sealed partial class CaptureController
                 context.Region = stored.Bounds; context.DeviceName = stored.DeviceName;
                 context.Window = IntPtr.Zero; context.Frozen = null; context.FrozenWindow = null;
                 context.Selected = false;
+                context.ClickedControl = false;
                 return true;
             case GestureActions.Select:
                 if (State == Phase.Capturing)
@@ -163,6 +164,7 @@ public sealed partial class CaptureController
                     context.RecordMode = initialRecordMode;
                     context.Region = _pendingSel.Value.Bounds;
                     context.DeviceName = _pendingSel.Value.DeviceName;
+                    context.ClickedControl = false;
                     return true;
                 }
                 if (State != Phase.Idle || _scrollStarting || _delayFiring || _scrollTimer != null || _delayTimer != null) return false;
@@ -193,6 +195,7 @@ public sealed partial class CaptureController
                 if (context.Region == null) return false;
                 _pendingSel = new Selection(context.DeviceName, context.Region.Value, context.Window)
                     .WithWindowHonor(_settings.Current.RecordWindowClean);
+                context.ClickedControl = false;
                 context.Frozen = null; context.FrozenWindow = null;
                 _recordingOrder = ++_nextRecordingOrder;
                 var recordingCompletion = _recordCompletion = Completion();
@@ -324,19 +327,30 @@ public sealed partial class CaptureController
         var cachedRegion = context.FrozenWindowRegion;
         var target = context.Window;
         bool shadow = _settings.Current.WindowCaptureShadow;
-        var (frame, captured, windowCapture) = await BackgroundWork.Run(() => ChooseStillFrame(
-            frozen != null, window,
-            () => cached != null ? (cached, cachedRegion) : null,
-            () =>
+        bool trimControl = name == GestureActions.GrabStill && context.ClickedControl
+            && _settings.Current is { SnapContentArea: true, TrimControlBorder: true };
+        var (frame, captured, windowCapture, preserveAlpha) = await BackgroundWork.Run(() =>
+        {
+            var (still, bounds, wholeWindow) = ChooseStillFrame(frozen != null, window,
+                () => cached != null ? (cached, cachedRegion) : null,
+                () =>
+                {
+                    try { var (f, r) = WindowCapture.Grab(target, shadow); return (f, r); }
+                    catch (Exception ex) { Trace.Log($"window capture failed hwnd={target}: {ex}"); return null; }
+                }, frozen, frozenOrigin, region.Bounds, r => LiveCapture.Grab(r));
+            if (trimControl && !wholeWindow && still != null && bounds.Equals(region.Bounds)
+                && ControlBorderCrop.TryCrop(still) is { } crop)
             {
-                try { var (f, r) = WindowCapture.Grab(target, shadow); return (f, r); }
-                catch (Exception ex) { Trace.Log($"window capture failed hwnd={target}: {ex}"); return null; }
-            }, frozen, frozenOrigin, region.Bounds, r => LiveCapture.Grab(r)));
+                var trimmed = new RectI(bounds.X + crop.Bounds.X, bounds.Y + crop.Bounds.Y, crop.Bounds.W, crop.Bounds.H);
+                return (crop.Frame, trimmed, false, crop.Transparent);
+            }
+            return (still, bounds, wholeWindow, wholeWindow);
+        });
         if (_disposed || context.Cancelled || State != Phase.Idle) return false;
         if (frame == null || (name == GestureActions.GrabWindow && !windowCapture)) return false;
         Trace.Log($"still source={(windowCapture ? "window" : frozen != null ? "frozen-region" : "live-region")} "
             + $"hwnd={target} cached={cached != null} size={frame.W}x{frame.H}");
-        DispatchStill(frame, captured, region.DeviceName, windowCapture, context);
+        DispatchStill(frame, captured, region.DeviceName, preserveAlpha, context);
         return true;
     }
 

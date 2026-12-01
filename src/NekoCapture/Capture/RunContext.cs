@@ -17,8 +17,10 @@ public sealed class RunContext
     public RectI StillRegion { get; set; }
     /// <summary>静图所在显示器。</summary>
     public string StillDevice { get; set; } = "";
-    /// <summary>静图是否包含窗口透明通道。</summary>
+    /// <summary>复制本链静图时是否同时提供透明 PNG。</summary>
     public bool WindowCapture { get; set; }
+    /// <summary>本次截图选区是否来自未调整的控件点按。</summary>
+    internal bool ClickedControl { get; set; }
     /// <summary>本链拥有独立租约的录制产物。</summary>
     public CapturedSequence? Video
     {

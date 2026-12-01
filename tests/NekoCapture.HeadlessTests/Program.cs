@@ -19,6 +19,7 @@ static partial class Program
             ("frame-store", TestFrameStore),
             ("scroll-stitch", TestScrollStitch),
             ("image-output", TestImageOutput),
+            ("control-border-crop", TestControlBorderCrop),
             ("clipboard-wire", TestClipboardWire),
             ("ocr-result", TestOcrResult),
             ("ocr-selection", TestOcrSelection),

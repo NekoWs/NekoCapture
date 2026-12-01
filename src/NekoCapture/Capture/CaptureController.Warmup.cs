@@ -112,7 +112,7 @@ public sealed partial class CaptureController
         var (sx, sy) = Monitors.DpiScaleOf(monitor);
         return string.Join('|', monitor.DeviceName, monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.W, monitor.Bounds.H,
             (int)Math.Round(sx * 1000), (int)Math.Round(sy * 1000),
-            s.SnapContentArea, s.PickerMagnifier, s.WindowCaptureEnabled, s.FreezePregrabMaxWindows,
+            s.SnapContentArea, s.TrimControlBorder, s.PickerMagnifier, s.WindowCaptureEnabled, s.FreezePregrabMaxWindows,
             s.WindowCaptureShadow, s.PickerRightClickCancel, s.SnapDwellMs, s.SnapLastRegion,
             s.FreezeOnSelect, s.ColorCopyFormat, Loc.IsEnglish, Theme.IsDark, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B);
     }

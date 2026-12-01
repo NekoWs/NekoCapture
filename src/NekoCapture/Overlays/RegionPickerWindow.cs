@@ -29,6 +29,7 @@ public sealed partial class RegionPickerWindow : Window
     private RectI? _existing;
     private readonly bool _snapLastRegion;
     private readonly bool _snapContent;
+    private readonly bool _trimControlBorder;
     private readonly bool _windowCapture; // 点吸附窗口时走「真·窗口截图」
     private readonly bool _magnifier;
     private readonly bool _freeze;
@@ -203,7 +204,8 @@ public sealed partial class RegionPickerWindow : Window
     /// <param name="snapLastRegion">是否吸附到上次选区及其边缘。</param>
     /// <param name="warmup">true = 只初始化隐藏窗口与布局，收到真实选区请求后才启用捕获。</param>
     /// <param name="frozenSource">冻结帧已转换的 WPF 位图；给了就不在界面线程再转一次 4K 像素。</param>
-    public RegionPickerWindow(MonitorInfo monitor, RectI? existing, bool snapContent = false, bool magnifier = false, Core.ColorCopyFormat colorFormat = Core.ColorCopyFormat.Hex, bool windowCapture = false, bool freeze = false, int pregrabMax = 0, bool windowShadow = false, CapturedFrame? frozenScreen = null, bool recordMode = false, bool rightClickCancel = true, bool showModeSwitch = true, int snapDwellMs = 25, bool snapLastRegion = true, bool warmup = false, System.Windows.Media.Imaging.BitmapSource? frozenSource = null)
+    /// <param name="trimControlBorder">启用按边框裁切，截图模式下控件吸附优先于上次选区。</param>
+    public RegionPickerWindow(MonitorInfo monitor, RectI? existing, bool snapContent = false, bool magnifier = false, Core.ColorCopyFormat colorFormat = Core.ColorCopyFormat.Hex, bool windowCapture = false, bool freeze = false, int pregrabMax = 0, bool windowShadow = false, CapturedFrame? frozenScreen = null, bool recordMode = false, bool rightClickCancel = true, bool showModeSwitch = true, int snapDwellMs = 25, bool snapLastRegion = true, bool warmup = false, System.Windows.Media.Imaging.BitmapSource? frozenSource = null, bool trimControlBorder = false)
     {
         _warmup = warmup;
         _showModeSwitch = showModeSwitch;
@@ -211,6 +213,7 @@ public sealed partial class RegionPickerWindow : Window
         InputMethod.SetIsInputMethodEnabled(this, false);
         _monitor = monitor;
         _snapContent = snapContent;
+        _trimControlBorder = trimControlBorder;
         _snapDwellMs = Math.Clamp(snapDwellMs, 0, 5000);
         _windowCapture = windowCapture;
         _magnifier = magnifier;

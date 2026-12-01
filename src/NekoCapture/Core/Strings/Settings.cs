@@ -11,6 +11,10 @@ public static partial class K
     {
         public static readonly Str SnapDwell = new("settings.snapDwell", "吸附停留", "Snap delay");
         public static readonly Str SnapDwellHint = new("settings.snapDwellHint", "0 毫秒为立即获取", "Set to 0 ms to snap immediately.");
+        /// <summary>控件点按截图的边框裁切开关。</summary>
+        public static readonly Str TrimControlBorder = new("settings.trimControlBorder", "按控件边框裁切", "Crop to control border");
+        /// <summary>说明裁切范围和无法确认边框时的行为。</summary>
+        public static readonly Str TrimControlBorderHint = new("settings.trimControlBorderHint", "点按吸附的控件时裁除边框外的画面。边框不清晰时保留原选区。", "Click a snapped control to trim outside its visible border. If the border is unclear, keep the selected area.");
         public static readonly Str Accent = new("settings.accent", "强调色", "Accent");
         public static readonly Str AccentColorEditorSelectionsSwitches = new("settings.accentColorEditorSelectionsSwitches", "用于选中、开关和进度", "Used for selections, switches, and progress");
         public static readonly Str ACustomOggWavFile = new("settings.aCustomOggWavFile", "自定义 OGG/WAV，点击更换", "Custom OGG/WAV; click to change");

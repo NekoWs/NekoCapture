@@ -176,7 +176,7 @@ public sealed partial class CaptureController : IDisposable
             windowShadow: s.WindowCaptureShadow, frozenScreen: frozen,
             rightClickCancel: s.PickerRightClickCancel, recordMode: initialRecordMode,
             showModeSwitch: true, snapDwellMs: s.SnapDwellMs, snapLastRegion: s.SnapLastRegion,
-            warmup: warmup, frozenSource: source);
+            warmup: warmup, frozenSource: source, trimControlBorder: s.TrimControlBorder);
         picker.ShowModeSwitch(showModeSwitch);
         return picker;
     }
@@ -225,6 +225,7 @@ public sealed partial class CaptureController : IDisposable
                     context.DeviceName = monitor.DeviceName;
                     context.Window = hwnd;
                     context.RecordMode = picker?.RecordMode == true;
+                    context.ClickedControl = !context.RecordMode && picker?.IsControlClick(region.Value) == true;
                     context.Frozen = picker?.FrozenFrame;
                     context.FrozenOrigin = picker?.FrozenOrigin ?? monitor.Bounds;
                     context.FrozenWindow = null;

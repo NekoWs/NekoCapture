@@ -11,15 +11,22 @@ public sealed partial class SettingsWindow
     private void BuildSelectionSettings(StackPanel panel)
     {
         var snapDwellRow = SnapDwellRow();
-        snapDwellRow.IsEnabled = _settings.Current.SnapContentArea;
-        snapDwellRow.Opacity = snapDwellRow.IsEnabled ? 1 : 0.5;
+        var trimControlRow = ToggleRow("\uE71A", Loc.T(K.Settings.TrimControlBorder), Loc.T(K.Settings.TrimControlBorderHint),
+            _settings.Current.TrimControlBorder, v => _settings.Mutate(s => s.TrimControlBorder = v));
+        void UpdateSnapOptions(bool enabled)
+        {
+            snapDwellRow.IsEnabled = trimControlRow.IsEnabled = enabled;
+            snapDwellRow.Opacity = trimControlRow.Opacity = enabled ? 1 : 0.5;
+        }
+        UpdateSnapOptions(_settings.Current.SnapContentArea);
         panel.Children.Add(ToggleRow("\uE740", Loc.T(K.Settings.SnapToControls), Loc.T(K.Settings.HoveringSnapsToASpecific),
             _settings.Current.SnapContentArea, v =>
             {
                 _settings.Mutate(s => s.SnapContentArea = v);
-                snapDwellRow.IsEnabled = v; snapDwellRow.Opacity = v ? 1 : 0.5;
+                UpdateSnapOptions(v);
             }));
         panel.Children.Add(snapDwellRow);
+        panel.Children.Add(trimControlRow);
         panel.Children.Add(EditableSelectionRow());
         panel.Children.Add(ToggleRow("\uE7C4", Loc.T(K.Settings.RightClickCancelsPicker), Loc.T(K.Settings.RightClickCancelsPickerTip),
             _settings.Current.PickerRightClickCancel, v => _settings.Mutate(s => s.PickerRightClickCancel = v)));

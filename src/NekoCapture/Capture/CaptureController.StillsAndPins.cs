@@ -272,7 +272,7 @@ public sealed partial class CaptureController : IDisposable
     /// <param name="f">只读共享的 BGRA 帧。</param>
     /// <param name="reg">物理像素，虚拟桌面绝对坐标。</param>
     /// <param name="device">显示器设备名。</param>
-    /// <param name="windowCapture">是否保留窗口透明通道。</param>
+    /// <param name="windowCapture">复制时是否同时提供透明 PNG。</param>
     /// <param name="context">接收产物的动作上下文；null 表示独立截图。</param>
     void DispatchStill(CapturedFrame f, RectI reg, string device, bool windowCapture = false, RunContext? context = null)
     {

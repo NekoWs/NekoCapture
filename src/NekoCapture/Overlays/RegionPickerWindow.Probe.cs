@@ -74,7 +74,7 @@ public sealed partial class RegionPickerWindow
         if (TryCachedSnap()) return;
         long generation = _probeGeneration;
         var point = WindowPosToPhys(_pointerDip);
-        if (PreviousRegionAt(point) != null) return;
+        if (PreferredPreviousRegionAt(point) != null) return;
         var self = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         try
         {
@@ -82,9 +82,7 @@ public sealed partial class RegionPickerWindow
             if (_finished || generation != _probeGeneration || _cachedGeneration == generation || _dragging || _sel != null || _drillLock || _clickPending) return;
             var cursor = System.Windows.Forms.Cursor.Position;
             if (Math.Abs(cursor.X - point.X) > 3 || Math.Abs(cursor.Y - point.Y) > 3) return;
-            if (hit is not { Rect.W: >= 8, Rect.H: >= 8 } || !hit.Rect.Contains(point.X, point.Y)) return;
-            _curElem = hit;
-            ShowSpot(hit.Rect); UpdateLoupe(_pointerDip, point, hit.Rect);
+            ApplyHoveredControl(point, hit);
         }
         catch (TimeoutException) { }
     }
@@ -96,17 +94,25 @@ public sealed partial class RegionPickerWindow
 
     private bool TryCachedSnap()
     {
-        if (PreviousRegionAt(WindowPosToPhys(_pointerDip)) != null) return false;
         if (!_snapContent || _probeDue == 0 || Environment.TickCount64 < _probeDue
             || _finished || _dragging || _grab != GrabKind.None || _sel != null || _drillLock || _clickPending) return false;
         if (OverButton(_pointerDip, _modeCapture) || OverButton(_pointerDip, _modeRecord)) return false;
-        if (_cachedGeneration == _probeGeneration) return true;
         var point = WindowPosToPhys(_pointerDip);
+        if (PreferredPreviousRegionAt(point) != null) return false;
+        if (_cachedGeneration == _probeGeneration) return true;
         var cursor = System.Windows.Forms.Cursor.Position;
         if (Math.Abs(cursor.X - point.X) > 3 || Math.Abs(cursor.Y - point.Y) > 3) return false;
-        var hit = ElementSnap.CachedAt(_probeWindow, point.X, point.Y);
-        if (hit == null) return false;
-        _curElem = hit; _cachedGeneration = _probeGeneration;
+        if (!ApplyHoveredControl(point, ElementSnap.CachedAt(_probeWindow, point.X, point.Y))) return false;
+        _cachedGeneration = _probeGeneration;
+        return true;
+    }
+
+    private bool ApplyHoveredControl((int X, int Y) point, ElementHit? hit)
+    {
+        if (hit is not { Rect.W: >= 8, Rect.H: >= 8 } || !hit.Rect.Contains(point.X, point.Y)) return false;
+        if (PreviousRegionAt(point) != null && SnapPick.PickWindow(_hoverTargets, point.X, point.Y) is { } window
+            && IsWholeWindowElement(hit.Rect, window.Hwnd, window.Bounds)) return false;
+        _curElem = hit;
         ShowSpot(hit.Rect); UpdateLoupe(_pointerDip, point, hit.Rect);
         return true;
     }

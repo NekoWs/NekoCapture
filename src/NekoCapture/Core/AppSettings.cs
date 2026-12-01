@@ -58,8 +58,11 @@ public sealed class AppSettings
     /// </summary>
     public bool ShowRecordingBorder { get; set; } = true;
 
-    /// <summary>选区吸附取客户区（排除窗口边框/标题栏，适合游戏画面）。</summary>
+    /// <summary>选区优先吸附到光标下的控件。</summary>
     public bool SnapContentArea { get; set; } = false;
+
+    /// <summary>点按吸附控件截图时，裁除可辨识边框之外的像素。</summary>
+    public bool TrimControlBorder { get; set; }
 
     /// <summary>控件吸附的停留时间，单位毫秒；0 表示不等待停留。</summary>
     public int SnapDwellMs { get; set; } = 25;

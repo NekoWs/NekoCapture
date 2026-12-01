@@ -20,6 +20,8 @@ dotnet run --project tests/NekoCapture.HeadlessTests --no-build
 
 运行命令前确认已结束正在使用的捕获和录制。构建完成后只运行测试时，无需停止产品实例。测试进程创建各自的 `test-out/headless/<运行标识>/`，隔离配置、临时文件和日志，不显示产品窗口、不操作键鼠、不写系统剪贴板。使用 `-- --list` 查看用例，或传入一个或多个用例名运行定向检查。退出码 `0` 表示通过，`1` 表示用例失败，`2` 表示名称无效。
 
+从解决方案构建后，界面复测使用 `src/NekoCapture/bin/x64/Debug/net8.0-windows10.0.19041.0/NekoCapture.exe`。启动时传入 `--settings --page selection` 可打开「选区与吸附」。
+
 ## 代码入口
 
 | 任务 | 从这里读 |
@@ -28,6 +30,7 @@ dotnet run --project tests/NekoCapture.HeadlessTests --no-build
 | 组合键与触发时序 | [GestureEngine.cs](src/GestureCore/GestureEngine.cs)、[GestureService.cs](src/NekoCapture/Services/GestureService.cs)、[TriggerExecution.cs](src/NekoCapture/Services/TriggerExecution.cs) |
 | 动作目录、事件、预设与参数覆盖 | [GestureActions.cs](src/NekoCapture/Core/GestureActions.cs)、[BehaviorRunner.cs](src/NekoCapture/Core/BehaviorRunner.cs)、[BehaviorPresets.cs](src/NekoCapture/Core/BehaviorPresets.cs)、[BehaviorParameters.cs](src/NekoCapture/Core/BehaviorParameters.cs) |
 | 会话选择、选区预热和录制 | [CaptureController.Sessions.cs](src/NekoCapture/Capture/CaptureController.Sessions.cs)、[CaptureController.Warmup.cs](src/NekoCapture/Capture/CaptureController.Warmup.cs)、[CaptureController.Recording.cs](src/NekoCapture/Capture/CaptureController.Recording.cs) |
+| 控件吸附和边框裁切 | [RegionPickerWindow.Input.cs](src/NekoCapture/Overlays/RegionPickerWindow.Input.cs)、[CaptureController.Chain.cs](src/NekoCapture/Capture/CaptureController.Chain.cs)、[ControlBorderCrop.cs](src/NekoCapture/Capture/ControlBorderCrop.cs) |
 | 帧仓、合成和导出 | [FrameSpool.cs](src/NekoCapture/Capture/FrameSpool.cs)、[BakedFrameList.cs](src/NekoCapture/Capture/BakedFrameList.cs)、[EditorWindow.Encode.cs](src/NekoCapture/Overlays/EditorWindow.Encode.cs)、[编码模块](src/NekoCapture/Encoding) |
 | 设置页、文案、主题与控件 | [设置目录](src/NekoCapture/Overlays/SettingsWindow.Navigation.Catalog.cs)、[双语文案](src/NekoCapture/Core/Strings)、[Theme.cs](src/NekoCapture/Core/Theme.cs)、[Fluent.Ui.cs](src/NekoCapture/Core/Fluent.Ui.cs) |
 | OCR、剪贴板和保存 | [OcrService.cs](src/NekoCapture/Core/OcrService.cs)、[OCR 工作进程](src/OcrWorker)、[ClipboardBroker.cs](src/NekoCapture/Encoding/ClipboardBroker.cs)、[SaveService.cs](src/NekoCapture/Services/SaveService.cs) |
@@ -49,6 +52,7 @@ dotnet run --project tests/NekoCapture.HeadlessTests --no-build
 | --- | --- |
 | 触发、录制路由、行为事件 | `trigger-hold`、`recording-route`、`behavior-presets`、`behavior-events` |
 | 配置、帧仓、编码、拼接 | `settings-storage`、`frame-store`、`recording-fps`、`image-output`、`scroll-stitch` |
+| 控件边框裁切与透明 PNG | `control-border-crop` |
 | 剪贴板格式、OCR 选字、离屏排版与启动预热 | `clipboard-wire`、`ocr-result`、`ocr-selection`、`update-card-layout`、`guide-layout`、`picker-startup` |
 | 宣传页 | `python scripts/check-site.py` |
 | 真实屏幕采集、剪贴板、焦点、混合 DPI、安装和 UAC | 实机验收，记录实际覆盖的范围；离屏结果只证明相应的布局或逻辑 |

@@ -16,7 +16,7 @@ public sealed class LastStill
     /// <param name="Frame">只读帧。</param>
     /// <param name="Region">截图的物理像素范围。</param>
     /// <param name="Device">显示器设备名。</param>
-    /// <param name="WindowCapture">是否保留窗口透明通道。</param>
+    /// <param name="WindowCapture">复制时是否同时提供透明 PNG。</param>
     internal sealed record Snapshot(CapturedFrame Frame, RectI Region, string Device, bool WindowCapture);
 
     /// <summary>后台读取惰性帧；并发请求共享读取，缓存被替换或清空时返回 null。</summary>
@@ -37,9 +37,7 @@ public sealed class LastStill
         return generation == _generation && frame != null ? new(frame, region, device, window) : null;
     }
 
-    /// <summary>这一帧是不是窗口本体截图（带有效 alpha：圆角处透明、投影处半透明黑）。
-    /// 复制时靠它决定要不要连带 PNG 形态——只给 CF_DIB 的话，透明边在只认 DIB 的应用里就是一圈黑。</summary>
-    /// <value>true = 窗口截图；false = 屏幕矩形截图，帧内没有有效 alpha。</value>
+    /// <summary>是否同时提供 PNG 剪贴板格式，以保留窗口或控件裁切后的 alpha。</summary>
     public bool WindowCapture { get; private set; }
 
     /// <summary>尚未保留任何帧。</summary>
@@ -58,7 +56,7 @@ public sealed class LastStill
     /// <param name="frame">帧本体，按引用持有不拷贝；此后不得再改写它的像素。</param>
     /// <param name="region">帧对应的捕获矩形：物理像素、虚拟桌面绝对坐标。</param>
     /// <param name="device">捕获所在显示器设备名。</param>
-    /// <param name="windowCapture">true = 带 alpha 的窗口本体截图，见 <see cref="WindowCapture"/>。</param>
+    /// <param name="windowCapture">复制时是否同时提供透明 PNG。</param>
     public void Set(CapturedFrame frame, RectI region, string device, bool windowCapture = false)
     {
         _generation++; _loading = null;
@@ -73,7 +71,7 @@ public sealed class LastStill
     /// <param name="load">只读帧加载函数。</param>
     /// <param name="region">缓存截图范围。</param>
     /// <param name="device">显示器设备名。</param>
-    /// <param name="windowCapture">是否保留窗口透明通道。</param>
+    /// <param name="windowCapture">复制时是否同时提供透明 PNG。</param>
     internal void Restore(Func<CapturedFrame?> load, RectI region, string device, bool windowCapture)
     {
         _generation++; _loading = null;

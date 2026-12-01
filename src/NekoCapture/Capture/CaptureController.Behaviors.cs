@@ -143,8 +143,12 @@ public sealed partial class CaptureController
             bool cancelled = context.Cancelled;
             context.Cancelled = false;
             if (!ok) return cancelled ? BehaviorPorts.Cancel : BehaviorPorts.Failed;
-            return action == GestureActions.SelectOnly ? BehaviorPorts.Done
-                : context.RecordMode ? BehaviorPorts.Record : BehaviorPorts.Still;
+            if (action == GestureActions.SelectOnly)
+            {
+                context.ClickedControl = false;
+                return BehaviorPorts.Done;
+            }
+            return context.RecordMode ? BehaviorPorts.Record : BehaviorPorts.Still;
         }
         if (action == GestureActions.ClearRegion)
         {
@@ -152,6 +156,7 @@ public sealed partial class CaptureController
             context.Region = null; context.Window = IntPtr.Zero;
             context.Frozen = context.FrozenWindow = null;
             context.Selected = false;
+            context.ClickedControl = false;
             return BehaviorPorts.Done;
         }
         if (action == GestureActions.RequireStored)
@@ -161,6 +166,7 @@ public sealed partial class CaptureController
             context.Region = stored.Bounds; context.DeviceName = stored.DeviceName;
             context.Window = IntPtr.Zero; context.Frozen = context.FrozenWindow = null;
             context.Selected = false;
+            context.ClickedControl = false;
             return BehaviorPorts.Done;
         }
         if (action == GestureActions.SaveResult)

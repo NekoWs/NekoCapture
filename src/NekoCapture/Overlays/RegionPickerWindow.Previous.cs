@@ -1,3 +1,4 @@
+using System.Windows;
 using NekoCapture.Capture;
 
 namespace NekoCapture.Overlays;
@@ -8,6 +9,12 @@ public sealed partial class RegionPickerWindow
     private (int X, int Y) _dragRawStart;
     private RectI? PreviousRegionAt((int X, int Y) point)
         => _snapLastRegion && _existing is { } previous && previous.Contains(point.X, point.Y) ? previous : null;
+
+    private bool PreferSnappedControl => _snapContent && _trimControlBorder && !RecordMode
+        && _modeCapture?.Visibility == Visibility.Visible;
+
+    private RectI? PreferredPreviousRegionAt((int X, int Y) point)
+        => PreferSnappedControl ? null : PreviousRegionAt(point);
 
     private (int X, int Y) SnapPreviousPoint((int X, int Y) point)
     {
