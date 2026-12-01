@@ -69,10 +69,10 @@ internal static partial class ControlBorderCrop
         if (transparent)
         {
             SetOpaque(frame);
-            ClearCorner(frame, topLeft, right: false, bottom: false);
-            ClearCorner(frame, topRight, right: true, bottom: false);
-            ClearCorner(frame, bottomLeft, right: false, bottom: true);
-            ClearCorner(frame, bottomRight, right: true, bottom: true);
+            MaskTracedCorner(source, bounds, frame, topLeft, new Corner(false, false));
+            MaskTracedCorner(source, bounds, frame, topRight, new Corner(true, false));
+            MaskTracedCorner(source, bounds, frame, bottomLeft, new Corner(false, true));
+            MaskTracedCorner(source, bounds, frame, bottomRight, new Corner(true, true));
         }
         return (frame, bounds, transparent);
     }
@@ -150,16 +150,6 @@ internal static partial class ControlBorderCrop
         bool OnBorder(int x, int y) => Difference(AtCorner(x, y), tone) <= tolerance;
         Tone AtCorner(int x, int y) => At(frame, right ? bounds.Right - 1 - x : bounds.X + x,
             bottom ? bounds.Bottom - 1 - y : bounds.Y + y);
-    }
-
-    private static void ClearCorner(CapturedFrame frame, int[] cuts, bool right, bool bottom)
-    {
-        for (int row = 0; row < cuts.Length; row++)
-        {
-            int y = bottom ? frame.H - 1 - row : row;
-            int x = right ? frame.W - cuts[row] : 0;
-            frame.Bgra.AsSpan((y * frame.W + x) * 4, cuts[row] * 4).Clear();
-        }
     }
 
     private static Tone AtSide(CapturedFrame frame, Side side, int along, int inset) => side switch

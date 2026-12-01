@@ -7,6 +7,8 @@ internal static partial class ControlBorderCrop
     private const int MinArcContrast = 8;
     private const int MaxArcOffset = 2;
     private const double MaxProfileError = 1.25;
+    private const double MatteBand = 1.25;
+    private const int CoverageSamples = 16;
 
     private readonly record struct Corner(bool Right, bool Bottom)
     {
@@ -152,46 +154,162 @@ internal static partial class ControlBorderCrop
     {
         var roundBounds = new RectI(0, 0, result.W, result.H);
         var transpose = new Arc(arc.Radius, arc.VerticalOffset, arc.HorizontalOffset);
-        for (int y = 0; y < arc.CenterY; y++)
-            for (int x = 0; x < arc.CenterX; x++)
+        for (int y = arc.CenterY - 1; y >= 0; y--)
+            for (int x = arc.CenterX - 1; x >= 0; x--)
             {
                 double dx = arc.CenterX - x - 0.5, dy = arc.CenterY - y - 0.5;
                 double distance = arc.Radius - Math.Sqrt(dx * dx + dy * dy);
-                if (distance >= 0.71) continue;
+                if (distance >= MatteBand) continue;
                 var (px, py) = corner.Position(roundBounds, x, y);
                 var pixel = result.Bgra.AsSpan((py * result.W + px) * 4, 4);
-                int coverage = distance <= -0.71 ? 0 : ArcCoverage(arc, x, y);
-                if (coverage == 0) { pixel.Clear(); continue; }
-                if (coverage == 16) continue;
-                Tone? backdrop = arc.Edge(y + 1.0) >= 1 ? CornerTone(source, bounds, corner, 0, y)
-                    : transpose.Edge(x + 1.0) >= 1 ? CornerTone(source, bounds, corner, x, 0) : null;
-                if (backdrop is { } ground)
+                if (distance <= -MatteBand) { pixel.Clear(); continue; }
+                double coverage = ArcCoverage(arc, x, y);
+                double maximum = InwardOpacity(result, corner, px, py);
+                Tone? backdrop = OutsideTone(source, bounds, corner, x, y, arc.Edge(y + 1), transpose.Edge(x + 1));
+                if (backdrop == null)
                 {
-                    if (Difference(new Tone(pixel[0], pixel[1], pixel[2]), ground) <= 3)
-                    { pixel.Clear(); continue; }
-                    // 桌面边缘已与底色混合，还原前景色后再写入直通 alpha。
-                    pixel[0] = RemoveBackdrop(pixel[0], ground.Blue, coverage);
-                    pixel[1] = RemoveBackdrop(pixel[1], ground.Green, coverage);
-                    pixel[2] = RemoveBackdrop(pixel[2], ground.Red, coverage);
+                    WriteMatte(pixel, Math.Min(coverage, maximum));
+                    continue;
                 }
-                pixel[3] = (byte)((255 * coverage + 8) / 16);
+                int stepX = dx >= dy ? 1 : 0, stepY = 1 - stepX;
+                var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
+                var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far);
             }
     }
 
-    private static int ArcCoverage(Arc arc, int x, int y)
+    private static double ArcCoverage(Arc arc, int x, int y)
     {
-        int covered = 0;
-        for (int row = 0; row < 4; row++)
+        // 每条亚像素扫描线积分横向覆盖，避免透明度受横向采样格量化。
+        double covered = 0;
+        for (int row = 0; row < CoverageSamples; row++)
         {
-            double edge = arc.Edge(y + (row + 0.5) / 4);
-            for (int column = 0; column < 4; column++)
-                if (x + (column + 0.5) / 4 >= edge) covered++;
+            double edge = arc.Edge(y + (row + 0.5) / CoverageSamples);
+            covered += Math.Clamp(x + 1 - edge, 0, 1);
         }
-        return covered;
+        return covered / CoverageSamples;
     }
 
-    private static byte RemoveBackdrop(byte channel, int backdrop, int coverage) =>
-        (byte)Math.Clamp(backdrop + (channel - backdrop) * 16 / coverage, 0, 255);
+    private static void MaskTracedCorner(CapturedFrame source, RectI bounds, CapturedFrame result, int[] cuts, Corner corner)
+    {
+        if (cuts.Length == 0) return;
+        var local = new RectI(0, 0, result.W, result.H);
+        for (int y = cuts.Length - 1; y >= 0; y--)
+        {
+            double start = Edge(y), middle = Edge(y + 0.5), end = Edge(y + 1);
+            double slope = Math.Abs(end - start);
+            double normal = Math.Sqrt(1 + slope * slope);
+            int last = Math.Min(result.W / 2 - 1, (int)Math.Ceiling(Math.Max(start, end)) + 1);
+            for (int x = last; x >= 0; x--)
+            {
+                double distance = (x + 0.5 - middle) / normal;
+                if (distance >= MatteBand) continue;
+                var (px, py) = corner.Position(local, x, y);
+                var pixel = result.Bgra.AsSpan((py * result.W + px) * 4, 4);
+                if (distance <= -MatteBand) { pixel.Clear(); continue; }
+                double coverage = 0;
+                for (int row = 0; row < CoverageSamples; row++)
+                    coverage += Math.Clamp(x + 1 - Edge(y + (row + 0.5) / CoverageSamples), 0, 1);
+                coverage /= CoverageSamples;
+
+                double maximum = InwardOpacity(result, corner, px, py);
+                int columnEdge = 0;
+                while (columnEdge < y && Edge(columnEdge + 1) >= x + 1) columnEdge++;
+                var backdrop = OutsideTone(source, bounds, corner, x, y, end, columnEdge);
+                if (backdrop == null)
+                {
+                    WriteMatte(pixel, Math.Min(coverage, maximum));
+                    continue;
+                }
+                int stepX = slope <= 1 ? 1 : 0, stepY = 1 - stepX;
+                var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
+                var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far);
+            }
+        }
+
+        double Edge(double height)
+        {
+            // 轮廓样点来自首个明显的边框像素，外侧仍可能留有部分覆盖。
+            double line = height - 0.5;
+            int row = Math.Max(0, (int)Math.Floor(line));
+            int next = row + 1 < cuts.Length ? cuts[row + 1] : 0;
+            return Math.Max(0, cuts[row] + (line - row) * (next - cuts[row]) - 0.35);
+        }
+    }
+
+    private static Tone? OutsideTone(CapturedFrame source, RectI bounds, Corner corner, int x, int y, double rowEdge, double columnEdge)
+    {
+        // 避开抗锯齿过渡，选同一行或列最近的完整外侧像素。
+        int outsideX = (int)Math.Floor(rowEdge - 0.5) - 1;
+        int outsideY = (int)Math.Floor(columnEdge - 0.5) - 1;
+        if (outsideX >= 0 && (outsideY < 0 || x - outsideX <= y - outsideY))
+            return CornerTone(source, bounds, corner, outsideX, y);
+        return outsideY >= 0 ? CornerTone(source, bounds, corner, x, outsideY) : null;
+    }
+
+    private static double InwardOpacity(CapturedFrame result, Corner corner, int x, int y)
+    {
+        int column = x + (corner.Right ? -1 : 1), row = y + (corner.Bottom ? -1 : 1);
+        return Math.Min(result.Bgra[(y * result.W + column) * 4 + 3], result.Bgra[(row * result.W + x) * 4 + 3]) / 255.0;
+    }
+
+    private static void ApplyEdgeMatte(Span<byte> pixel, double coverage, double distance, double maximum,
+        Tone backdrop, Tone near, Tone far)
+    {
+        var observed = new Tone(pixel[0], pixel[1], pixel[2]);
+        if (distance < 0.5 && Difference(observed, backdrop) <= 2)
+        {
+            pixel.Clear();
+            return;
+        }
+
+        var reference = observed;
+        double observedOpacity = 1;
+        Consider(near);
+        Consider(far);
+        if (observedOpacity < 1)
+        {
+            // 用原帧中的抗锯齿过渡校正轮廓拟合的误差，修正仅限边缘带。
+            coverage += Math.Clamp((observedOpacity - coverage) * 0.8, -0.23, 0.23);
+            coverage = Math.Min(coverage, Math.Clamp(distance + MatteBand, 0, 1));
+        }
+        // 从角点往控件内部覆盖率只增不减，避免局部颜色造成断裂。
+        coverage = Math.Min(coverage, maximum);
+        if (coverage > 0 && coverage < 1)
+        {
+            pixel[0] = RemoveBackdrop(observed.Blue, backdrop.Blue, reference.Blue, coverage);
+            pixel[1] = RemoveBackdrop(observed.Green, backdrop.Green, reference.Green, coverage);
+            pixel[2] = RemoveBackdrop(observed.Red, backdrop.Red, reference.Red, coverage);
+        }
+        WriteMatte(pixel, coverage);
+
+        void Consider(Tone candidate)
+        {
+            int b = candidate.Blue - backdrop.Blue, g = candidate.Green - backdrop.Green, r = candidate.Red - backdrop.Red;
+            if (Difference(candidate, backdrop) < MinArcContrast) return;
+            int db = observed.Blue - backdrop.Blue, dg = observed.Green - backdrop.Green, dr = observed.Red - backdrop.Red;
+            double opacity = (double)(db * b + dg * g + dr * r) / (b * b + g * g + r * r);
+            if (opacity <= 0 || opacity >= observedOpacity) return;
+            if (Math.Max(Math.Abs(db - opacity * b), Math.Max(Math.Abs(dg - opacity * g), Math.Abs(dr - opacity * r))) > 5) return;
+            observedOpacity = opacity;
+            reference = candidate;
+        }
+    }
+
+    private static void WriteMatte(Span<byte> pixel, double coverage)
+    {
+        byte alpha = (byte)Math.Round(255 * coverage);
+        if (alpha == 0) pixel.Clear();
+        else pixel[3] = alpha;
+    }
+
+    private static byte RemoveBackdrop(int observed, int backdrop, int reference, double coverage)
+    {
+        // 底色分离受邻近前景色约束，避免低覆盖率放大像素噪声。
+        return (byte)Math.Clamp(Math.Round(backdrop + (observed - backdrop) / coverage),
+            Math.Min(observed, reference), Math.Max(observed, reference));
+    }
 
     private static Tone CornerTone(CapturedFrame frame, RectI bounds, Corner corner, int x, int y)
     {

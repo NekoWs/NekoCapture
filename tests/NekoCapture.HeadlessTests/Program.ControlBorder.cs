@@ -33,6 +33,8 @@ static partial class Program
                 Require(Pixel(masked.Frame, x, y).SequenceEqual(new byte[4]), "All outside corners must be transparent.");
         Require(Pixel(masked.Frame, flush.W / 2, 0)[3] == 255 && Pixel(masked.Frame, flush.W / 2, flush.H / 2)[3] == 255,
             "The visible border and interior must be opaque.");
+        Require(Enumerable.Range(0, 12).Any(y => Enumerable.Range(0, 12)
+            .Any(x => Pixel(masked.Frame, x, y)[3] is > 0 and < 255)), "A detected high-contrast corner should have an antialiased edge.");
         Require(Pixel(rounded, 0, 0)[3] == 255, "Clipping a snapshot must not alter its source pixels.");
 
         using var png = new MemoryStream(BgraImage.PngBytes(masked.Frame));
@@ -105,8 +107,29 @@ static partial class Program
         Require(restored.Bgra.AsSpan().SequenceEqual(result.Frame.Bgra)
             && Enumerable.Range(0, width).Any(x => Pixel(restored, x, height - 1)[3] is > 0 and < 255),
             "The clipboard PNG should preserve both fully transparent pixels and the antialiased edge.");
+        CheckSmoothAlpha(restored);
 
         static SolidColorBrush Gray(byte tone) => new(Color.FromRgb(tone, tone, tone));
+    }
+
+    static void CheckSmoothAlpha(CapturedFrame frame)
+    {
+        var levels = new HashSet<byte>();
+        foreach (var (ox, oy, dx, dy) in new[] { (0, 0, 1, 1), (frame.W - 1, 0, -1, 1),
+            (0, frame.H - 1, 1, -1), (frame.W - 1, frame.H - 1, -1, -1) })
+            for (int row = 0; row < 28; row++)
+                for (int column = 0; column < 28; column++)
+                {
+                    int x = ox + column * dx, y = oy + row * dy;
+                    var edge = Pixel(frame, x, y);
+                    Require(edge[3] <= Pixel(frame, x + dx, y)[3] && edge[3] <= Pixel(frame, x, y + dy)[3],
+                        "Alpha should increase towards the interior without isolated spikes.");
+                    if (edge[3] is 0 or 255) continue;
+                    levels.Add(edge[3]);
+                    Require(edge[0] <= 76 && edge[1] <= 76 && edge[2] <= 76,
+                        "Backdrop removal must not produce a rim brighter than the original foreground.");
+                }
+        Require(levels.Count > 16, "Corner coverage should use more than sixteen partial alpha levels.");
     }
 
     static void CheckChamferIsNotRounded()
