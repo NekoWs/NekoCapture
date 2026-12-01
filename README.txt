@@ -29,6 +29,7 @@ NekoCapture 使用说明
 
 设置与更新
   支持中英文、系统或明暗主题、自启动与可选管理员运行。
+  设置内按 Ctrl+F 可搜索中英文功能名，打开结果会定位到对应分页。
   在「设置 → 关于 → 软件更新」设置自动检查或手动检查。
   配置默认保存在 %APPDATA%\NekoCapture\settings.json。
   项目与问题反馈：https://github.com/NekoWs/NekoCapture

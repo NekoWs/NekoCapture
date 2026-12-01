@@ -1,0 +1,58 @@
+# NekoCapture 开发入门
+
+NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿着「触发来源 → 共享行为入口 → 有序动作及事件出口 → 本次产物」读代码。按键和托盘可以调用同一行为，单个触发的参数覆盖只应用于本次运行副本。
+
+## 首次接手
+
+1. 在仓库根目录运行 `git status --short`，确认正在使用的工作区和已有改动。
+2. 使用 Windows x64、.NET 8 与 .NET 10 SDK、PowerShell 7。生成 NativeAOT 发行组件还需要 MSVC x64 工具链和 Windows SDK。
+3. 构建并运行无窗口测试。直接复测已有 Debug 构建时只需执行最后一行。
+
+```powershell
+$buildTemp = Join-Path $PWD 'test-out/dev-temp'
+New-Item -ItemType Directory -Force -Path $buildTemp | Out-Null
+$env:TEMP = $buildTemp
+$env:TMP = $buildTemp
+Get-Process NekoCapture -ErrorAction SilentlyContinue | Stop-Process -Force
+dotnet build NekoCapture.slnx -c Debug -v q --nologo
+dotnet run --project tests/NekoCapture.HeadlessTests --no-build
+```
+
+运行命令前确认已结束正在使用的捕获和录制。构建完成后只运行测试时，无需停止产品实例。测试进程创建各自的 `test-out/headless/<运行标识>/`，隔离配置、临时文件和日志，不显示产品窗口、不操作键鼠、不写系统剪贴板。使用 `-- --list` 查看用例，或传入一个或多个用例名运行定向检查。退出码 `0` 表示通过，`1` 表示用例失败，`2` 表示名称无效。
+
+## 代码入口
+
+| 任务 | 从这里读 |
+| --- | --- |
+| 进程启动、原生常驻和命令转发 | [App.xaml.cs](src/NekoCapture/App.xaml.cs)、[ResidentBridge.cs](src/NekoCapture/Services/ResidentBridge.cs)、[ResidentHost.cs](src/Resident/ResidentHost.cs) |
+| 组合键与触发时序 | [GestureEngine.cs](src/GestureCore/GestureEngine.cs)、[GestureService.cs](src/NekoCapture/Services/GestureService.cs)、[TriggerExecution.cs](src/NekoCapture/Services/TriggerExecution.cs) |
+| 动作目录、事件、预设与参数覆盖 | [GestureActions.cs](src/NekoCapture/Core/GestureActions.cs)、[BehaviorRunner.cs](src/NekoCapture/Core/BehaviorRunner.cs)、[BehaviorPresets.cs](src/NekoCapture/Core/BehaviorPresets.cs)、[BehaviorParameters.cs](src/NekoCapture/Core/BehaviorParameters.cs) |
+| 会话选择、选区预热和录制 | [CaptureController.Sessions.cs](src/NekoCapture/Capture/CaptureController.Sessions.cs)、[CaptureController.Warmup.cs](src/NekoCapture/Capture/CaptureController.Warmup.cs)、[CaptureController.Recording.cs](src/NekoCapture/Capture/CaptureController.Recording.cs) |
+| 帧仓、合成和导出 | [FrameSpool.cs](src/NekoCapture/Capture/FrameSpool.cs)、[BakedFrameList.cs](src/NekoCapture/Capture/BakedFrameList.cs)、[EditorWindow.Encode.cs](src/NekoCapture/Overlays/EditorWindow.Encode.cs)、[编码模块](src/NekoCapture/Encoding) |
+| 设置页、文案、主题与控件 | [设置目录](src/NekoCapture/Overlays/SettingsWindow.Navigation.Catalog.cs)、[双语文案](src/NekoCapture/Core/Strings)、[Theme.cs](src/NekoCapture/Core/Theme.cs)、[Fluent.Ui.cs](src/NekoCapture/Core/Fluent.Ui.cs) |
+| OCR、剪贴板和保存 | [OcrService.cs](src/NekoCapture/Core/OcrService.cs)、[OCR 工作进程](src/OcrWorker)、[ClipboardBroker.cs](src/NekoCapture/Encoding/ClipboardBroker.cs)、[SaveService.cs](src/NekoCapture/Services/SaveService.cs) |
+| 配置、升级和安装 | [AppSettings.cs](src/NekoCapture/Core/AppSettings.cs)、[更新模块](src/NekoCapture/Updates)、[安装器](src/Setup)、[配置迁移](src/ConfigUpgrade) |
+| 验证与交付 | [无窗口用例入口](tests/NekoCapture.HeadlessTests/Program.cs)、[官网检查](scripts/check-site.py)、[打包脚本](scripts/publish-release.ps1)、[发行工作流](.github/workflows/release.yml) |
+
+## 改动时保留的行为
+
+- `BehaviorRunner` 等待动作和事件子列表完成后继续同级列表。只选区会保存范围，选区模式决定整条截图或录制分支。停止、保存、复制等动作按实际结果选择出口。
+- 并行录制各自拥有后端与面板。再次触发同一入口或松开配对的长按组合键时，定位所属会话。通用停止入口选择最近启动的活动会话。编辑器与导出各自持有帧租约。
+- 启动预热只创建隐藏选区窗和布局。真实选区请求负责显示与取帧。输入钩子只匹配和投递，耗时的采集、识别、编码和文件处理使用后台任务。
+- 配置结构、行为图和帧仓各自有版本。改结构时沿 `AppSettings`、`ConfigUpgrade` 或对应的读写端核对兼容性。设置默认位于 `%APPDATA%\NekoCapture\settings.json`，测试使用 `NC_SETTINGS_DIR` 指向隔离目录。
+- 业务控件使用 `Fluent.Ui` 或现有公共工厂。键位录入集中在「触发」，文案集中在 `Core/Strings`，调用方通过 `K.<界面>.<名字>` 取词。图标使用经 GlyphProbe 核对的 Segoe Fluent Icons PUA 字形。动效由 `Fluent.Motion` 定义。
+- 注释只写当前契约。新增或修改的 `public`、`internal` 成员补齐中文 XML 文档、参数和返回值。单个产品源文件最多 700 行，按职责拆分。
+
+## 验证与提交
+
+| 改动范围 | 验证方式 |
+| --- | --- |
+| 触发、录制路由、行为事件 | `trigger-hold`、`recording-route`、`behavior-presets`、`behavior-events` |
+| 配置、帧仓、编码、拼接 | `settings-storage`、`frame-store`、`recording-fps`、`image-output`、`scroll-stitch` |
+| 剪贴板格式、OCR 路由、离屏排版与启动预热 | `clipboard-wire`、`ocr-result`、`guide-layout`、`picker-startup` |
+| 宣传页 | `python scripts/check-site.py` |
+| 真实屏幕采集、剪贴板、焦点、混合 DPI、安装和 UAC | 实机验收，记录实际覆盖的范围；离屏结果只证明相应的布局或逻辑 |
+
+代理验证禁用 OS 级鼠标自动化。优先向应用自己的消息入口投递测试键，桌面截图和日志只写入仓库的 `test-out/`。检查工作区差异和对应验证后提交。只有明确要求版本或发行操作时才递增版本、创建标签或发布。产品版本以 [主项目](src/NekoCapture/NekoCapture.csproj) 为准。
+
+本地工作区有 `AGENTS.md` 时先按其中的仓库约束执行。详细技术契约在 `DECISIONS.md`，构建与交付约束在 `GOAL.md`，实机步骤在 `UIAUDIT.md`。这些详细文件按仓库约定保存在本地，克隆仓库后可直接使用本页完成入门。

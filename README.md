@@ -23,6 +23,8 @@
 
 NekoCapture 将截图、录制和后续处理放在同一套工作流程里。按键与托盘触发连接行为入口，选区上方的按钮决定进入截图还是录制分支，复制、保存、编辑等后续动作都可以自行配置。
 
+[开发入门与代码导航](CONTRIBUTING.md)
+
 ## 功能
 
 - **截图与录制**：选择区域或窗口，支持控件吸附、定格选区和可配置帧率。
@@ -69,8 +71,8 @@ FrameCapture 客户端可通过原有更新入口升级到 NekoCapture，保留�
 
 1. 打开「设置 → 触发 → 预设方案」，选择一个预设。
 2. 按快捷键进入选区，拖动选框或吸附窗口。
-3. 使用选区上方的按钮切换截图或录制。
-4. 默认截图完成后会显示预览，点击预览打开编辑器。在「设置 → 触发 → 执行行为」可为各分支配置复制、编辑或保存。
+3. 双快捷键和单快捷键预设可通过选区上方的按钮切换截图或录制。「选区与捕获」预设先保存范围，再用另一键截图或录制。
+4. 默认截图完成后会显示预览，点击预览打开编辑器。打开「设置 → 触发 → 执行行为」可配置复制、编辑或保存，用 `Ctrl+F` 可在设置内搜索。
 
 ### 三种预设
 
@@ -121,7 +123,7 @@ src/NekoCapture/bin/x64/Debug/net8.0-windows10.0.19041.0/NekoCapture.exe
 
 ### 无窗口测试
 
-构建后在仓库根目录运行。测试程序使用合成输入和像素，不启动 NekoCapture，不显示窗口，也不访问鼠标、系统剪贴板或日常配置。
+构建后在仓库根目录运行。测试程序使用合成输入和像素，不启动 NekoCapture，不显示窗口，也不访问鼠标、系统剪贴板或日常配置。用例索引见 [开发入门](CONTRIBUTING.md#验证与提交)。
 
 ```powershell
 dotnet run --project tests/NekoCapture.HeadlessTests --no-build
@@ -148,4 +150,4 @@ pwsh -NoProfile -File scripts/publish-release.ps1 -Flavor fd -NoRestart
 
 本项目采用 [GNU GPL v3.0](LICENSE)。
 
-FFmpeg 为按格式下载的可选组件，精简构建采用 GPLv3，包含对应的许可证和来源说明。[完整对应源码与构建配方](https://github.com/NekoWs/NekoCapture/releases/download/v0.9.33/NekoCapture-video-sources-1.tar.gz)与二进制一同提供；构建入口位于 `scripts/video-components/`。
+FFmpeg 为按格式下载的可选组件，精简构建采用 GPLv3，包含许可证和来源说明。对应源码下载地址由 [组件清单](src/NekoCapture/Encoding/FfmpegComponentInfo.cs) 定义，构建入口位于 [scripts/video-components](scripts/video-components)。
