@@ -67,7 +67,45 @@ static partial class Program
             "A flat control without a detectable frame must remain unchanged.");
 
         CheckLowContrastRadius();
+        CheckInsetLowContrastRadius();
         CheckChamferIsNotRounded();
+    }
+
+    static void CheckInsetLowContrastRadius()
+    {
+        const int width = 1105, height = 147;
+        var source = Render(32);
+        var result = ControlBorderCrop.TryCrop(source)
+            ?? throw new InvalidOperationException("A low-contrast rounded frame with an exterior side strip was not detected.");
+        Require(result.Transparent && result.Bounds.Equals(new RectI(1, 0, width - 1, height)),
+            $"Only the extra left background column should be removed. Got {result.Bounds}.");
+        foreach (int y in new[] { 0, height - 1 })
+            foreach (int x in new[] { 0, result.Frame.W - 1 })
+                Require(Pixel(result.Frame, x, y).SequenceEqual(new byte[4]), "All four exterior corners must be transparent.");
+        Require(Enumerable.Range(16, 20).Any(x => Pixel(result.Frame, x, 0)[3] is > 0 and < 255),
+            "The thin stroke should retain its antialiased transition.");
+        Require(Pixel(result.Frame, 0, height / 2).SequenceEqual(Pixel(source, 1, height / 2))
+            && Pixel(result.Frame, 95, 45).SequenceEqual(Pixel(source, 96, 45)),
+            "Keep the visible straight stroke and preserve interior pixels after translating the crop.");
+
+        Require(ControlBorderCrop.TryCrop(Render(0)) == null, "An exterior strip without matching round corners is insufficient to crop.");
+
+        static CapturedFrame Render(int radius)
+        {
+            var visual = new DrawingVisual();
+            using (var drawing = visual.RenderOpen())
+            {
+                drawing.DrawRectangle(Gray(24), null, new Rect(0, 0, width, height));
+                drawing.DrawRoundedRectangle(Gray(52), new Pen(Gray(61), 1),
+                    new Rect(1.5, 0.5, width - 2, height - 1), radius, radius);
+                drawing.DrawRectangle(Brushes.Goldenrod, null, new Rect(84, 40, 40, 12));
+            }
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            return BgraImage.FromSource(bitmap)!;
+        }
+
+        static SolidColorBrush Gray(byte tone) => new(Color.FromRgb(tone, tone, tone));
     }
 
     static void CheckLowContrastRadius()

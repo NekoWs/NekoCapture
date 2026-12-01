@@ -32,7 +32,7 @@ internal static partial class ControlBorderCrop
         var fullBounds = new RectI(0, 0, source.W, source.H);
         int inset = Math.Min(MaxInset, minSide / 5);
         var top = Scan(source, Side.Top, inset);
-        if (top.Count == 0) return TryCropRounded(source, fullBounds);
+        if (top.Count == 0) return TryCropRoundedWithMargin(source, fullBounds, inset);
         var bottom = Scan(source, Side.Bottom, inset);
         var left = Scan(source, Side.Left, inset);
         var right = Scan(source, Side.Right, inset);
@@ -54,7 +54,7 @@ internal static partial class ControlBorderCrop
             bounds = new RectI(start.Inset, first.Inset,
                 source.W - start.Inset - end.Inset, source.H - first.Inset - last.Inset);
         }
-        if (bestScore == 0) return TryCropRounded(source, fullBounds);
+        if (bestScore == 0) return TryCropRoundedWithMargin(source, fullBounds, inset);
 
         var topLeft = CornerCuts(source, bounds, outline, right: false, bottom: false);
         var topRight = CornerCuts(source, bounds, outline, right: true, bottom: false);
@@ -75,6 +75,47 @@ internal static partial class ControlBorderCrop
             MaskTracedCorner(source, bounds, frame, bottomRight, new Corner(true, true));
         }
         return (frame, bounds, transparent);
+    }
+
+    private static (CapturedFrame Frame, RectI Bounds, bool Transparent)? TryCropRoundedWithMargin(
+        CapturedFrame source, RectI fullBounds, int maxInset)
+    {
+        if (TryCropRounded(source, fullBounds) is { } flush) return flush;
+
+        int left = ExteriorInset(source, Side.Left, maxInset), right = ExteriorInset(source, Side.Right, maxInset);
+        int top = ExteriorInset(source, Side.Top, maxInset), bottom = ExteriorInset(source, Side.Bottom, maxInset);
+        if (left + right + top + bottom == 0) return null;
+        // 外侧底色只能提供候选范围，裁切仍需四个圆角的横纵轮廓共同确认。
+        return TryCropRounded(source, new RectI(left, top, fullBounds.W - left - right, fullBounds.H - top - bottom));
+    }
+
+    private static int ExteriorInset(CapturedFrame frame, Side side, int maxInset)
+    {
+        int length = side is Side.Top or Side.Bottom ? frame.W : frame.H;
+        var backdrop = AtSide(frame, side, length / 2, 0);
+        // 外侧连续条带与两个角点同色，避免把边框本身当成背景。
+        if (Difference(AtSide(frame, side, 0, 0), backdrop) > MinArcContrast
+            || Difference(AtSide(frame, side, length - 1, 0), backdrop) > MinArcContrast) return 0;
+
+        int start = length / 4, end = length - start - 1;
+        for (int depth = 1; depth <= maxInset; depth++)
+        {
+            var candidate = AtSide(frame, side, length / 2, depth);
+            int exterior = 0, transitions = 0;
+            for (int sample = 0; sample < Samples; sample++)
+            {
+                int along = start + (int)((long)(end - start) * sample / (Samples - 1));
+                var prior = AtSide(frame, side, along, depth - 1);
+                if (Difference(prior, backdrop) > MinArcContrast) continue;
+                exterior++;
+                var current = AtSide(frame, side, along, depth);
+                if (Difference(current, prior) >= MinContrast && Difference(current, candidate) <= ToneTolerance)
+                    transitions++;
+            }
+            if (transitions >= MinAgreement) return depth;
+            if (exterior < MinAgreement) break;
+        }
+        return 0;
     }
 
     private static void SetOpaque(CapturedFrame frame)
