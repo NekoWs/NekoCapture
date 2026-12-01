@@ -53,7 +53,7 @@ public static partial class BgraImage
         enc.Save(fs);
     }
 
-    /// <summary>帧 → PNG 字节（保留 alpha）。用于剪贴板 "PNG" 格式（窗口截图透明）。</summary>
+    /// <summary>帧 → PNG 字节，保留窗口和控件截图的 alpha，可提供剪贴板 PNG 格式。</summary>
     /// <param name="f">源帧。</param>
     /// <returns>完整 PNG 文件字节（含文件头），可直接作为流内容写出；alpha 通道原样保留。</returns>
     public static byte[] PngBytes(CapturedFrame f)

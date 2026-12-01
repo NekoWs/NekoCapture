@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
+using NekoCapture.Encoding;
 using NekoCapture.Services;
 
 namespace NekoCapture.HeadlessTests;
@@ -62,6 +63,63 @@ static partial class Program
             "An open stroke must keep the original selection.");
         Require(ControlBorderCrop.TryCrop(Frame(116, 80, 0)) == null,
             "A flat control without a detectable frame must remain unchanged.");
+
+        CheckLowContrastRadius();
+        CheckChamferIsNotRounded();
+    }
+
+    static void CheckLowContrastRadius()
+    {
+        const int width = 382, height = 145;
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(Gray(24), null, new Rect(0, 0, width, height));
+            drawing.DrawRectangle(Gray(50), null, new Rect(0, 62, width, height - 62));
+            var border = new LinearGradientBrush(Color.FromRgb(49, 49, 49), Color.FromRgb(75, 75, 75), 90);
+            var body = new LinearGradientBrush(Color.FromRgb(42, 42, 42), Color.FromRgb(45, 45, 45), 90);
+            drawing.DrawRoundedRectangle(body, new Pen(border, 1), new Rect(0.5, 0.5, width, height + 0.5), 26, 26);
+            drawing.DrawRectangle(Brushes.WhiteSmoke, null, new Rect(36, 95, 200, 24));
+        }
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var source = BgraImage.FromSource(bitmap)!;
+        var result = ControlBorderCrop.TryCrop(source)
+            ?? throw new InvalidOperationException("A dim gradient border on a split background was not detected.");
+        Require(result.Transparent && result.Bounds.Equals(new RectI(0, 0, width, height)),
+            "A flush, low-contrast rounded popup should keep its full dimensions.");
+        for (int x = 0; x < 12; x++)
+        {
+            Require(Pixel(result.Frame, x, height - 1).SequenceEqual(new byte[4])
+                && Pixel(result.Frame, width - 1 - x, height - 1).SequenceEqual(new byte[4]),
+                "The input panel background must be fully cleared below both bottom corners.");
+        }
+        Require(Pixel(result.Frame, 0, 0)[3] == 0 && Pixel(result.Frame, width - 1, 0)[3] == 0
+            && Pixel(result.Frame, width / 2, height - 1).SequenceEqual(Pixel(source, width / 2, height - 1))
+            && Pixel(result.Frame, 80, 100).SequenceEqual(Pixel(source, 80, 100)),
+            "Mask only the exterior and keep even the faint bottom border and interior content.");
+        var clip = ClipboardService.BuildFrameDataObject(result.Frame, includePng: true);
+        using var png = (Stream)clip.GetData("PNG")!;
+        var decoder = new PngBitmapDecoder(png, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var restored = BgraImage.FromSource(decoder.Frames[0])!;
+        Require(restored.Bgra.AsSpan().SequenceEqual(result.Frame.Bgra)
+            && Enumerable.Range(0, width).Any(x => Pixel(restored, x, height - 1)[3] is > 0 and < 255),
+            "The clipboard PNG should preserve both fully transparent pixels and the antialiased edge.");
+
+        static SolidColorBrush Gray(byte tone) => new(Color.FromRgb(tone, tone, tone));
+    }
+
+    static void CheckChamferIsNotRounded()
+    {
+        var frame = Frame(180, 100, 0);
+        for (int y = 0; y < frame.H; y++)
+            for (int x = 0; x < frame.W; x++)
+            {
+                int fromCorner = Math.Min(x, frame.W - 1 - x) + Math.Min(y, frame.H - 1 - y);
+                byte tone = fromCorner < 22 ? (byte)50 : fromCorner == 22 ? (byte)61 : (byte)43;
+                frame.Bgra.AsSpan((y * frame.W + x) * 4, 3).Fill(tone);
+            }
+        Require(ControlBorderCrop.TryCrop(frame) == null, "Straight chamfers must not be mistaken for rounded corners.");
     }
 
     static ReadOnlySpan<byte> Pixel(CapturedFrame frame, int x, int y) => frame.Bgra.AsSpan((y * frame.W + x) * 4, 4);

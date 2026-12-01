@@ -3,7 +3,7 @@ using NekoCapture.Services;
 namespace NekoCapture.Capture;
 
 /// <summary>从吸附控件的屏幕像素识别边框，裁切外部并透明化可辨识的圆角。</summary>
-internal static class ControlBorderCrop
+internal static partial class ControlBorderCrop
 {
     private const int Samples = 15;
     private const int MinAgreement = 13;
@@ -21,7 +21,7 @@ internal static class ControlBorderCrop
         public int Score => (OuterContrast ? 2 : 0) + (InnerContrast ? 1 : 0);
     }
 
-    /// <summary>沿四条边确认形状，保留边框及内侧像素。</summary>
+    /// <summary>依据四条边或相邻圆角确认形状，保留边框及内侧像素。</summary>
     /// <param name="source">未裁切的桌面合成帧，输入像素保持只读。</param>
     /// <returns>新帧、相对原帧的裁切框及是否含透明角；边界不确定或无需裁切时为空。</returns>
     internal static (CapturedFrame Frame, RectI Bounds, bool Transparent)? TryCrop(CapturedFrame source)
@@ -29,9 +29,10 @@ internal static class ControlBorderCrop
         int minSide = Math.Min(source.W, source.H);
         if (minSide < 12 || (long)source.W * source.H * 4 != source.Bgra.Length) return null;
 
+        var fullBounds = new RectI(0, 0, source.W, source.H);
         int inset = Math.Min(MaxInset, minSide / 5);
         var top = Scan(source, Side.Top, inset);
-        if (top.Count == 0) return null;
+        if (top.Count == 0) return TryCropRounded(source, fullBounds);
         var bottom = Scan(source, Side.Bottom, inset);
         var left = Scan(source, Side.Left, inset);
         var right = Scan(source, Side.Right, inset);
@@ -53,26 +54,33 @@ internal static class ControlBorderCrop
             bounds = new RectI(start.Inset, first.Inset,
                 source.W - start.Inset - end.Inset, source.H - first.Inset - last.Inset);
         }
-        if (bestScore == 0) return null;
+        if (bestScore == 0) return TryCropRounded(source, fullBounds);
 
         var topLeft = CornerCuts(source, bounds, outline, right: false, bottom: false);
         var topRight = CornerCuts(source, bounds, outline, right: true, bottom: false);
         var bottomLeft = CornerCuts(source, bounds, outline, right: false, bottom: true);
         var bottomRight = CornerCuts(source, bounds, outline, right: true, bottom: true);
+        if ((topLeft.Length == 0 || topRight.Length == 0 || bottomLeft.Length == 0 || bottomRight.Length == 0)
+            && TryCropRounded(source, bounds) is { } rounded) return rounded;
         bool transparent = topLeft.Length + topRight.Length + bottomLeft.Length + bottomRight.Length > 0;
         if (!transparent && bounds.W == source.W && bounds.H == source.H) return null;
 
         var frame = BgraImage.Crop(source, bounds.X, bounds.Y, bounds.W, bounds.H)!;
         if (transparent)
         {
-            // 桌面合成帧的 alpha 不表示控件遮罩。
-            for (int i = 3; i < frame.Bgra.Length; i += 4) frame.Bgra[i] = 255;
+            SetOpaque(frame);
             ClearCorner(frame, topLeft, right: false, bottom: false);
             ClearCorner(frame, topRight, right: true, bottom: false);
             ClearCorner(frame, bottomLeft, right: false, bottom: true);
             ClearCorner(frame, bottomRight, right: true, bottom: true);
         }
         return (frame, bounds, transparent);
+    }
+
+    private static void SetOpaque(CapturedFrame frame)
+    {
+        // 桌面合成帧的 alpha 不表示控件遮罩。
+        for (int i = 3; i < frame.Bgra.Length; i += 4) frame.Bgra[i] = 255;
     }
 
     private static List<Edge> Scan(CapturedFrame frame, Side side, int maxInset)
