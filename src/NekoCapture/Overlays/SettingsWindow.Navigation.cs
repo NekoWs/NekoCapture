@@ -11,7 +11,7 @@ public sealed partial class SettingsWindow
     private StackPanel GetSettingsBody(string id)
     {
         if (_settingsBodies.TryGetValue(id, out var existing)) return existing;
-        var body = new StackPanel { Margin = new Thickness(20, 10, 20, 16), Visibility = Visibility.Collapsed, Tag = id };
+        var body = new StackPanel { Margin = new Thickness(24, 6, 16, 16), Visibility = Visibility.Collapsed, Tag = id };
         _settingsPages[id].Build(body);
         _settingsBodies[id] = body; _settingsHost.Children.Add(body);
         return body;
@@ -20,8 +20,12 @@ public sealed partial class SettingsWindow
     private List<string> CanonicalSettingsPath(string id)
     {
         var path = new List<string>();
-        for (string? next = id; next != null && _settingsPages.TryGetValue(next, out var page); next = page.Parent)
-        { if (path.Contains(next)) break; path.Insert(0, next); }
+        string? next = id;
+        while (next != null && _settingsPages.TryGetValue(next, out var page) && !path.Contains(next))
+        {
+            path.Insert(0, next);
+            next = next == "flow" && _settingsPages.ContainsKey(_flowReturnPage) ? _flowReturnPage : page.Parent;
+        }
         return path;
     }
 
@@ -29,42 +33,55 @@ public sealed partial class SettingsWindow
     {
         id = ResolveSettingsPage(id);
         if (id == _currentSettingsPage && !SettingsSearchActive && afterLayout == null) return;
-        if (_currentSettingsPage.Length > 0) _settingsScroll[_currentSettingsPage] = _settingsScroller.VerticalOffset;
+        SaveSettingsScroll();
         ClearSettingsSearchText();
+        ClosePalettePickers();
+        CloseTrayIconPopup();
         var page = _settingsPages[id];
-        // 普通页的层级就是「根 → 本页」；只有详情页（行为、某条触发）才需要完整路径与返回
-        bool detail = IsDetailPage(id);
         _settingsTrail.Clear();
-        if (detail) _settingsTrail.AddRange(CanonicalSettingsPath(id));
-        else
-        {
-            _settingsTrail.Add(page.Root);
-            if (page.Root != id) _settingsTrail.Add(id);
-        }
+        if (IsDetailPage(id)) _settingsTrail.AddRange(CanonicalSettingsPath(id));
+        else _settingsLastTab[page.Root] = id;
         _currentSettingsPage = id; _cat = page.Category;
-        // 同一组里的页签切换：下划线当场就开始滑，不等这一页退完的那一拍，也不等正文装配——
-        // 分页条是用户刚点的那个东西，它晚半拍动，整次切换就跟着显得拖
-        if (_settingsTabIds.Count > 0 && SettingsTabIds().SequenceEqual(_settingsTabIds))
+        if (_settingsTabChips.Count > 0 && ReferenceEquals(SettingsTabIds(), _settingsTabIds))
         {
             PaintSettingsTabs(animate);
             PlaceTabIndicator(animate);
         }
-        bool cached = _settingsBodies.ContainsKey(id);
-        var incoming = GetSettingsBody(id);
-        if (cached && id == "hotkeys") RebuildHotkeys();
-        else if (cached && id.StartsWith("binding:", StringComparison.Ordinal)) RefreshSettingsBindingDetail();
-        if (cached && id == "behaviors") { incoming.Children.Clear(); BuildSharedBehaviorList(incoming); }
-        if (cached && id == "tray") { incoming.Children.Clear(); BuildTrayPage(incoming); }
         PaintSettingsNavigation();
-        var bodies = _settingsBodies.Values.ToArray();
-        SwitchSettingsPage(bodies, Array.IndexOf(bodies, incoming), animate, _settingsScroller, _settingsHeader, page.Label,
-            _settingsScroll.GetValueOrDefault(id), () =>
-            {
-                RenderSettingsBreadcrumbs(animate);
-                UpdateSettingsTabs(animate);
-                // 托盘菜单行自己排入场：卡片随页淡入，行再一枚接一枚弹出
-                if (id == "tray") PlayTrayMenuEntrance(animate);
-            }, afterLayout);
+        SwitchSettingsPage(page, animate, PrepareBody, afterLayout);
+
+        StackPanel PrepareBody()
+        {
+            if (!_settingsBodies.TryGetValue(id, out var body)) return GetSettingsBody(id);
+            if (id == "hotkeys") RebuildHotkeys();
+            else if (id.StartsWith("binding:", StringComparison.Ordinal)) RefreshSettingsBindingDetail();
+            else if (id == "flow") RenderBehaviors();
+            else if (id == "behaviors") { body.Children.Clear(); BuildSharedBehaviorList(body); }
+            else if (id == "tray") { body.Children.Clear(); BuildTrayPage(body); }
+            return body;
+        }
+    }
+
+    private void SaveSettingsScroll()
+    {
+        // 等待布局时滚动条仍可能持有上一页的值。
+        if (_displayedSettingsBody?.Tag is string id && id != "search" && !_settingsScrollPending)
+            _settingsScroll[id] = _settingsScroller.VerticalOffset;
+    }
+
+    private bool GoBackInSettings()
+    {
+        if (SettingsSearchActive) _settingsSearchBox.Clear();
+        else if (_settingsTrail.Count > 1) NavigateSettings(_settingsTrail[^2], true);
+        else return false;
+        return true;
+    }
+
+    private void RefreshSettingsPageTitle()
+    {
+        if (_displayedSettingsBody?.Tag is not string id || !_settingsPages.TryGetValue(id, out var page)) return;
+        _settingsHeader.Text = page.Label;
+        _settingsHeader.ToolTip = IsDetailPage(id) ? page.Label : null;
     }
 
     private void RenderSettingsBreadcrumbs(bool animate = false)
@@ -72,24 +89,24 @@ public sealed partial class SettingsWindow
         _settingsAddBehavior.Visibility = _currentSettingsPage == "behaviors" && !SettingsSearchActive ? Visibility.Visible : Visibility.Collapsed;
         double fromHeight = _settingsCrumbHost.Visibility == Visibility.Visible ? _settingsCrumbHost.ActualHeight : 0;
         _settingsCrumbs.Children.Clear();
-        // 页内分页条已经说明「我在哪一组」；只有详情页才需要一条返回路径
-        bool visible = _settingsTrail.Count > 1 && !SettingsSearchActive && IsDetailPage(_currentSettingsPage);
+        bool visible = _settingsTrail.Count > 1 && !SettingsSearchActive;
         if (!visible) { AnimateSettingsBreadcrumbs(false, fromHeight, animate); return; }
         void Link(string title, string id, bool back = false)
         {
-            var button = Fluent.RoundButton(title, Colors.Transparent, Theme.TextDim, 5, false);
-            button.Background = Brushes.Transparent; button.Foreground = Theme.TextDimBrush;
+            var button = Fluent.Ui(new Button { Content = title, Background = Brushes.Transparent,
+                BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1), Foreground = Theme.TextDimBrush,
+                Padding = new Thickness(7, 4, 7, 4), FontSize = 12, MaxWidth = 250 });
             if (back)
             {
                 button.Content = Fluent.Glyph("\uE72B", 14, Theme.TextDimBrush);
-                button.ToolTip = title; button.Padding = new Thickness(6);
+                button.ToolTip = title;
                 System.Windows.Automation.AutomationProperties.SetName(button, title);
             }
             button.Click += (_, _) => NavigateSettings(id, true);
             _settingsCrumbs.Children.Add(button);
         }
         Link(Loc.T(K.SettingsNavigation.Back), _settingsTrail[^2], back: true);
-        for (int i = 0; i < _settingsTrail.Count; i++)
+        for (int i = 0; i < _settingsTrail.Count - 1; i++)
         {
             if (i > 0)
             {
@@ -98,10 +115,7 @@ public sealed partial class SettingsWindow
                 _settingsCrumbs.Children.Add(arrow);
             }
             string id = _settingsTrail[i];
-            if (!_settingsPages.ContainsKey(id)) continue;
-            if (i < _settingsTrail.Count - 1) Link(_settingsPages[id].Label, id);
-            else _settingsCrumbs.Children.Add(new TextBlock { Text = _settingsPages[id].Label, Foreground = Theme.TextBrush,
-                FontSize = 12, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            Link(_settingsPages[id].Label, id);
         }
         AnimateSettingsBreadcrumbs(true, fromHeight, animate);
     }
@@ -109,8 +123,8 @@ public sealed partial class SettingsWindow
     private void OpenSettingsFlow(string flowId)
     {
         if (_settings.Current.Gestures.Graph.Flow(flowId) == null) return;
+        _flowReturnPage = _currentSettingsPage.StartsWith("binding:", StringComparison.Ordinal) ? _currentSettingsPage : "behaviors";
         _behaviorFlow = flowId; _behaviorPath.Clear();
-        RenderBehaviors();
         NavigateSettings("flow", true);
     }
 
@@ -123,7 +137,10 @@ public sealed partial class SettingsWindow
     private void AddSettingsBehavior()
     {
         var flow = new BehaviorFlow(); _settings.Current.Gestures.Graph.Flows.Add(flow);
-        CommitBehaviorGraph(); OpenSettingsFlow(flow.Id);
+        CommitBehaviorGraph();
+        if (_displayedSettingsBody is { Tag: "behaviors" } list)
+            list.Children.Add(BuildBehaviorOverviewEntry(flow));
+        OpenSettingsFlow(flow.Id);
     }
 
     /// <summary>详情页：从列表点进去的那几页，靠面包屑回去，不进页内分页条。</summary>

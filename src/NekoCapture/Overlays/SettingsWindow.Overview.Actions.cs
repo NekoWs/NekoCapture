@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -19,17 +20,40 @@ public sealed partial class SettingsWindow
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new TextBlock { Text = read(), FontSize = 13, Foreground = Theme.TextBrush,
+            string name = read();
+            var text = new TextBlock { Text = name, ToolTip = name, FontSize = 14,
+                FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             row.Children.Add(text);
             string suffix = trigger is { } label ? Loc.T(label) : "";
             var hint = new TextBlock { Text = suffix, FontSize = 12, Foreground = Theme.TextDimBrush,
                 Margin = new Thickness(suffix.Length > 0 ? 8 : 0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(hint, 1); row.Children.Add(hint);
-            var rename = RenameIconButton(() => host.Content = RenameBox(read(), value => { save(value.Trim()); ShowName(); }, ShowName));
+            var rename = SettingsListAction("\uE70F", K.Hotkeys.RenameThisHotkey, () =>
+                host.Content = RenameBox(read(), value => { save(value.Trim()); ShowName(); }, ShowName));
+            rename.Margin = new Thickness(4, 0, 0, 0);
             Grid.SetColumn(rename, 2); row.Children.Add(rename); host.Content = row;
         }
         ShowName(); return host;
+    }
+
+    private static Button SettingsListAction(string glyph, Str title, Action invoke)
+    {
+        var button = Fluent.Ui(new Button
+        {
+            Content = Fluent.Glyph(glyph, 12, Theme.TextDimBrush), ToolTip = Loc.T(title),
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
+            FocusVisualStyle = null, Width = 28, Height = 28, Padding = new Thickness(0),
+        });
+        AutomationProperties.SetName(button, Loc.T(title));
+        button.IsKeyboardFocusedChanged += (_, _) =>
+            button.BorderBrush = button.IsKeyboardFocused ? Theme.AccentBrush : Brushes.Transparent;
+        button.Click += (_, e) =>
+        {
+            e.Handled = true;
+            invoke();
+        };
+        return button;
     }
 
     private static StackPanel SettingsOverviewActions(Button entry)
@@ -46,36 +70,31 @@ public sealed partial class SettingsWindow
     {
         var cfg = _settings.Current.Gestures;
         var flow = cfg.Graph.Flow(binding.EntryId);
-        string summary = flow == null ? Loc.T(K.SettingsNavigation.ExecuteHint)
-            : string.Join(" → ", flow.Steps.Select(id => cfg.Graph.Node(id)).Where(node => node != null).Select(node => GestureActions.LabelOf(node!.Action)));
-        string glyph = binding.Source == TriggerSources.TrayMenu ? TrayMenuIcons.Glyph(cfg, binding)
-            : binding.Source == TriggerSources.Keyboard ? "\uE765" : "\uE7A8";
-        var entry = SettingsEntry(HotkeyDisplayName(binding), summary, glyph, () => OpenSettingsBinding(binding));
+        string summary = flow == null ? Loc.T(K.Behaviors.Empty) : Loc.F(K.Hotkeys.ConnectedBehavior, cfg.FlowName(flow));
+        var entry = SettingsEntry(HotkeyDisplayName(binding), summary, "\uE765", () => OpenSettingsBinding(binding));
         entry.Tag = "settings-overview";
         var label = (StackPanel)((Grid)entry.Content).Children[1]; label.Children.RemoveAt(0);
         var name = SettingsOverviewName(() => HotkeyDisplayName(binding), value =>
         {
             binding.Name = value; CommitHotkeys();
-            System.Windows.Automation.AutomationProperties.SetName(entry, HotkeyDisplayName(binding));
-        }, binding.Source == TriggerSources.Keyboard ? GestureConfig.TriggerLabel(binding.Trigger) : Str.Empty);
+            AutomationProperties.SetName(entry, HotkeyDisplayName(binding));
+        }, GestureConfig.TriggerLabel(binding.Trigger));
         label.Children.Insert(0, name);
+        var caps = new Border { Margin = new Thickness(0, 7, 0, 0) };
+        label.Children.Add(caps);
         var actions = SettingsOverviewActions(entry);
-        FrameworkElement caps = null!;
-        void PaintEnabled()
-        {
-            name.Opacity = label.Children[1].Opacity = caps.Opacity = binding.Enabled ? 1 : 0.55;
-        }
-        var delete = DeleteIconButton(binding); delete.Tag = "settings-hotkey-delete:" + binding.Id;
+        void PaintEnabled() => label.Opacity = binding.Enabled ? 1 : 0.60;
+        var delete = SettingsListAction("\uE74D", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding));
+        delete.Tag = "settings-hotkey-delete:" + binding.Id;
         var enabled = EnableSwitch(binding, PaintEnabled); enabled.Tag = "settings-hotkey-enabled:" + binding.Id;
-        actions.Children.Add(delete); actions.Children.Add(enabled);
+        actions.Children.Add(enabled); actions.Children.Add(delete);
         void RepaintCaps()
         {
-            if (caps != null) actions.Children.Remove(caps);
-            caps = binding.Source == TriggerSources.Keyboard ? Keycaps.Row(binding.Chord, new KeycapTheme { Face = Theme.RowBg, Text = Theme.Text,
-                Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 10 }) : new TextBlock { Text = Loc.T(TriggerSources.Label(binding.Source)), Foreground = Theme.TextDimBrush, FontSize = 11 };
-            caps.VerticalAlignment = VerticalAlignment.Center; actions.Children.Add(caps); PaintEnabled();
+            caps.Child = Keycaps.WrappedRow(binding.Chord, new KeycapTheme { Face = Theme.RowBg, Text = Theme.Text,
+                Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 10 }, Loc.T(K.Common.NoKey));
         }
         RepaintCaps();
+        PaintEnabled();
         entry.Loaded += (_, _) => { Theme.Changed -= RepaintCaps; Theme.Changed += RepaintCaps; RepaintCaps(); };
         entry.Unloaded += (_, _) => Theme.Changed -= RepaintCaps;
         var stroke = new SolidColorBrush(Theme.StrokeSoft); entry.BorderBrush = stroke;
@@ -93,23 +112,24 @@ public sealed partial class SettingsWindow
     private Button BuildBehaviorOverviewEntry(BehaviorFlow flow)
     {
         var cfg = _settings.Current.Gestures;
-        var entry = SettingsEntry(cfg.FlowName(flow), Loc.T(K.SettingsNavigation.ExecuteHint), "\uE7A8", () => OpenSettingsFlow(flow.Id));
+        string[] steps = flow.Steps.Select(id => cfg.Graph.Node(id)).OfType<BehaviorNode>()
+            .Select(node => GestureActions.LabelOf(node.Action)).ToArray();
+        string summary = steps.Length == 0 ? Loc.T(K.Hotkeys.ChainEmptyHint) : string.Join(" → ", steps);
+        var entry = SettingsEntry(cfg.FlowName(flow), summary, "\uE7A8", () => OpenSettingsFlow(flow.Id));
         entry.Tag = "settings-overview";
         var label = (StackPanel)((Grid)entry.Content).Children[1]; label.Children.RemoveAt(0);
         label.Children.Insert(0, SettingsOverviewName(() => cfg.FlowName(flow), value =>
         {
             flow.Name = value; CommitBehaviorGraph(); RebuildHotkeys();
-            System.Windows.Automation.AutomationProperties.SetName(entry, cfg.FlowName(flow));
+            AutomationProperties.SetName(entry, cfg.FlowName(flow));
         }));
         var actions = SettingsOverviewActions(entry);
-        var delete = RenameIconButton(() =>
+        var delete = SettingsListAction("\uE74D", K.Behaviors.Delete, () =>
         {
             cfg.Graph.Flows.Remove(flow); _behaviorPath.Clear(); _behaviorFlow = "";
             CommitBehaviorGraph(); RebuildHotkeys(); RenderBehaviors();
-            if (_settingsBodies.TryGetValue("behaviors", out var list))
-                TransitionContent(list, () => { list.Children.Clear(); BuildSharedBehaviorList(list); });
+            RemoveSettingsListRow(entry);
         });
-        ((TextBlock)delete.Child).Text = "\uE74D"; delete.ToolTip = Loc.T(K.Behaviors.Delete);
         delete.Tag = "settings-behavior-delete:" + flow.Id; actions.Children.Add(delete);
         return entry;
     }

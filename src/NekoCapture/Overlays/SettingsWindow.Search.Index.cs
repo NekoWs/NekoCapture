@@ -18,7 +18,7 @@ public sealed partial class SettingsWindow
                 .Select(NormalizeSettingsQuery).Where(term => term.Length > 0).Distinct().ToArray();
             _settingsSearchIndex.Add(new(id, title, NormalizeSettingsQuery(Both(title)), terms, location, keywords));
         }
-        foreach (var page in _settingsPages.Values.Where(page => page.Parent != null && page.Id != "flow"))
+        foreach (var page in _settingsPages.Values.Where(page => page.Id != "overview" && !IsDetailPage(page.Id)))
             Index(page.Id, page.Title);
         Index("hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.SearchKeys, K.Triggers.Keyboard);
         Index("hotkeys", K.Hotkeys.EnableHotkeys, K.SettingsNavigation.SearchKeys);
@@ -28,9 +28,8 @@ public sealed partial class SettingsWindow
         Index("ui-keys", K.Hotkeys.UiKeys, K.SettingsNavigation.SearchKeys);
         Index("ui-keys", K.Hotkeys.PickerNudge, K.SettingsNavigation.SearchPointer);
         Index("files", K.Settings.Output, K.SettingsNavigation.SearchFiles);
-        Index("behaviors", K.Behaviors.Title, K.SettingsNavigation.SearchBehavior);
+        Index("behaviors", K.Behaviors.Title, K.SettingsNavigation.SearchBehavior, K.SettingsNavigation.Execute);
         Index("hotkeys", K.Hotkeys.Trigger, K.SettingsNavigation.SearchKeys);
-        Index("behaviors", K.SettingsNavigation.Execute, K.SettingsNavigation.SearchBehavior);
         Index("selection", K.Settings.SnapToControls, K.SettingsNavigation.SearchSnap);
         Index("selection", K.Settings.SnapDwell, K.SettingsNavigation.SearchSnap, K.SettingsNavigation.SearchDelay);
         Index("selection", K.Settings.TrimControlBorder, K.Settings.TrimControlBorderHint, K.SettingsNavigation.SearchSnap);

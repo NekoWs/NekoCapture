@@ -55,6 +55,16 @@ public static partial class K
         public static readonly Str ValueRecording = new("hotkeys.valueRecording", "录制中", "Recording");
         public static readonly Str ValueNone = new("hotkeys.valueNone", "无", "None");
         public static readonly Str AddAHotkey = new("hotkeys.addAHotkey", "添加触发", "Add trigger");
+        /// <summary>没有按键触发时显示的空状态。</summary>
+        public static readonly Str NoKeyboardTriggers = new("hotkeys.noKeyboardTriggers", "还没有按键触发", "No keyboard triggers yet");
+        /// <summary>触发卡片中显示的行为名称。</summary>
+        public static readonly Str ConnectedBehavior = new("hotkeys.connectedBehavior", "执行 {0}", "Runs {0}");
+        /// <summary>触发详情中编辑已连接行为的入口。</summary>
+        public static readonly Str EditSharedBehavior = new("hotkeys.editSharedBehavior", "编辑共享行为", "Edit shared behavior");
+        /// <summary>触发详情中打开行为列表的入口。</summary>
+        public static readonly Str BrowseBehaviors = new("hotkeys.browseBehaviors", "查看行为列表", "Browse behaviors");
+        /// <summary>单条触发开关的辅助功能名称。</summary>
+        public static readonly Str TriggerEnabled = new("hotkeys.triggerEnabled", "启用此触发", "Enable this trigger");
         public static readonly Str AnotherHotkeyAlreadyUsesThis = new("hotkeys.anotherHotkeyAlreadyUsesThis", "触发重复，仅首条生效", "Duplicate trigger; only the first binding runs.");
         public static readonly Str ClickThenPressAKey = new(
             "hotkeys.clickThenPressAKey",

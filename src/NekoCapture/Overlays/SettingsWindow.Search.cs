@@ -38,10 +38,12 @@ public sealed partial class SettingsWindow
         field.Children.Add(_settingsSearchBox); field.Children.Add(placeholder);
         var clear = AboutButton(K.SettingsNavigation.ClearSearch); clear.Content = Fluent.Glyph("\uE711", 11, Theme.TextDimBrush);
         clear.Padding = new Thickness(4); clear.ToolTip = Loc.T(K.SettingsNavigation.ClearSearch);
+        System.Windows.Automation.AutomationProperties.SetName(clear, Loc.T(K.SettingsNavigation.ClearSearch));
         var clearHost = new Border { Child = clear, ClipToBounds = true, Width = 0, Opacity = 0, Visibility = Visibility.Collapsed };
         Grid.SetColumn(clearHost, 2); grid.Children.Add(clearHost);
-        var frame = new Border { Child = grid, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(9, 5, 6, 5), Margin = new Thickness(0, 20, 0, 0), Tag = "settings-search-field" };
+        var frame = new Border { Child = grid, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(9, 6, 6, 6), Margin = new Thickness(0, 12, 0, 12), Tag = "settings-search-field",
+            ToolTip = Loc.T(K.SettingsNavigation.SearchShortcut) };
         var showTextActions = WireSettingsSearchMotion(frame, icon, placeholder, clearHost);
         frame.PreviewMouseLeftButtonDown += (_, e) =>
         {
@@ -68,6 +70,12 @@ public sealed partial class SettingsWindow
             {
                 var item = FindSettingsMatches().FirstOrDefault();
                 if (item != null) OpenSettingsSearchResult(item);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && SettingsSearchActive)
+            {
+                if (_displayedSettingsBody is { Tag: "search" } results)
+                    results.Children.OfType<Button>().FirstOrDefault()?.Focus();
                 e.Handled = true;
             }
         };
@@ -116,45 +124,42 @@ public sealed partial class SettingsWindow
     {
         if (!SettingsSearchActive)
         {
-            if (_currentSettingsPage == "search") NavigateSettings(_settingsSearchReturn ?? "hotkeys", true);
+            if (_currentSettingsPage == "search") NavigateSettings(_settingsSearchReturn ?? "overview", true);
             return;
         }
-        if (_currentSettingsPage != "search")
+        bool entering = _currentSettingsPage != "search";
+        if (entering)
         {
             _settingsSearchReturn = _currentSettingsPage;
-            _settingsScroll[_currentSettingsPage] = _settingsScroller.VerticalOffset;
+            SaveSettingsScroll();
+            ClosePalettePickers();
+            CloseTrayIconPopup();
+            _settingsPages["search"] = new("search", null, "search", K.SettingsNavigation.Search, Str.Empty, "\uE721", _cat, _ => { });
         }
-        _settingsPages["search"] = new("search", null, "search", K.SettingsNavigation.Search, Str.Empty, "\uE721", _cat, _ => { });
-        bool entering = _currentSettingsPage != "search";
         var body = GetSettingsBody("search");
         var matches = FindSettingsMatches().ToArray();
         string signature = string.Join("|", matches.Select(item => item.Page + ":" + item.Title.Id));
         if (!entering && signature == _settingsSearchResultSignature) return;
         _settingsSearchResultSignature = signature;
-        void RenderResults()
+        body.Children.Clear();
+        foreach (var item in matches)
         {
-            body.Children.Clear();
-            foreach (var item in matches)
-            {
-                var page = _settingsPages[item.Page];
-                body.Children.Add(SettingsEntry(Loc.T(item.Title), item.Location, page.Glyph, () => OpenSettingsSearchResult(item)));
-            }
-            if (matches.Length == 0)
-            {
-                body.Children.Add(SectionHeader(Loc.T(K.SettingsNavigation.NoResults)));
-                body.Children.Add(UiNote(Loc.T(K.SettingsNavigation.TryAnother)));
-            }
+            var page = _settingsPages[item.Page];
+            body.Children.Add(SettingsEntry(Loc.T(item.Title), item.Location, page.Glyph, () => OpenSettingsSearchResult(item)));
         }
-        if (entering || !body.IsVisible) RenderResults(); else TransitionContent(body, RenderResults, direction: 0);
-        _currentSettingsPage = "search"; PaintSettingsNavigation();
-        if (!entering) { _settingsScroller.ScrollToTop(); return; }
-        var bodies = _settingsBodies.Values.ToArray();
-        SwitchSettingsPage(bodies, Array.IndexOf(bodies, body), true, _settingsScroller, _settingsHeader,
-            Loc.T(K.SettingsNavigation.Search), prepareChrome: () =>
-            {
-                RenderSettingsBreadcrumbs(true);
-                UpdateSettingsTabs(true);
-            });
+        if (matches.Length == 0)
+        {
+            body.Children.Add(SectionHeader(Loc.T(K.SettingsNavigation.NoResults)));
+            body.Children.Add(UiNote(Loc.T(K.SettingsNavigation.TryAnother)));
+        }
+        if (!entering)
+        {
+            if (body.IsVisible) _settingsScroller.ScrollToTop();
+            return;
+        }
+        _currentSettingsPage = "search";
+        PaintSettingsNavigation();
+        SwitchSettingsPage(_settingsPages["search"], true, () => body);
     }
 
     private void OpenSettingsSearchResult(SettingsSearchItem item)

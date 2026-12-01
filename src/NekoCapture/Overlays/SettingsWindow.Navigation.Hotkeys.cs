@@ -18,14 +18,12 @@ public sealed partial class SettingsWindow
         BuildEditorKeys(panel);
     }
 
-    private FrameworkElement HotkeyOverviewRow(GestureBindingDto binding) => BuildHotkeyOverviewEntry(binding);
-
-    private void OpenSettingsBinding(GestureBindingDto binding)
+    private void OpenSettingsBinding(GestureBindingDto binding, Action<StackPanel>? afterLayout = null)
     {
         string id = "binding:" + binding.Id;
         _settingsPages[id] = new(id, "hotkeys", "hotkeys", K.Hotkeys.Shortcut, Str.Empty, "\uE765", 0,
             panel => BuildSettingsBindingDetail(panel, binding), () => HotkeyDisplayName(binding));
-        NavigateSettings(id, true);
+        NavigateSettings(id, true, afterLayout);
     }
 
     private void BuildSettingsBindingDetail(StackPanel panel, GestureBindingDto binding)

@@ -1,130 +1,198 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>分页的快速退场、模块错峰入场与中断清理。</summary>
+/// <summary>分页退场、错峰入场与中断时的滚动和布局协调。</summary>
 public sealed partial class SettingsWindow
 {
-    int _pageMotionGeneration;
-    readonly List<(FrameworkElement Element, Transform? Prior)> _pageMotionModules = new();
+    private int _pageMotionGeneration;
+    private StackPanel? _displayedSettingsBody;
+    private bool _settingsScrollPending;
+    private DoubleAnimation? _settingsExit;
+    private Action? _pendingSettingsReveal;
+    private readonly List<(FrameworkElement Element, Transform? Prior, TranslateTransform Shift, double Opacity)> _pageMotionModules = new();
+    private const string SettingsEntranceManualTag = "settings-entrance-manual";
 
-    /// <summary>自带入场节奏的容器标记：这类块不参与页级逐项入场，改由它内部的条目各自排时序。</summary>
-    const string SettingsEntranceManualTag = "settings-entrance-manual";
+    private static readonly TimeSpan SettingsEnterTime = TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs);
+    private static readonly TimeSpan SettingsExitTime = TimeSpan.FromMilliseconds(Fluent.Motion.PressMs);
 
-    void ResetPageModules()
+    private static DoubleAnimation SettingsMotion(double from, double to, TimeSpan duration, EasingMode mode = EasingMode.EaseOut)
+        => new(from, to, duration) { EasingFunction = new CubicEase { EasingMode = mode }, FillBehavior = FillBehavior.Stop };
+
+    private void ResetPageModules()
     {
-        foreach (var (element, prior) in _pageMotionModules)
+        foreach (var (element, prior, _, opacity) in _pageMotionModules)
         {
-            element.BeginAnimation(OpacityProperty, null); element.Opacity = 1;
+            element.BeginAnimation(OpacityProperty, null);
+            element.Opacity = opacity;
             element.RenderTransform = prior;
         }
         _pageMotionModules.Clear();
     }
 
-    void HoldPageModules()
+    private void HoldPageModules()
     {
-        foreach (var (element, _) in _pageMotionModules)
+        foreach (var (element, _, shift, _) in _pageMotionModules)
         {
-            double opacity = element.Opacity;
+            double opacity = element.Opacity, y = shift.Y;
             element.BeginAnimation(OpacityProperty, null); element.Opacity = opacity;
-            element.RenderTransform = element.RenderTransform?.CloneCurrentValue();
+            shift.BeginAnimation(TranslateTransform.YProperty, null); shift.Y = y;
         }
     }
 
-    static FrameworkElement[] PageModules(Panel page)
+    private void ResumePageModules()
+    {
+        foreach (var (element, _, shift, opacity) in _pageMotionModules)
+        {
+            double from = element.Opacity, y = shift.Y;
+            element.Opacity = opacity; shift.Y = 0;
+            element.BeginAnimation(OpacityProperty, SettingsMotion(from, opacity, SettingsExitTime));
+            shift.BeginAnimation(TranslateTransform.YProperty, SettingsMotion(y, 0, SettingsExitTime));
+        }
+    }
+
+    private void AnimatePageModules(StackPanel page)
     {
         var modules = new List<FrameworkElement>();
         void Add(FrameworkElement element)
         {
-            if (element.Visibility != Visibility.Visible) return;
-            if (element.Tag as string == SettingsEntranceManualTag) return;
-            if (element is StackPanel stack)
+            if (element.Visibility != Visibility.Visible || Equals(element.Tag, SettingsEntranceManualTag)) return;
+            if (element is StackPanel or UniformGrid || element is Grid { Tag: "settings-preset-grid" })
             {
-                foreach (var child in stack.Children.OfType<FrameworkElement>()) Add(child);
-            }
-            else if (element is Grid { Tag: "settings-preset-grid" } grid)
-            {
-                foreach (var child in grid.Children.OfType<FrameworkElement>().OrderBy(Grid.GetRow).ThenBy(Grid.GetColumn)) Add(child);
+                foreach (var child in ((Panel)element).Children.OfType<FrameworkElement>()) Add(child);
             }
             else modules.Add(element);
         }
         var children = page.Children.OfType<FrameworkElement>().Where(child => child.Visibility == Visibility.Visible).ToArray();
-        if (children is [Border { Child: StackPanel rows }])
-            foreach (var row in rows.Children.OfType<FrameworkElement>()) Add(row);
+        if (children is [Border { Child: StackPanel rows }]) Add(rows);
         else foreach (var child in children) Add(child);
-        return modules.ToArray();
+
+        double step = Fluent.CascadeStepMs(modules.Count, Fluent.Motion.EnterMs, Fluent.Motion.EnterMs + Fluent.Motion.QuickMs);
+        for (int i = 0; i < modules.Count; i++)
+        {
+            var element = modules[i];
+            var prior = element.RenderTransform;
+            var shift = new TranslateTransform();
+            double opacity = element.Opacity;
+            _pageMotionModules.Add((element, prior, shift, opacity));
+            element.RenderTransform = prior == null || prior == Transform.Identity
+                ? shift : new TransformGroup { Children = { prior, shift } };
+            var delay = TimeSpan.FromMilliseconds(step * i);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var fadeFrames = DelayedMotion(0, opacity, delay, ease);
+            var liftFrames = DelayedMotion(6, 0, delay, ease);
+            element.BeginAnimation(OpacityProperty, fadeFrames);
+            shift.BeginAnimation(TranslateTransform.YProperty, liftFrames);
+        }
     }
 
-    void SwitchSettingsPage(IReadOnlyList<StackPanel> pages, int index, bool animate,
-        ScrollViewer? scroller, TextBlock header, string title, double scrollOffset = 0, Action? prepareChrome = null,
+    private static DoubleAnimationUsingKeyFrames DelayedMotion(double from, double to, TimeSpan delay, IEasingFunction easing)
+    {
+        var motion = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        if (delay > TimeSpan.Zero) motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(delay)));
+        motion.KeyFrames.Add(new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(delay + SettingsEnterTime), easing));
+        return motion;
+    }
+
+    private void SwitchSettingsPage(SettingsPage target, bool animate, Func<StackPanel> prepareBody,
         Action<StackPanel>? afterLayout = null)
     {
         int generation = ++_pageMotionGeneration;
-        var incoming = pages[index];
-        var outgoing = pages.FirstOrDefault(page => page.IsVisible && !ReferenceEquals(page, incoming));
-        double outgoingOpacity = outgoing?.Opacity ?? 1;
-        double outgoingShift = (outgoing?.RenderTransform as TranslateTransform)?.Y ?? 0;
-        double headerOpacity = header.Opacity;
-        foreach (var page in pages)
-        {
-            CancelContentTransitions(page);
-            if (!ReferenceEquals(page, outgoing)) page.Visibility = Visibility.Collapsed;
-            page.BeginAnimation(OpacityProperty, null);
-            page.RenderTransform = null;
-            page.IsHitTestVisible = false;
-        }
-        HoldPageModules();
-        if (outgoing != null) outgoing.Opacity = outgoingOpacity;
-        header.BeginAnimation(OpacityProperty, null);
-        header.Opacity = headerOpacity;
+        var outgoing = _displayedSettingsBody;
+        bool returning = Equals(outgoing?.Tag, target.Id);
+        var outgoingShift = outgoing?.RenderTransform as TranslateTransform;
 
         void Reveal()
         {
             if (generation != _pageMotionGeneration) return;
-            foreach (var page in pages)
+            _settingsExit = null;
+            _pendingSettingsReveal = null;
+            var incoming = returning ? outgoing! : prepareBody();
+            if (outgoing != null && !returning)
             {
-                page.Visibility = Visibility.Collapsed;
-                page.BeginAnimation(OpacityProperty, null); page.Opacity = 1;
-                page.RenderTransform = null;
+                outgoing.Visibility = Visibility.Collapsed;
+                outgoing.BeginAnimation(OpacityProperty, null);
+                outgoing.RenderTransform = null;
+                ResetPageModules();
             }
-            ResetPageModules();
-            prepareChrome?.Invoke();
-            scroller?.ScrollToVerticalOffset(scrollOffset);
-            Dispatcher.BeginInvoke(() =>
+            _displayedSettingsBody = incoming;
+            RefreshSettingsPageTitle();
+            _settingsSummary.Text = IsDetailPage(target.Id) ? "" : Loc.T(target.Summary);
+            _settingsSummary.Visibility = _settingsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            RenderSettingsBreadcrumbs(animate);
+            UpdateSettingsTabs(animate);
+
+            double opacity = returning ? incoming.Opacity : 0;
+            double y = returning ? outgoingShift?.Y ?? 0 : 0;
+            double headingOpacity = returning ? _settingsHeading.Opacity : 0;
+            incoming.BeginAnimation(OpacityProperty, null);
+            _settingsHeading.BeginAnimation(OpacityProperty, null);
+            incoming.RenderTransform = null;
+            if (animate && returning)
             {
-                if (generation != _pageMotionGeneration || !IsLoaded) return;
-                scroller?.ScrollToVerticalOffset(scrollOffset);
-                afterLayout?.Invoke(incoming);
-            }, System.Windows.Threading.DispatcherPriority.Loaded);
-            header.Text = title; header.Opacity = 1;
+                ResumePageModules();
+                var shift = new TranslateTransform();
+                incoming.RenderTransform = shift;
+                shift.BeginAnimation(TranslateTransform.YProperty, SettingsMotion(y, 0, SettingsExitTime));
+            }
+            else if (animate) AnimatePageModules(incoming);
+            if (animate)
+            {
+                var duration = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs);
+                incoming.BeginAnimation(OpacityProperty, SettingsMotion(opacity, 1, duration));
+                _settingsHeading.BeginAnimation(OpacityProperty, SettingsMotion(headingOpacity, 1, duration));
+            }
+            if (!returning && target.Id == "tray") PlayTrayMenuEntrance(animate);
             incoming.IsHitTestVisible = true;
-            if (!animate) { incoming.Visibility = Visibility.Visible; return; }
-            incoming.Opacity = 0;
-            var modules = PageModules(incoming);
-            foreach (var module in modules) _pageMotionModules.Add((module, module.RenderTransform));
-            Fluent.CascadeIn(modules, risePx: 10, itemMs: Fluent.Motion.EnterMs,
-                budgetMs: Fluent.Motion.EnterMs + Fluent.Motion.StaggerMs * 3);
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs));
-            incoming.BeginAnimation(OpacityProperty, fade);
             incoming.Visibility = Visibility.Visible;
-            header.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1,
-                TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)));
+            _settingsScroller.IsHitTestVisible = true;
+            RestoreSettingsScroll(target.Id, incoming, generation, afterLayout);
         }
 
-        if (!animate || outgoing == null) { Reveal(); return; }
-        ExitSettingsBreadcrumbs();
-        var shift = new TranslateTransform(); outgoing.RenderTransform = shift;
-        var duration = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs);
-        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(outgoingShift, -6, duration)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } });
-        var exit = new DoubleAnimation(outgoing.Opacity, 0, duration)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
-        exit.Completed += (_, _) => Reveal();
+        if (!animate || outgoing == null || returning || !outgoing.IsVisible) { Reveal(); return; }
+
+        // 连续请求共用正在播放的退场，只让最后一个目标装配和定位。
+        _pendingSettingsReveal = Reveal;
+        if (_settingsExit != null) return;
+        if (SettingsInputContains(outgoing, Keyboard.FocusedElement as DependencyObject)) Keyboard.ClearFocus();
+        outgoing.IsHitTestVisible = false;
+        _settingsScroller.IsHitTestVisible = false;
+        HoldPageModules();
+        var exitShift = new TranslateTransform();
+        outgoing.RenderTransform = exitShift;
+        var lift = SettingsMotion(outgoingShift?.Y ?? 0, -5, SettingsExitTime, EasingMode.EaseIn);
+        lift.FillBehavior = FillBehavior.HoldEnd;
+        exitShift.BeginAnimation(TranslateTransform.YProperty, lift);
+        var exit = SettingsMotion(outgoing.Opacity, 0, SettingsExitTime, EasingMode.EaseIn);
+        exit.FillBehavior = FillBehavior.HoldEnd;
+        _settingsExit = exit;
+        exit.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(_settingsExit, exit)) _pendingSettingsReveal?.Invoke();
+        };
         outgoing.BeginAnimation(OpacityProperty, exit);
-        header.BeginAnimation(OpacityProperty, new DoubleAnimation(header.Opacity, 0, duration));
+        var fadeHeading = SettingsMotion(_settingsHeading.Opacity, 0, SettingsExitTime);
+        fadeHeading.FillBehavior = FillBehavior.HoldEnd;
+        _settingsHeading.BeginAnimation(OpacityProperty, fadeHeading);
+    }
+
+    private void RestoreSettingsScroll(string id, StackPanel body, int generation, Action<StackPanel>? afterLayout)
+    {
+        _settingsScrollPending = true;
+        _settingsScroller.ScrollToVerticalOffset(_settingsScroll.GetValueOrDefault(id));
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (generation != _pageMotionGeneration || !IsLoaded) return;
+            _settingsScrollPending = false;
+            afterLayout?.Invoke(body);
+        }, DispatcherPriority.Loaded);
     }
 }

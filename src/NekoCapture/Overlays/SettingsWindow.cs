@@ -13,12 +13,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class SettingsWindow : Window
 {
     readonly SettingsService _settings;
-    int _cat;           // 当前分页索引
-    /// <summary>索引形式的兼容导航入口。</summary>
-    Action<int, bool>? _gotoCat;
-
-    int _restoreCat = -1;    // 重建（改主题/强调色）时要恢复的分页索引；-1 = 没指定，走默认第一页
-
+    int _cat;
 
     /// <summary>
     /// 设置窗的窗口属性：无边框 + WindowChrome 原生拖窗区与缩放边框、固定起始尺寸、不进任务栏、不总在最前。
@@ -31,7 +26,13 @@ public sealed partial class SettingsWindow : Window
         _settings = AppHost.Current.Settings;
         _settings.Changed += OnPresetSettingsChanged;
         Closed += (_, _) => _settings.Changed -= OnPresetSettingsChanged;
-        Closed += (_, _) => { _pageMotionGeneration++; ResetPageModules(); };
+        Closed += (_, _) =>
+        {
+            _pageMotionGeneration++;
+            _settingsExit = null;
+            _pendingSettingsReveal = null;
+            ResetPageModules();
+        };
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.CanResize;   // 可拖边缩放（WindowChrome 的 6px 缩放边框）
         // WindowChrome 原生缩放边框 + 原生圆角/阴影（与编辑器同款）；不用 AllowsTransparency——整窗会被推到软件渲染。
@@ -46,8 +47,8 @@ public sealed partial class SettingsWindow : Window
         Background = Theme.WindowBgSolidBrush;
         SizeToContent = SizeToContent.Manual;   // 分页后每页很短，固定舒适尺寸起步，可拖边缩放
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Width = 760; Height = Math.Min(660, SystemParameters.WorkArea.Height - 120);
-        MinWidth = 680; MinHeight = 460;
+        Width = 840; Height = Math.Min(680, SystemParameters.WorkArea.Height - 120);
+        MinWidth = 700; MinHeight = 460;
         ShowInTaskbar = true;   // 普通工具窗：任务栏要有它，从别的应用切回来才找得到
         Topmost = false;   // 普通工具窗：不该压住用户正在截/录的画面
         Title = "NekoCapture Settings";
@@ -68,15 +69,13 @@ public sealed partial class SettingsWindow : Window
         // 已经开着一扇窗：只把它激活，并按这次请求切到那一页（提权交接回来说的就是「系统」）
         if (existing != null) { existing.Activate(); existing.GotoPage(page); return; }
         var w = new SettingsWindow();
-        // 页名（system / tray / 别名）原样交给解析；纯数字下标按分页序号走
-        if (!string.IsNullOrWhiteSpace(page) && !int.TryParse(page, out _)) w._restoreSettingsPage = page;
-        else w._restoreCat = ParsePage(page);
+        w._restoreSettingsPage = string.IsNullOrWhiteSpace(page) ? null : page;
         w.Build();
         w.Show();
         w.Activate();
     }
 
-    /// <summary>把已开着的窗切到某一页；页名为空或认不出就不动。</summary>
+    /// <summary>把已开着的窗切到指定页；空值只保留当前页。</summary>
     /// <param name="page">页名或下标，与 <c>NC_SETTINGS_PAGE</c> 同一套写法。</param>
     void GotoPage(string? page)
     {
@@ -131,9 +130,7 @@ public sealed partial class SettingsWindow : Window
         Deactivated += (_, _) => ClosePalettePickers();
         Theme.Changed += _repaintHandler;
         Closed += (_, _) => { if (_repaintHandler != null) Theme.Changed -= _repaintHandler; };
-        _gotoCat = (index, animate) => NavigateSettings(LandingForCategory(index), animate);
-        string initial = _restoreSettingsPage ?? Environment.GetEnvironmentVariable("NC_SETTINGS_PAGE")
-            ?? LandingForCategory(_restoreCat);
+        string initial = _restoreSettingsPage ?? Environment.GetEnvironmentVariable("NC_SETTINGS_PAGE") ?? "overview";
         NavigateSettings(initial, false);
         Theme.Changed += OnPaletteChanged;
         Theme.Changing += OnPaletteChanging;
@@ -142,21 +139,24 @@ public sealed partial class SettingsWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (InCapturingBox(e.OriginalSource as DependencyObject)) return;
-            if (e.Key == Key.Escape)
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape)
             {
                 if (e.OriginalSource is TextBox) return;
-                if (SettingsSearchActive) _settingsSearchBox.Clear();
-                else if (_settingsTrail.Count > 1) NavigateSettings(_settingsTrail[^2], true);
-                else Fluent.CloseWithFade(this);
+                if (!GoBackInSettings()) Fluent.CloseWithFade(this);
                 e.Handled = true;
             }
-            else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            else if (key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)
+            {
+                e.Handled = GoBackInSettings();
+            }
+            else if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 _settingsSearchBox.Focus();
                 _settingsSearchBox.SelectAll();
                 e.Handled = true;
             }
-            else if (e.Key == Key.F1) { HelpWindow.ShowOrFocus(); e.Handled = true; }
+            else if (key == Key.F1) { HelpWindow.ShowOrFocus(); e.Handled = true; }
         };
         SourceInitialized += (_, _) =>
         {

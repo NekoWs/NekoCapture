@@ -33,6 +33,29 @@ static partial class Program
             "Settings changed after writing and reloading the profile.");
     }
 
+    static void TestSettingsDisclosure()
+    {
+        var disclosure = Fluent.Revealable(new Border { Height = 40 });
+        var panel = new StackPanel();
+        panel.Children.Add(disclosure);
+        var size = new Size(320, 160);
+        panel.Measure(size);
+        panel.Arrange(new Rect(size));
+
+        Fluent.Reveal(disclosure);
+        Fluent.Conceal(disclosure);
+        Require(disclosure.Visibility == Visibility.Collapsed && disclosure.Opacity == 0,
+            "Closing a disclosure before its first arrange must keep it collapsed.");
+
+        Fluent.RevealOpen(disclosure);
+        panel.Measure(size);
+        panel.Arrange(new Rect(size));
+        Fluent.Conceal(disclosure);
+        Fluent.Reveal(disclosure);
+        Require(disclosure.Visibility == Visibility.Visible && disclosure.ActualHeight == 40 && disclosure.Opacity == 1,
+            "Reopening a disclosure must start at its currently displayed height and opacity.");
+    }
+
     static void TestGuideLayout()
     {
         _ = SettingsService.Shared ?? new SettingsService();

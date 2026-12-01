@@ -15,6 +15,7 @@ static partial class Program
             ("behavior-presets", TestPresets),
             ("behavior-events", TestBehaviorEvents),
             ("settings-storage", TestSettingsStorage),
+            ("settings-disclosure", TestSettingsDisclosure),
             ("recording-fps", TestFps),
             ("frame-store", TestFrameStore),
             ("scroll-stitch", TestScrollStitch),

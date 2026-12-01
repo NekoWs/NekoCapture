@@ -56,34 +56,39 @@ public static class Keycaps
     /// <param name="emptyHint">未设键时的占位文案；传 null 则返回空面板。</param>
     /// <returns>横向排列的键帽面板，可直接塞进 Grid 或 StackPanel。</returns>
     public static FrameworkElement Row(string? chord, KeycapTheme t, string? emptyHint = null) =>
-        Row(string.IsNullOrWhiteSpace(chord)
-            ? Array.Empty<string>()
-            : chord.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-            t, emptyHint);
+        Row(ChordTokens(chord), t, emptyHint);
+
+    /// <summary>在受限宽度内呈现组合键，空间不足时逐枚键帽换行。</summary>
+    /// <param name="chord">组合键串。</param>
+    /// <param name="theme">键帽配色与字号。</param>
+    /// <param name="emptyHint">未设置组合键时显示的文字。</param>
+    /// <returns>允许键帽换行的面板。</returns>
+    internal static FrameworkElement WrappedRow(string? chord, KeycapTheme theme, string emptyHint) =>
+        PopulateRow(new WrapPanel(), ChordTokens(chord), theme, emptyHint);
+
+    private static string[] ChordTokens(string? chord) => string.IsNullOrWhiteSpace(chord)
+        ? Array.Empty<string>()
+        : chord.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>把已经拆好的键名渲染成一排键帽。</summary>
     /// <param name="tokens">键名序列，按显示顺序；空序列走 <paramref name="emptyHint"/>。</param>
     /// <param name="t">配色与字号。</param>
     /// <param name="emptyHint">没有键名时的占位文案；传 null 则返回空面板。</param>
     /// <returns>横向排列的键帽面板。</returns>
-    public static FrameworkElement Row(IReadOnlyList<string> tokens, KeycapTheme t, string? emptyHint = null)
+    public static FrameworkElement Row(IReadOnlyList<string> tokens, KeycapTheme t, string? emptyHint = null) =>
+        PopulateRow(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center },
+            tokens, t, emptyHint);
+
+    private static FrameworkElement PopulateRow(Panel panel, IReadOnlyList<string> tokens, KeycapTheme t, string? emptyHint)
     {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (tokens.Count == 0)
         {
-            if (emptyHint != null)
-                sp.Children.Add(new TextBlock
-                {
-                    Text = emptyHint,
-                    FontSize = t.Size,
-                    Foreground = new SolidColorBrush(t.Dim),
-                    VerticalAlignment = VerticalAlignment.Center,
-                });
-            return sp;
+            if (emptyHint != null) panel.Children.Add(Note(emptyHint, t));
+            return panel;
         }
         for (int i = 0; i < tokens.Count; i++)
-            sp.Children.Add(Chip(tokens[i], t, i > 0 ? 5 : 0));
-        return sp;
+            panel.Children.Add(Chip(tokens[i], t, i > 0 ? 5 : 0));
+        return panel;
     }
 
     /// <summary>这串文字是不是键位。判它是不是占位文案靠**身份**（就是调用方给的那句），

@@ -134,7 +134,7 @@ public static partial class K
             "存当前帧 PNG / 导出 MP4·WebM·GIF",
             "Save the current frame as PNG / export MP4·WebM·GIF");
         public static readonly Str SetARegionTriggerCopy = new("help.setARegionTriggerCopy", "用当前快捷键选择范围和处理结果。", "Use your current shortcuts to select a region and work with the result.");
-        public static readonly Str SetPerHotkeyFloatingCard = new("help.setPerHotkeyFloatingCard", "在「设置 → 触发 → 执行行为」添加提示、编辑、复制、保存或贴图动作", "Add preview, edit, copy, save, or pin actions under Settings → Triggers → Run behavior");
+        public static readonly Str SetPerHotkeyFloatingCard = new("help.setPerHotkeyFloatingCard", "在「设置 → 触发 → 行为」添加提示、编辑、复制、保存或贴图动作", "Add preview, edit, copy, save, or pin actions under Settings → Triggers → Behaviors");
         public static readonly Str SetTheCaptureRegionDrag = new(
             "help.setTheCaptureRegionDrag",
             "设置捕获范围 · 拖框或点窗口",

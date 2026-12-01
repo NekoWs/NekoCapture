@@ -6,6 +6,18 @@ public static partial class K
     /// <summary>设置层级、入口说明与搜索词。</summary>
     public static class SettingsNavigation
     {
+        /// <summary>设置窗口的默认入口。</summary>
+        public static readonly Str Overview = new("settingsnavigation.overview", "设置概览", "Settings overview");
+        /// <summary>概览中的常用入口分组。</summary>
+        public static readonly Str QuickSettings = new("settingsnavigation.quickSettings", "常用设置", "Quick settings");
+        /// <summary>概览中的使用指南说明。</summary>
+        public static readonly Str GuideHint = new("settingsnavigation.guideHint", "查看截图、录制和编辑的基本操作", "Learn the basics of capture, recording, and editing");
+        /// <summary>按键触发入口说明。</summary>
+        public static readonly Str HotkeysHint = new("settingsnavigation.hotkeysHint", "查看和修改启动截图或录制的按键", "View or change the keys that start capture or recording");
+        /// <summary>托盘页的说明。</summary>
+        public static readonly Str TrayHint = new("settingsnavigation.trayHint", "设置托盘图标的点击操作和右键菜单", "Configure tray icon clicks and the right-click menu");
+        /// <summary>搜索框的键盘快捷方式。</summary>
+        public static readonly Str SearchShortcut = new("settingsnavigation.searchShortcut", "按 Ctrl+F 搜索设置", "Press Ctrl+F to search settings");
         public static readonly Str Back = new("settingsnavigation.back", "返回", "Back");
         public static readonly Str Search = new("settingsnavigation.search", "搜索设置", "Search settings");
         public static readonly Str ClearSearch = new("settingsnavigation.clearSearch", "清空搜索", "Clear search");

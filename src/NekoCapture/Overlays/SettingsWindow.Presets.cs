@@ -136,7 +136,7 @@ public sealed partial class SettingsWindow
         if (cfg.ActivePreset == id) return;
         _settings.Mutate(settings => settings.Gestures.SelectPreset(id));
         InvalidateSettingsBindings();
-        _hotOpen = ""; _behaviorFlow = ""; _behaviorPath.Clear();
+        _behaviorFlow = ""; _behaviorPath.Clear();
         AppHost.Current.InstallHotkeys();
         if (_hotList != null) TransitionPresetBindings(_hotList, RebuildHotkeys);
         RenderBehaviors();

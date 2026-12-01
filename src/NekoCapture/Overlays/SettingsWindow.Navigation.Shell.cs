@@ -2,28 +2,32 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>七个功能入口、底部搜索与页内路径。</summary>
+/// <summary>设置窗口的侧栏、搜索与内容区。</summary>
 public sealed partial class SettingsWindow
 {
     private readonly Dictionary<string, Button> _settingsNav = new();
-    private Border? _selBar;
+    private Border _selBar = null!;
     private string? _settingsNavHover;
     private string? _settingsIndicatorRoot;
     private Grid _settingsHost = null!;
     private ScrollViewer _settingsScroller = null!;
+    private Grid _settingsHeading = null!;
     private TextBlock _settingsHeader = null!;
+    private TextBlock _settingsSummary = null!;
     private Button _settingsAddBehavior = null!;
     private WrapPanel _settingsCrumbs = null!;
     private Border _settingsCrumbHost = null!;
     private TextBox _settingsSearchBox = null!;
 
-    /// <summary>左侧导航的七个根：名称与图标固定，点进去落到 <see cref="SettingsLanding"/> 那一页。</summary>
+    /// <summary>左侧导航的分类及其顺序。</summary>
     private static readonly (string Id, Str Title, string Glyph)[] SettingsNavRoots =
     {
+        ("overview", K.SettingsNavigation.Overview, "\uE80F"),
         ("hotkeys", K.Settings.Hotkeys, "\uE765"),
         ("tray", K.Tray.Title, "\uE7B8"),
         ("capture", K.Common.Capture, "\uE7A8"),
@@ -35,22 +39,22 @@ public sealed partial class SettingsWindow
 
     private FrameworkElement BuildSettingsShell()
     {
-        var dock = new DockPanel();
+        var dock = new DockPanel { UseLayoutRounding = true };
         var (bar, close) = Fluent.TitleBar("\uE7A8", Loc.T(K.Common.Settings), Loc.T(K.Common.Close));
         close.Click += (_, _) => Fluent.CloseWithFade(this);
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(close, true);
         DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar);
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
         layout.ColumnDefinitions.Add(new ColumnDefinition());
-        var side = new DockPanel { Margin = new Thickness(12, 10, 8, 12) };
-        var search = BuildSettingsSearchBox(); DockPanel.SetDock(search, Dock.Bottom); side.Children.Add(search);
+        var side = new DockPanel { Margin = new Thickness(12, 14, 10, 10) };
+        var search = BuildSettingsSearchBox(); DockPanel.SetDock(search, Dock.Top); side.Children.Add(search);
         var nav = new StackPanel();
         foreach (var (id, title, glyph) in SettingsNavRoots)
         {
             var button = NavigationButton(id, Loc.T(title), glyph);
-            button.Click += (_, _) => NavigateSettings(SettingsLanding[id], true);
+            button.Click += (_, _) => NavigateSettings(_settingsLastTab.GetValueOrDefault(id, SettingsLanding[id]), true);
             button.MouseEnter += (_, _) => { _settingsNavHover = id; PaintSettingsNavigation(); };
             button.MouseLeave += (_, _) => { _settingsNavHover = null; PaintSettingsNavigation(); };
             _settingsNav[id] = button; nav.Children.Add(button);
@@ -59,72 +63,71 @@ public sealed partial class SettingsWindow
         var indicatorLayer = new Canvas { IsHitTestVisible = false };
         _selBar = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2), Background = Theme.AccentBrush };
         Canvas.SetLeft(_selBar, 5); indicatorLayer.Children.Add(_selBar); navLayers.Children.Add(indicatorLayer);
-        var navFrame = new Border { Child = navLayers, Padding = new Thickness(6), CornerRadius = new CornerRadius(8),
-            Background = Theme.NavBgBrush, BorderBrush = Theme.StrokeSoftBrush, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top };
+        var navFrame = new Border { Child = navLayers, Background = Theme.NavBgBrush, CornerRadius = new CornerRadius(10),
+            VerticalAlignment = VerticalAlignment.Top };
         var navScroll = new ScrollViewer { Content = navFrame, Focusable = false,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Fluent.OverlayScroll(navScroll);
         side.Children.Add(navScroll); layout.Children.Add(side);
-        var divider = new Border { Background = Theme.StrokeBrush }; Grid.SetColumn(divider, 1); layout.Children.Add(divider);
+        var divider = new Border { Background = Theme.StrokeSoftBrush }; Grid.SetColumn(divider, 1); layout.Children.Add(divider);
         var right = new DockPanel();
         _settingsCrumbs = new WrapPanel { Margin = new Thickness(0, 11, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-        _settingsCrumbHost = new Border { Child = _settingsCrumbs, Margin = new Thickness(20, 0, 20, 0),
-            Visibility = Visibility.Collapsed, ClipToBounds = false };
+        _settingsCrumbHost = new Border { Child = _settingsCrumbs, Margin = new Thickness(24, 0, 24, 0),
+            Visibility = Visibility.Collapsed, ClipToBounds = true };
         DockPanel.SetDock(_settingsCrumbHost, Dock.Top); right.Children.Add(_settingsCrumbHost);
-        _settingsHeader = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
-            Margin = new Thickness(22, 16, 22, 4), TextWrapping = TextWrapping.Wrap };
-        // 标题与右侧「新建行为」各占一列：标题只在自己的列里换行，长标题不会伸到按钮底下
-        var heading = new Grid { MinHeight = 44 };
-        heading.ColumnDefinitions.Add(new ColumnDefinition());
-        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        heading.Children.Add(_settingsHeader);
+        _settingsHeader = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        System.Windows.Automation.AutomationProperties.SetHeadingLevel(_settingsHeader, System.Windows.Automation.AutomationHeadingLevel.Level1);
+        _settingsSummary = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush,
+            Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap };
+        var headingText = new StackPanel();
+        headingText.Children.Add(_settingsHeader); headingText.Children.Add(_settingsSummary);
+        _settingsHeading = new Grid { Margin = new Thickness(24, 16, 24, 10) };
+        _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition());
+        _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _settingsHeading.Children.Add(headingText);
         _settingsAddBehavior = AboutButton(K.Behaviors.Add);
         _settingsAddBehavior.HorizontalAlignment = HorizontalAlignment.Right;
         _settingsAddBehavior.VerticalAlignment = VerticalAlignment.Center;
-        _settingsAddBehavior.Margin = new Thickness(12, 10, 22, 0);
+        _settingsAddBehavior.Margin = new Thickness(12, 0, 0, 0);
         _settingsAddBehavior.Visibility = Visibility.Collapsed;
         _settingsAddBehavior.Click += (_, _) => AddSettingsBehavior();
         Grid.SetColumn(_settingsAddBehavior, 1);
-        heading.Children.Add(_settingsAddBehavior);
-        DockPanel.SetDock(heading, Dock.Top); right.Children.Add(heading);
-        // 页内分页条：同一根下的兄弟页在这里横向切换，导航只停在这一层。
-        // 裸文字加一条滑动的下划线，和界面语言那条「轨道加实心胶囊」是两种控件，摆在一页上不会混。
+        _settingsHeading.Children.Add(_settingsAddBehavior);
+        DockPanel.SetDock(_settingsHeading, Dock.Top); right.Children.Add(_settingsHeading);
         _settingsTabs = new WrapPanel { VerticalAlignment = VerticalAlignment.Top };
         _settingsTabIndicatorShift = new TranslateTransform();
+        _settingsTabIndicatorScale = new ScaleTransform(0, 1);
         _settingsTabIndicator = new Border
         {
-            Height = 2, Width = 0, CornerRadius = new CornerRadius(1), Background = Theme.AccentBrush,
+            Height = 2, Width = 1, UseLayoutRounding = false, Background = Theme.AccentBrush,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            IsHitTestVisible = false, RenderTransform = _settingsTabIndicatorShift,
+            IsHitTestVisible = false, RenderTransform = new TransformGroup
+                { Children = { _settingsTabIndicatorScale, _settingsTabIndicatorShift } },
         };
         _settingsTabCanvas = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
         _settingsTabCanvas.Children.Add(_settingsTabIndicator);
         _settingsTabCanvas.Children.Add(_settingsTabs);
-        // 高度由 UpdateSettingsTabs 驱动：有兄弟页才长到定高，单页分组整条收起
-        _settingsTabHost = new Border { Child = _settingsTabCanvas, Margin = new Thickness(20, 0, 20, 0),
+        _settingsTabHost = new Border { Child = _settingsTabCanvas, Margin = new Thickness(24, 0, 24, 0),
             Height = 0, Visibility = Visibility.Collapsed, ClipToBounds = true };
         DockPanel.SetDock(_settingsTabHost, Dock.Top); right.Children.Add(_settingsTabHost);
-        // 排版一跑完就校正一次：重建那一刻按钮还没量出位置，下划线和整条高度只能等布局。
-        // 换页进行中不校正：那时选中项已经指向新页，而入场回调还没开始滑动，
-        // 先按新位置摆一次就等于把下划线直接瞬移到终点，动画也就没有了。
         _settingsTabs.LayoutUpdated += (_, _) =>
         {
-            if (_tabIndicatorSliding) return;
-            if (!_tabPlacementPending && _currentSettingsPage != _tabIndicatorFor) return;
-            PlaceTabIndicator(false);
             SyncTabStripHeight();
+            if (!TabIndicatorSliding) PlaceTabIndicator(false);
         };
 
-        _settingsHost = new Grid();
+        _settingsHost = new Grid { ClipToBounds = true };
         _settingsScroller = new ScrollViewer { Content = _settingsHost, Focusable = false,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Padding = new Thickness(0, 0, 8, 0) };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_settingsScroller, "SettingsContent");
         Fluent.OverlayScroll(_settingsScroller); right.Children.Add(_settingsScroller);
         Grid.SetColumn(right, 2); layout.Children.Add(right); dock.Children.Add(layout);
         _repaint.Add(() => PaintSettingsNavigation(false));
-        _repaint.Add(() => UpdateSettingsTabs(false));
+        _repaint.Add(() => PaintSettingsTabs(false));
         return new Border { Background = Theme.WindowBgSolidBrush, BorderBrush = Theme.StrokeBrush, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8), Child = dock };
+            CornerRadius = new CornerRadius(12), Child = dock };
     }
 
     /// <summary>左侧导航的一行：图标 + 页名，选中态由 <see cref="PaintSettingsNavigation"/> 统一刷。</summary>
@@ -135,14 +138,15 @@ public sealed partial class SettingsWindow
     private Button NavigationButton(string id, string title, string glyph)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(15, 0, 10, 0) };
-        var icon = Fluent.Glyph(glyph, 15, Theme.TextDimBrush); icon.Width = 22;
+        var icon = Fluent.Glyph(glyph, 15, new SolidColorBrush(Theme.TextDim)); icon.Width = 22;
         icon.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(icon);
         var label = new TextBlock { Text = title, Tag = "settings-page", VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(10, 0, 0, 0), FontSize = 13 };
+            Margin = new Thickness(6, 0, 0, 0), FontSize = 13, Foreground = new SolidColorBrush(Theme.TextDim) };
         row.Children.Add(label);
         var button = Fluent.Ui(new Button { Content = row, Height = 38, Padding = new Thickness(0),
-            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
-            HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 1, 0, 1), Tag = id },
+            Background = new SolidColorBrush(Theme.NavBg), BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
+            FocusVisualStyle = null, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 1, 0, 1), Tag = id },
             animateHover: false);
         System.Windows.Automation.AutomationProperties.SetName(button, title);
         button.IsKeyboardFocusedChanged += (_, _) =>
@@ -164,63 +168,59 @@ public sealed partial class SettingsWindow
         return button;
     }
 
-    private Button SettingsEntry(string title, string summary, string glyph, Action open)
+    private Button SettingsEntry(string title, string summary, string glyph, Action open, bool compact = false)
     {
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var icon = Fluent.Glyph(glyph, 16, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, 14, 0);
+        double gap = compact ? 10 : 14;
+        var icon = Fluent.Glyph(glyph, 16, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, gap, 0);
         icon.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(icon);
         var label = new StackPanel();
-        label.Children.Add(new TextBlock { Text = title, FontSize = 13, Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap });
+        label.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold,
+            Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap });
         if (summary.Length > 0)
             label.Children.Add(new TextBlock { Text = summary, FontSize = 12, Foreground = Theme.TextDimBrush,
                 Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
         Grid.SetColumn(label, 1); row.Children.Add(label);
-        var arrow = Fluent.Glyph("\uE76C", 11, Theme.TextDimBrush); arrow.Margin = new Thickness(14, 0, 0, 0);
+        var arrow = Fluent.Glyph("\uE76C", 11, Theme.TextDimBrush); arrow.Margin = new Thickness(gap, 0, 0, 0);
         arrow.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
         var button = SettingsSurfaceButton(row); StyleSettingsCard(button);
+        if (compact) button.Padding = new Thickness(12, 10, 12, 10);
         System.Windows.Automation.AutomationProperties.SetName(button, title);
         button.Click += (_, _) => open();
         return button;
     }
 
-    private Button SettingsPageEntry(string id)
+    private Button SettingsPageEntry(string id, bool compact = false)
     {
         var page = _settingsPages[id];
-        return SettingsEntry(page.Label, Loc.T(page.Summary), page.Glyph, () => NavigateSettings(id, true));
+        return SettingsEntry(page.Label, Loc.T(page.Summary), page.Glyph, () => NavigateSettings(id, true), compact);
     }
 
     private void PaintSettingsNavigation(bool animate = true)
     {
-        void Paint(DependencyObject owner, DependencyProperty property, Color target)
-        {
-            var old = owner.GetValue(property) as SolidColorBrush;
-            var brush = new SolidColorBrush(animate && IsLoaded ? old?.Color ?? target : target);
-            owner.SetValue(property, brush);
-            if (animate && IsLoaded) brush.BeginAnimation(SolidColorBrush.ColorProperty,
-                new System.Windows.Media.Animation.ColorAnimation(target, TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs)));
-        }
-        string root = _settingsPages.TryGetValue(_currentSettingsPage, out var current) ? current.Root : "hotkeys";
+        string root = _settingsPages.TryGetValue(_currentSettingsPage, out var current) ? current.Root : "overview";
+        int ms = animate && IsLoaded ? Fluent.Motion.HoverMs : 0;
         foreach (var (id, button) in _settingsNav)
         {
-            bool selected = id == root && string.IsNullOrWhiteSpace(_settingsSearchBox.Text);
+            bool selected = id == root && !SettingsSearchActive;
             Color backing = Fluent.NavBacking(Theme.NavBg, selected, id == _settingsNavHover);
-            Paint(button, Control.BackgroundProperty, backing);
-            if (button.Content is StackPanel row)
-            {
-                Paint(row.Children[0], TextBlock.ForegroundProperty, Fluent.NavInk(backing, selected, true));
-                Paint(row.Children[1], TextBlock.ForegroundProperty, Fluent.NavInk(backing, selected, false));
-            }
+            TintColor((SolidColorBrush)button.Background, backing, ms);
+            var row = (StackPanel)button.Content;
+            TintColor((SolidColorBrush)((TextBlock)row.Children[0]).Foreground, Fluent.NavInk(backing, selected, true), ms);
+            TintColor((SolidColorBrush)((TextBlock)row.Children[1]).Foreground, Fluent.NavInk(backing, selected, false), ms);
         }
-        if (_selBar == null) return;
         int index = _settingsNav.Keys.ToList().IndexOf(root);
         _selBar.Visibility = SettingsSearchActive || index < 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (index < 0) return;
         if (_settingsIndicatorRoot == root) return;
         _settingsIndicatorRoot = root;
-        double top = Math.Max(0, index) * 40 + 11;
-        if (_selBar.IsLoaded) _selBar.BeginAnimation(Canvas.TopProperty,
-            new System.Windows.Media.Animation.DoubleAnimation(top, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
-        else Canvas.SetTop(_selBar, top);
+        double top = index * 40 + 11;
+        double from = Canvas.GetTop(_selBar);
+        Canvas.SetTop(_selBar, top);
+        if (ms > 0 && double.IsFinite(from))
+            _selBar.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(from, top, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
+                { FillBehavior = FillBehavior.Stop, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
     }
 }

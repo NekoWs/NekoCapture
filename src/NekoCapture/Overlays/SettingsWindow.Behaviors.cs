@@ -40,6 +40,7 @@ public sealed partial class SettingsWindow
         var graph = cfg.Graph;
         var flow = graph.Flow(_behaviorFlow) ?? graph.Flows.FirstOrDefault();
         _behaviorFlow = flow?.Id ?? "";
+        RefreshSettingsPageTitle();
         var entries = graph.Flows.Select(entry => (entry.Id, cfg.FlowName(entry))).ToArray();
         if (_behaviorFlowTabs == null || !_behaviorTabEntries.SequenceEqual(entries))
         {
@@ -98,7 +99,8 @@ public sealed partial class SettingsWindow
         {
             graph.Flows.Remove(flow);
             _behaviorPath.Clear(); _behaviorFlow = "";
-            CommitBehaviorGraph(); RebuildHotkeys(); RenderBehaviors();
+            CommitBehaviorGraph();
+            NavigateSettings(_settingsPages.ContainsKey(_flowReturnPage) ? _flowReturnPage : "behaviors", true);
         }));
         DockPanel.SetDock(right, Dock.Right); header.Children.Add(right);
         var title = new StackPanel { Orientation = Orientation.Horizontal };

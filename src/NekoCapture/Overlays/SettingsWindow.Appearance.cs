@@ -19,22 +19,24 @@ public sealed partial class SettingsWindow : Window
     /// <summary>
     /// 界面语言变更后原地重建：新窗在原位置淡入，本窗同时淡出后关闭，两者节拍非对称。
     /// 只有文案跟着换的语言才需要重建——颜色挂在 <see cref="Theme"/> 的共享画刷上，换色不必换窗。
-    /// 必须在 UI 线程调用；重建期间两个实例短暂共存，分页索引由 <c>_restoreCat</c> 交给新窗。
+    /// 必须在 UI 线程调用；重建期间两个实例短暂共存。
     /// </summary>
     void RebuildInPlace()
     {
         var oldw = this;
         var nw = new SettingsWindow();
-        nw._restoreCat = oldw._cat;   // 重建后停在原分页，不跳回首页
         nw._restoreSettingsPage = oldw._currentSettingsPage;
-        nw._settingsTrail.AddRange(oldw._settingsTrail);
+        nw._behaviorFlow = oldw._behaviorFlow;
+        nw._behaviorPath.AddRange(oldw._behaviorPath);
+        foreach (var pair in oldw._settingsLastTab) nw._settingsLastTab[pair.Key] = pair.Value;
+        oldw.SaveSettingsScroll();
         foreach (var pair in oldw._settingsScroll) nw._settingsScroll[pair.Key] = pair.Value;
-        nw._settingsScroll[oldw._currentSettingsPage] = oldw._settingsScroller.VerticalOffset;
         nw.Build();
         // 构造里是 CenterScreen，Show 时会覆盖下面手设的 Left/Top，窗口会弹回屏幕中心。
         // 重建必须走 Manual，才尊重原位置。
         nw.WindowStartupLocation = WindowStartupLocation.Manual;
         nw.Left = oldw.Left; nw.Top = oldw.Top;
+        nw.Width = oldw.ActualWidth; nw.Height = oldw.ActualHeight;
         nw.Opacity = 0;
         nw.Show();
         var fo = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(NekoCapture.Core.Fluent.Motion.ExitMs + 20));

@@ -18,14 +18,16 @@ public sealed partial class SettingsWindow
     private readonly Dictionary<string, SettingsPage> _settingsPages = new();
     private readonly Dictionary<string, StackPanel> _settingsBodies = new();
     private readonly Dictionary<string, double> _settingsScroll = new();
+    private readonly Dictionary<string, string> _settingsLastTab = new();
     private readonly List<string> _settingsTrail = new();
     private string _currentSettingsPage = "";
     private string? _restoreSettingsPage;
+    private string _flowReturnPage = "behaviors";
 
     /// <summary>根 → 点进来落在哪一页；子页不单独出现在导航里。</summary>
     private static readonly Dictionary<string, string> SettingsLanding = new()
     {
-        ["hotkeys"] = "hotkeys", ["tray"] = "tray", ["capture"] = "selection", ["record"] = "record-start",
+        ["overview"] = "overview", ["hotkeys"] = "hotkeys", ["tray"] = "tray", ["capture"] = "selection", ["record"] = "record-start",
         ["appearance"] = "theme", ["system"] = "startup", ["about"] = "about",
     };
 
@@ -43,7 +45,7 @@ public sealed partial class SettingsWindow
     /// <param name="category">分页的分类序号。</param>
     /// <returns>页标识；这一类还没登记页时回第一页。</returns>
     private string LandingForCategory(int category)
-        => _settingsPages.Values.FirstOrDefault(page => page.Category == category)?.Id ?? "hotkeys";
+        => category < 0 ? "overview" : _settingsPages.Values.FirstOrDefault(page => page.Category == category)?.Id ?? "overview";
 
     /// <summary>把外部给的页名或下标换成本窗当前的页标识：先认页名，再认别名与左侧根，最后按类别兜底。</summary>
     /// <param name="page">页标识、别名、左侧根名、脚本沿用的页名或分页序号。</param>
@@ -58,23 +60,26 @@ public sealed partial class SettingsWindow
 
     private void InitializeSettingsCatalog()
     {
-        void Page(string id, string? parent, string root, Str title, Str summary, string glyph, int category, Action<StackPanel> build)
+        void Page(string id, string? parent, string root, Str title, Str summary, string glyph, int category,
+            Action<StackPanel> build, Func<string>? name = null)
         {
-            _settingsPages[id] = new(id, parent, root, title, summary, glyph, category, build);
+            _settingsPages[id] = new(id, parent, root, title, summary, glyph, category, build, name);
             if (!_settingsTabsOf.TryGetValue(root, out var list)) _settingsTabsOf[root] = list = new();
             if (id != "flow" && !list.Contains(id)) list.Add(id);   // 行为详情不是分页条上的兄弟页
         }
-        Page("hotkeys", null, "hotkeys", K.Settings.Hotkeys, Str.Empty, "\uE765", 0, BuildHotkeys);
+        Page("overview", null, "overview", K.SettingsNavigation.Overview, Str.Empty, "\uE80F", -1, BuildSettingsOverview);
+        Page("hotkeys", null, "hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.HotkeysHint, "\uE765", 0, BuildHotkeys);
         Page("presets", "hotkeys", "hotkeys", K.SettingsNavigation.Presets, K.SettingsNavigation.PresetsHint, "\uE8A5", 0,
             p => p.Children.Add(BuildBehaviorPresets()));
         Page("ui-keys", "hotkeys", "hotkeys", K.SettingsNavigation.UiKeys, K.SettingsNavigation.UiKeysHint, "\uE765", 0, BuildInterfaceKeys);
-        Page("behaviors", "hotkeys", "hotkeys", K.SettingsNavigation.Execute, K.SettingsNavigation.SharedHint, "\uE7A8", 1, BuildSharedBehaviorList);
+        Page("behaviors", "hotkeys", "hotkeys", K.Behaviors.Title, K.SettingsNavigation.SharedHint, "\uE7A8", 1, BuildSharedBehaviorList);
         Page("flow", "behaviors", "hotkeys", K.SettingsNavigation.Execute, K.SettingsNavigation.ExecuteHint, "\uE7A8", 1, p =>
         {
             BuildBehaviors(p);
             if (_behaviorHeader != null) _behaviorHeader.Visibility = System.Windows.Visibility.Collapsed;
-        });
-        Page("tray", null, "tray", K.Tray.Title, K.Triggers.SearchTray, "\uE7B8", 11, BuildTrayPage);
+        }, () => _settings.Current.Gestures.Graph.Flow(_behaviorFlow) is { } flow
+            ? _settings.Current.Gestures.FlowName(flow) : Loc.T(K.Behaviors.Title));
+        Page("tray", null, "tray", K.Tray.Title, K.SettingsNavigation.TrayHint, "\uE7B8", 11, BuildTrayPage);
         Page("selection", null, "capture", K.SettingsNavigation.Selection, K.SettingsNavigation.SelectionHint, "\uE7A8", 2, BuildSelectionSettings);
         Page("feedback", "selection", "capture", K.SettingsNavigation.Feedback, K.SettingsNavigation.FeedbackHint, "\uE946", 2, BuildCaptureFeedback);
         Page("editing", "selection", "capture", K.SettingsNavigation.Editing, K.SettingsNavigation.EditingHint, "\uE70F", 5, p =>

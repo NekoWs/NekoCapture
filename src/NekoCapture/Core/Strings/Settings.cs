@@ -9,6 +9,16 @@ public static partial class K
     /// <summary>设置窗的文案。</summary>
     public static partial class Settings
     {
+        /// <summary>选区操作与工具的分组标题。</summary>
+        public static readonly Str SelectionControls = new("settings.selectionControls", "选区操作", "Selection controls");
+        /// <summary>吸附行为与窗口捕获的分组标题。</summary>
+        public static readonly Str SelectionSnapping = new("settings.selectionSnapping", "吸附与窗口", "Snapping and windows");
+        /// <summary>定格与延时设置的分组标题。</summary>
+        public static readonly Str CaptureTiming = new("settings.captureTiming", "截图时机", "Capture timing");
+        /// <summary>录制帧率模式的分组标题。</summary>
+        public static readonly Str FrameRateControl = new("settings.frameRateControl", "帧率控制", "Frame rate control");
+        /// <summary>录制窗口和软件界面的分组标题。</summary>
+        public static readonly Str RecordingContent = new("settings.recordingContent", "录制内容", "Recording content");
         public static readonly Str SnapDwell = new("settings.snapDwell", "吸附停留", "Snap delay");
         public static readonly Str SnapDwellHint = new("settings.snapDwellHint", "0 毫秒为立即获取", "Set to 0 ms to snap immediately.");
         /// <summary>控件点按截图的边框裁切开关。</summary>
@@ -280,7 +290,8 @@ public static partial class K
             "settings.usualEnoughToOpen",
             "常用：够打开一个菜单",
             "Usual: enough to open a menu");
-        public static readonly Str WhenBothFreezeTheScreen = new("settings.whenBothFreezeTheScreen", "定格时预抓可见窗口，点击后直接使用；0 表示实时抓取", "Cache visible windows when freezing; use 0 for live window capture.");
+        /// <summary>定格预抓与窗口本体捕获的联动说明。</summary>
+        public static readonly Str WhenBothFreezeTheScreen = new("settings.whenBothFreezeTheScreen", "开启窗口本体捕获时预抓可见窗口。设为 0 时点击后实时抓取。", "Cache visible windows when whole-window capture is enabled. Use 0 to capture the window live when clicked.");
         public static readonly Str WhenYouClickAWindow = new("settings.whenYouClickAWindow", "录制窗口本体，不受遮挡或移动影响", "Record the window independently of overlap or movement.");
         public static readonly Str WhileYouDragOrHover = new("settings.whileYouDragOrHover", "显示像素、坐标与颜色；按 C 复制颜色", "Show pixels, coordinates, and color; press C to copy the color.");
         public static readonly Str Windows = new("settings.windows", "{0} 个", "{0} windows");
