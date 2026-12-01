@@ -1,0 +1,97 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using NekoCapture.Capture;
+using NekoCapture.Core;
+using NekoCapture.Native;
+using NekoCapture.Overlays;
+using NekoCapture.Services;
+
+namespace NekoCapture.HeadlessTests;
+
+/// <summary>验证隔离配置落盘和使用指南的离屏排版。</summary>
+static partial class Program
+{
+    static void TestSettingsStorage()
+    {
+        var settings = new SettingsService();
+        Require(Path.GetFullPath(SettingsService.FilePath) == Path.Combine(_output, "profile", "settings.json"),
+            "Settings must be written to the isolated test profile.");
+        settings.Mutate(value =>
+        {
+            value.UiLanguage = Loc.PrefEn;
+            value.SnapDwellMs = 135;
+            value.Fps = 60;
+        });
+        var restored = new SettingsService().Current;
+        Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.Fps == 60,
+            "Settings changed after writing and reloading the profile.");
+    }
+
+    static void TestGuideLayout()
+    {
+        _ = SettingsService.Shared ?? new SettingsService();
+        foreach (var (language, theme) in new[] { (Loc.PrefZh, "dark"), (Loc.PrefEn, "light") })
+        {
+            Loc.Apply(language);
+            Theme.Apply(theme, "");
+            var guide = HelpWindow.CreateForCapture();
+            try
+            {
+                var root = (FrameworkElement)guide.Content;
+                var size = new Size(guide.Width, guide.Height);
+                root.Measure(size);
+                root.Arrange(new Rect(size));
+                root.UpdateLayout();
+                var buttons = VisualChildren(root).OfType<Button>().Where(button =>
+                    Equals(button.Content, Loc.T(K.Help.PrevArrow)) || Equals(button.Content, Loc.T(K.Help.NextArrow))).ToArray();
+                Require(buttons.Length == 2 && buttons.All(button => button.ActualWidth > 0 && button.ActualHeight > 0)
+                    && buttons.Count(button => button.IsEnabled) == 1, "Guide navigation buttons must fit and expose their enabled state.");
+                var chords = VisualChildren(root).OfType<WrapPanel>().First(panel => panel.Children.Count > 1);
+                Require(chords.Children.Cast<FrameworkElement>().All(child =>
+                    VisualTreeHelper.GetOffset(child).X + child.ActualWidth <= chords.ActualWidth + 0.5),
+                    "Shortcut groups must stay within the key column.");
+                var image = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+                image.Render(root);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(image));
+                using var file = File.Create(Path.Combine(_output, $"guide-{language}.png"));
+                encoder.Save(file);
+                Require(new WindowInteropHelper(guide).Handle == IntPtr.Zero && !guide.IsVisible,
+                    "The offscreen guide must not create a native window.");
+            }
+            finally { guide.Close(); }
+        }
+    }
+
+    static void TestPickerStartup()
+    {
+        var monitor = new MonitorInfo("Synthetic", new RectI(0, 0, 320, 200), true);
+        var picker = new RegionPickerWindow(monitor, existing: null, freeze: true, warmup: true);
+        try
+        {
+            picker.PrepareHidden();
+            var hwnd = new WindowInteropHelper(picker).Handle;
+            Require(hwnd != IntPtr.Zero && !Win32.IsWindowVisible(hwnd) && !picker.IsVisible,
+                "Prewarming must keep the native and WPF picker hidden.");
+            Require(!HotkeyManager.PickerActive && !picker.IsMouseCaptured && picker.FrozenFrame == null,
+                "Prewarming must not start a capture session or take input.");
+            Require(!picker.CanReuse(null) && picker.CanReuse(BgraImage.ToSource(Frame(320, 200, 0))),
+                "An opaque picker needs a valid frozen frame before it can be shown.");
+        }
+        finally { picker.Close(); }
+    }
+
+    static IEnumerable<DependencyObject> VisualChildren(DependencyObject element)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+        {
+            var child = VisualTreeHelper.GetChild(element, i);
+            yield return child;
+            foreach (var descendant in VisualChildren(child)) yield return descendant;
+        }
+    }
+}

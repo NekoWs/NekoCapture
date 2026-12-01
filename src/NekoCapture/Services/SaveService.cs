@@ -79,7 +79,7 @@ public static partial class SaveService
         if (SettingsService.Shared?.Current.AutoSaveCopy != true) return;
         using var activity = BackgroundWork.Hold();
         seq = BakedFrameList.Retain(seq);
-        using var sourceLease = seq.Frames as BakedFrameList;
+        using var sourceLease = seq.Frames as IDisposable;
         try
         {
             var dir = await BackgroundWork.Run(ResolveFolder);
@@ -117,7 +117,7 @@ public static partial class SaveService
             var frames = BakedFrameList.Retain(seq).Frames;
             _ = BackgroundWork.Run(() =>
             {
-                using var reader = frames as BakedFrameList;
+                using var reader = frames as IDisposable;
                 string tmp = Path.Combine(dir, $".fc-autosave-{Guid.NewGuid():N}.{ext}");
                 bool ok = false;
                 try

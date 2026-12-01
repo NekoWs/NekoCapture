@@ -7,6 +7,14 @@ public sealed partial class GestureConfig
         ? Graph.IsValid(binding.EntryId)
         : binding.Actions.Any(GestureActions.IsValid) || binding.OnComplete?.Any(GestureActions.IsValid) == true;
 
+    /// <summary>判断组合键是否配置了有效的长按入口。</summary>
+    /// <param name="chord">待匹配的组合键。</param>
+    /// <returns>存在已启用且可执行的长按入口时为真。</returns>
+    internal bool HasHoldBinding(GestureCore.KeyChord chord) => Enabled && Bindings.Any(binding =>
+        binding.Enabled && binding.Source == TriggerSources.Keyboard
+        && string.Equals(binding.Trigger, nameof(GestureCore.TriggerKind.Hold), StringComparison.OrdinalIgnoreCase)
+        && binding.ToBinding()?.Chord.Equals(chord) == true && HasRunnableEntry(binding));
+
     /// <summary>行为图的数据版本；零表示使用绑定内动作链。</summary>
     public int GraphRevision { get; set; }
     /// <summary>所有快捷键共用的行为图。</summary>

@@ -9,8 +9,7 @@ namespace NekoCapture.Overlays;
 /// <summary>七个功能入口、底部搜索与页内路径。</summary>
 public sealed partial class SettingsWindow
 {
-    private readonly Dictionary<string, Border> _settingsNav = new();
-    private readonly List<Border> _navRows = new();
+    private readonly Dictionary<string, Button> _settingsNav = new();
     private Border? _selBar;
     private string? _settingsNavHover;
     private string? _settingsIndicatorRoot;
@@ -51,11 +50,9 @@ public sealed partial class SettingsWindow
         foreach (var (id, title, glyph) in SettingsNavRoots)
         {
             var button = NavigationButton(id, Loc.T(title), glyph);
-            button.MouseLeftButtonDown += (_, e) => { NavigateSettings(SettingsLanding[id], true); e.Handled = true; };
-            button.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { NavigateSettings(SettingsLanding[id], true); e.Handled = true; } };
+            button.Click += (_, _) => NavigateSettings(SettingsLanding[id], true);
             button.MouseEnter += (_, _) => { _settingsNavHover = id; PaintSettingsNavigation(); };
             button.MouseLeave += (_, _) => { _settingsNavHover = null; PaintSettingsNavigation(); };
-            _navRows.Add(button);
             _settingsNav[id] = button; nav.Children.Add(button);
         }
         var navLayers = new Grid(); navLayers.Children.Add(nav);
@@ -64,7 +61,10 @@ public sealed partial class SettingsWindow
         Canvas.SetLeft(_selBar, 5); indicatorLayer.Children.Add(_selBar); navLayers.Children.Add(indicatorLayer);
         var navFrame = new Border { Child = navLayers, Padding = new Thickness(6), CornerRadius = new CornerRadius(8),
             Background = Theme.NavBgBrush, BorderBrush = Theme.StrokeSoftBrush, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top };
-        side.Children.Add(navFrame); layout.Children.Add(side);
+        var navScroll = new ScrollViewer { Content = navFrame, Focusable = false,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Fluent.OverlayScroll(navScroll);
+        side.Children.Add(navScroll); layout.Children.Add(side);
         var divider = new Border { Background = Theme.StrokeBrush }; Grid.SetColumn(divider, 1); layout.Children.Add(divider);
         var right = new DockPanel();
         _settingsCrumbs = new WrapPanel { Margin = new Thickness(0, 11, 0, 0), VerticalAlignment = VerticalAlignment.Top };
@@ -132,7 +132,7 @@ public sealed partial class SettingsWindow
     /// <param name="title">当前语言的页名。</param>
     /// <param name="glyph">行首图标字形。</param>
     /// <returns>可点的导航行。</returns>
-    private Border NavigationButton(string id, string title, string glyph)
+    private Button NavigationButton(string id, string title, string glyph)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(15, 0, 10, 0) };
         var icon = Fluent.Glyph(glyph, 15, Theme.TextDimBrush); icon.Width = 22;
@@ -140,10 +140,13 @@ public sealed partial class SettingsWindow
         var label = new TextBlock { Text = title, Tag = "settings-page", VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 0, 0), FontSize = 13 };
         row.Children.Add(label);
-        var button = new Border { Child = row, CornerRadius = new CornerRadius(6), Height = 38,
-            Margin = new Thickness(0, 1, 0, 1), Tag = id, Focusable = true, Cursor = Cursors.Hand };
-        button.GotKeyboardFocus += (_, _) => { button.BorderThickness = new Thickness(1); button.BorderBrush = Theme.AccentBrush; };
-        button.LostKeyboardFocus += (_, _) => button.BorderThickness = new Thickness(0);
+        var button = Fluent.Ui(new Button { Content = row, Height = 38, Padding = new Thickness(0),
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
+            HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 1, 0, 1), Tag = id },
+            animateHover: false);
+        System.Windows.Automation.AutomationProperties.SetName(button, title);
+        button.IsKeyboardFocusedChanged += (_, _) =>
+            button.BorderBrush = button.IsKeyboardFocused ? Theme.AccentBrush : Brushes.Transparent;
         return button;
     }
 
@@ -170,8 +173,9 @@ public sealed partial class SettingsWindow
         icon.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(icon);
         var label = new StackPanel();
         label.Children.Add(new TextBlock { Text = title, FontSize = 13, Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap });
-        label.Children.Add(new TextBlock { Text = summary, FontSize = 12, Foreground = Theme.TextDimBrush,
-            Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+        if (summary.Length > 0)
+            label.Children.Add(new TextBlock { Text = summary, FontSize = 12, Foreground = Theme.TextDimBrush,
+                Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
         Grid.SetColumn(label, 1); row.Children.Add(label);
         var arrow = Fluent.Glyph("\uE76C", 11, Theme.TextDimBrush); arrow.Margin = new Thickness(14, 0, 0, 0);
         arrow.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
@@ -202,8 +206,8 @@ public sealed partial class SettingsWindow
         {
             bool selected = id == root && string.IsNullOrWhiteSpace(_settingsSearchBox.Text);
             Color backing = Fluent.NavBacking(Theme.NavBg, selected, id == _settingsNavHover);
-            Paint(button, Border.BackgroundProperty, backing);
-            if (button.Child is StackPanel row)
+            Paint(button, Control.BackgroundProperty, backing);
+            if (button.Content is StackPanel row)
             {
                 Paint(row.Children[0], TextBlock.ForegroundProperty, Fluent.NavInk(backing, selected, true));
                 Paint(row.Children[1], TextBlock.ForegroundProperty, Fluent.NavInk(backing, selected, false));

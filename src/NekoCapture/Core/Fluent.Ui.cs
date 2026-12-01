@@ -15,8 +15,9 @@ public static partial class Fluent
 
     /// <summary>创建使用当前圆角模板的按钮，保留专用组件指定的模板。</summary>
     /// <param name="control">调用方提供的内容与布局参数。</param>
+    /// <param name="animateHover">是否由按钮工厂负责悬停配色。</param>
     /// <returns>已应用当前控件样式的按钮。</returns>
-    public static Button Ui(Button control)
+    public static Button Ui(Button control, bool animateHover = true)
     {
         if (control.ReadLocalValue(Control.ForegroundProperty) == DependencyProperty.UnsetValue) control.Foreground = Theme.TextBrush;
         if (control.ReadLocalValue(Control.BackgroundProperty) == DependencyProperty.UnsetValue) control.Background = Theme.CardBgBrush;
@@ -27,7 +28,11 @@ public static partial class Fluent
             template.VisualTree.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
             template.VisualTree.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
             template.VisualTree.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
-            control.Template = template; ChipHover(control);
+            if (control.ReadLocalValue(Control.HorizontalContentAlignmentProperty) != DependencyProperty.UnsetValue)
+                template.VisualTree.FirstChild.SetValue(FrameworkElement.HorizontalAlignmentProperty,
+                    new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
+            control.Template = template;
+            if (animateHover) ChipHover(control);
         }
         control.Cursor = Cursors.Hand;
         return control;

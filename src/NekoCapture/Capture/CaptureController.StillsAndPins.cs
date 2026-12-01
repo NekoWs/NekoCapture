@@ -67,22 +67,23 @@ public sealed partial class CaptureController : IDisposable
         await RecognizeStoredStillAsync();
     }
 
-    async Task<bool> RecognizeStoredStillAsync()
+    async Task<bool> RecognizeStoredStillAsync(RunContext? context = null)
     {
         if (State != Phase.Idle) return false;
-        // 刚截好的那一帧就是用户看见的那一帧：定格画面、窗口本体的透明边都在里面，重抓会换成另一个时刻。
-        var context = _chainContext;
-        CapturedFrame? shot = context?.Still;
-        var region = StoredRegion() ?? FullMonitorAtCursor();
-        var f = shot ?? await BackgroundWork.Run(() => LiveCapture.Grab(region.Bounds));
-        if (f == null) { Trace.Log("ocr-still: grab null"); return false; }
+        if (context != null) context.Text = null;
         try
         {
+            var frame = context?.Still;
+            if (frame == null)
+            {
+                var region = context?.Region ?? StoredRegion()?.Bounds ?? FullMonitorAtCursor().Bounds;
+                frame = await BackgroundWork.Run(() => LiveCapture.Grab(region));
+            }
+            if (_disposed || _updateReserved || frame == null) return false;
             bool preview = _settings.Current.OcrShowResult;
-            var outcome = await OcrService.RecognizeAsync(f, preview);
+            var outcome = await OcrService.RecognizeAsync(frame, preview);
             var text = OcrService.Normalize(outcome.Text);
             if (_disposed || _updateReserved) return false;
-            if (context != null) context.Text = text;
             switch (OcrService.Route(outcome.Status, preview))
             {
                 case OcrRoute.ResultWindow:
@@ -103,7 +104,9 @@ public sealed partial class CaptureController : IDisposable
                     Trace.Log("ocr-still empty");
                     break;
             }
-            return outcome.Status == OcrStatus.Success;
+            if (outcome.Status != OcrStatus.Success) return false;
+            if (context != null) context.Text = text;
+            return true;
         }
         catch (Exception ex)
         {
@@ -360,20 +363,12 @@ public sealed partial class CaptureController : IDisposable
         return result;
     }
 
-    /// <summary>是否有留在内存、可进编辑器的上次录制。</summary>
-    /// <value>true = 『打开编辑器（上次录制）』会成功（还要当前空闲）；false = 没有留存产物，或已交给编辑器。</value>
+    /// <summary>是否保留了可重新编辑的最近录制。</summary>
     public bool HasLastVideo => _lastSequence != null;
 
-    /// <summary>手势『打开编辑器（上次录制）』——用留在内存的上次录制打开视频编辑器。
-    /// 所有权移交编辑器（_lastSequence 置空，编辑器关闭时自行释放 spool）。空闲且确有产物才开。</summary>
-    /// <returns>true = 已打开编辑器并移交产物所有权；false = 非空闲态或没有留存产物，未产生任何副作用。</returns>
-    public async Task<bool> EditLastVideoAsync()
-    {
-        if (State != Phase.Idle || _lastSequence == null) return false;
-        var s = _lastSequence;
-        _lastSequence = null;
-        return await OpenEditorAsync(s);
-    }
+    /// <summary>使用独立的帧租约打开最近录制。</summary>
+    /// <returns>是否成功打开编辑器。</returns>
+    public async Task<bool> EditLastVideoAsync() => _lastSequence is { } sequence && await OpenEditorAsync(sequence);
 
     ScreenRegion FullMonitorAtCursor()
     {

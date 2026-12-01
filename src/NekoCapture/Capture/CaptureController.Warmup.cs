@@ -42,21 +42,32 @@ public sealed partial class CaptureController
         catch { }
     }
 
-    /// <summary>
-    /// 启动空闲时为第一次选区预热窗口：WPF 首次显示 4K 全屏不透明窗要初始化合成设备、字体与大图纹理，
-    /// 冷启动要多付一百多毫秒。预热壳隐藏保留，第一次真正打开只更新帧与交互状态。
-    /// 已有捕获或启动命令时跳过。
-    /// </summary>
+    /// <summary>启动空闲时在隐藏状态准备选区窗口句柄与布局。已有捕获时跳过。</summary>
     internal void WarmPicker()
     {
         if (_warmupDone || _disposed || State != Phase.Idle || _chainTask is { IsCompleted: false }) return;
         _warmupDone = true;
         var cursor = Win32Wrap.GetCursorPosition();
         var monitor = Monitors.Nearest(cursor.X, cursor.Y);
-        _ = WarmPickerAsync(monitor);
+        if (_pickerShell != null) return;
+        RegionPickerWindow? picker = null;
+        try
+        {
+            long started = Environment.TickCount64;
+            string key = PickerShellKey(monitor);
+            picker = CreatePicker(monitor, null, null, initialRecordMode: false, showModeSwitch: true, warmup: true);
+            picker.PrepareHidden();
+            AdoptPickerShell(picker, key);
+            Trace.Log($"picker warmup hidden took={Environment.TickCount64 - started}ms");
+        }
+        catch (Exception ex)
+        {
+            picker?.Close();
+            Trace.Log("picker warmup: " + ex);
+        }
     }
 
-    /// <summary>取本次要显示的选区窗：同显示器、同构造设置时复用已渲染的壳，否则重建。</summary>
+    /// <summary>取本次要显示的选区窗，复用适配当前显示器、设置与背景帧的窗口。</summary>
     /// <param name="monitor">本次选区覆盖的显示器。</param>
     /// <param name="frozen">开框瞬间的整屏定格帧。</param>
     /// <param name="source">已转换的定格位图。</param>
@@ -67,7 +78,7 @@ public sealed partial class CaptureController
         bool recordMode, bool showModeSwitch)
     {
         string key = PickerShellKey(monitor);
-        if (_pickerShell != null && _pickerShellKey == key)
+        if (_pickerShell != null && _pickerShellKey == key && _pickerShell.CanReuse(source))
         {
             _pickerShell.Reopen(_settings.Current.ShowLastRegion ? StoredRegion()?.Bounds : null,
                 frozen, source, recordMode, showModeSwitch);
@@ -127,61 +138,4 @@ public sealed partial class CaptureController
             dispatcher.BeginInvoke(new Action(WarmPicker), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
-    /// <summary>按真实打开路径抓一帧定格帧并完整显示一次同款选区窗，随后隐藏保留其窗口表面。</summary>
-    /// <param name="monitor">要预热的显示器。</param>
-    async Task WarmPickerAsync(MonitorInfo monitor)
-    {
-        long started = Environment.TickCount64;
-        Task<(CapturedFrame? Frame, BitmapSource? Image)>? grabTask = null;
-        try
-        {
-            grabTask = _settings.Current.FreezeOnSelect
-                ? Task.Factory.StartNew(() =>
-                    {
-                        var frame = LiveCapture.Grab(monitor.Bounds);
-                        BitmapSource? image = null;
-                        if (frame != null) try { image = BgraImage.ToSource(frame); } catch { }
-                        return (frame, image);
-                    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
-                : Task.FromResult<(CapturedFrame? Frame, BitmapSource? Image)>((null, null));
-            var (frozen, source) = await grabTask;
-            if (_disposed) return;
-            if (State != Phase.Idle) { _warmupDone = false; return; }
-            if (_pickerShell != null) return;
-            string key = PickerShellKey(monitor);
-            var picker = CreatePicker(monitor, frozen, source, initialRecordMode: false,
-                showModeSwitch: true, warmup: true);
-            AdoptPickerShell(picker, key);
-            picker.Opacity = 0.001;
-            var rendered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            picker.ContentRendered += (_, _) => rendered.TrySetResult(true);
-            var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-            timeout.Tick += (_, _) => { timeout.Stop(); rendered.TrySetResult(false); };
-            timeout.Start();
-            long tShow = Environment.TickCount64;
-            picker.Show();
-            Trace.Log($"picker warmup show={Environment.TickCount64 - tShow}ms");
-            bool ok = await rendered.Task;
-            timeout.Stop();
-            if (ok) await Task.Delay(150);
-            // 预热壳在显示期间被真实的截图请求接管：它已经进入正常会话，不能再隐藏或清帧。
-            if (State != Phase.Idle || ReferenceEquals(_picker, picker)) return;
-            picker.Hide();
-            picker.ReleaseFrame();
-            picker.Opacity = 1;
-            bool hadFrame = frozen != null;
-            frozen = null; source = null; grabTask = null;
-            Trace.Log($"picker warmup frozen={hadFrame} rendered={ok} took={Environment.TickCount64 - started}ms");
-        }
-        catch (Exception ex)
-        {
-            Trace.Log("picker warmup: " + ex);
-            if (_pickerShell != null) { _pickerShell.Close(); _pickerShell = null; }
-        }
-        finally
-        {
-            grabTask = null;
-            Memory.Reclaim();
-        }
-    }
 }

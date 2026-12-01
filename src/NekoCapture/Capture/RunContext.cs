@@ -19,21 +19,21 @@ public sealed class RunContext
     public string StillDevice { get; set; } = "";
     /// <summary>静图是否包含窗口透明通道。</summary>
     public bool WindowCapture { get; set; }
-    /// <summary>本链的录制产物。</summary>
+    /// <summary>本链拥有独立租约的录制产物。</summary>
     public CapturedSequence? Video
     {
         get => _video;
         set
         {
             if (ReferenceEquals(_video, value)) return;
-            (_video?.Frames as BakedFrameList)?.Dispose();
+            (_video?.Frames as IDisposable)?.Dispose();
             _video = value;
         }
     }
     CapturedSequence? _video;
     int _users;
 
-    /// <summary>在动作链或交接期间保留烘焙结果；最后一个使用者退出时释放。</summary>
+    /// <summary>在动作链或交接期间保留录制产物；最后一个使用者退出时释放。</summary>
     /// <returns>由调用方释放的使用凭据。</returns>
     internal IDisposable HoldVideo()
     {
@@ -48,8 +48,7 @@ public sealed class RunContext
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            if (Interlocked.Decrement(ref context._users) == 0 && context.Video?.Frames is BakedFrameList)
-                context.Video = null;
+            if (Interlocked.Decrement(ref context._users) == 0) context.Video = null;
         }
     }
     /// <summary>本链最近产物的类型。</summary>

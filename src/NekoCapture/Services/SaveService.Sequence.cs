@@ -14,7 +14,7 @@ public static partial class SaveService
     public static async Task<bool> SaveSequenceAsync(CapturedSequence sequence)
     {
         sequence = BakedFrameList.Retain(sequence);
-        using var reader = sequence.Frames as BakedFrameList;
+        using var reader = sequence.Frames as IDisposable;
         var settings = SettingsService.Shared?.Current;
         var format = settings?.RecordFormat ?? RecordFormat.Gif;
         string? ffmpeg = format == RecordFormat.Gif ? null : await BackgroundWork.Run(() => FfmpegLocator.Find(format == RecordFormat.Mp4 ? VideoFormat.Mp4 : VideoFormat.WebM));

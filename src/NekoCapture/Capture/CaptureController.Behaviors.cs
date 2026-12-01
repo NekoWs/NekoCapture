@@ -1,6 +1,7 @@
 ﻿using NekoCapture.Capture;
 using NekoCapture.Core;
 using NekoCapture.Overlays;
+using GestureCore;
 
 namespace NekoCapture.Services;
 
@@ -8,6 +9,7 @@ namespace NekoCapture.Services;
 public sealed partial class CaptureController
 {
     string _behaviorBinding = "";
+    KeyChord? _behaviorHoldChord;
     TaskCompletionSource<string>? _editorEvent;
     bool? _consumeStop;
 
@@ -24,24 +26,35 @@ public sealed partial class CaptureController
     /// <param name="entryId">行为入口。</param>
     /// <param name="bindingId">启动绑定的稳定标识。</param>
     public void BeginBehavior(BehaviorGraph graph, string entryId, string bindingId)
+        => BeginBehavior(graph, entryId, bindingId, null, null);
+
+    /// <summary>按键盘手势的来源执行共享行为。</summary>
+    /// <param name="graph">独立的运行快照。</param>
+    /// <param name="entryId">行为入口。</param>
+    /// <param name="bindingId">启动绑定的稳定标识。</param>
+    /// <param name="holdChord">开始长按的组合键。</param>
+    /// <param name="releaseChord">与长按成组的松开组合键。</param>
+    internal void BeginBehavior(BehaviorGraph graph, string entryId, string bindingId, KeyChord? holdChord, KeyChord? releaseChord)
     {
         if (_disposed || _updateReserved || !graph.IsValid(entryId) || graph.Flow(entryId) == null) return;
         NoteActivity();
-        BehaviorCaptureTarget(graph, entryId, bindingId).BeginBehaviorCore(graph, entryId, bindingId);
+        bool stopsRecording = EntryStopsRecording(graph, entryId);
+        BehaviorCaptureTarget(bindingId, releaseChord, stopsRecording)?
+            .BeginBehaviorCore(graph, entryId, bindingId, holdChord, stopsRecording);
     }
 
-    private void BeginBehaviorCore(BehaviorGraph graph, string entryId, string bindingId)
+    private void BeginBehaviorCore(BehaviorGraph graph, string entryId, string bindingId, KeyChord? holdChord, bool stopsRecording)
     {
         if (_chainTask is { IsCompleted: false })
         {
-            bool stop = bindingId == _behaviorBinding || EntryStopsRecording(graph, entryId);
+            bool stop = bindingId == _behaviorBinding || stopsRecording;
             if (stop && State is Phase.Starting or Phase.Capturing && _recordStopTask == null)
             {
                 var active = _chainTask;
                 var context = _chainContext;
                 var stopping = StopRecordingAsync();
-                if (bindingId != _behaviorBinding && EntryStopsRecording(graph, entryId) && context != null)
-                    ResumeBehaviorAfterStop(active, stopping, graph, entryId, bindingId, context);
+                if (bindingId != _behaviorBinding && stopsRecording && context != null)
+                    _chainTask = ResumeBehaviorAfterStop(active, stopping, graph, entryId, bindingId, context);
             }
             else if (stop && _recordCompletion != null && State == Phase.Idle)
             {
@@ -50,7 +63,7 @@ public sealed partial class CaptureController
             }
             return;
         }
-        _chainTask = RunBehaviorAsync(graph, entryId, bindingId);
+        _chainTask = RunBehaviorAsync(graph, entryId, bindingId, holdChord: holdChord);
     }
 
     static bool EntryStopsRecording(BehaviorGraph graph, string entryId)
@@ -69,7 +82,7 @@ public sealed partial class CaptureController
         return graph.Flow(entryId) is { } flow && Stops(flow.Steps);
     }
 
-    async void ResumeBehaviorAfterStop(Task<bool> active, Task<bool> stopping, BehaviorGraph graph, string entryId, string bindingId,
+    async Task<bool> ResumeBehaviorAfterStop(Task<bool> active, Task<bool> stopping, BehaviorGraph graph, string entryId, string bindingId,
         RunContext context)
     {
         using var videoLease = context.HoldVideo();
@@ -77,19 +90,20 @@ public sealed partial class CaptureController
         {
             bool stopped = await stopping;
             await active;
-            if (!_disposed) _chainTask = RunBehaviorAsync(graph, entryId, bindingId, context, stopped);
+            return !_disposed && await RunBehaviorAsync(graph, entryId, bindingId, context, stopped);
         }
-        catch (Exception ex) { Trace.Log($"stop behavior: {ex.Message}"); }
+        catch (Exception ex) { Trace.Log($"stop behavior: {ex.Message}"); return false; }
     }
 
     async Task<bool> RunBehaviorAsync(BehaviorGraph graph, string entryId, string bindingId,
-        RunContext? initial = null, bool? consumeStop = null)
+        RunContext? initial = null, bool? consumeStop = null, KeyChord? holdChord = null)
     {
         var stored = StoredRegion();
         var context = initial ?? new RunContext { Region = stored?.Bounds, DeviceName = stored?.DeviceName ?? "" };
         using var videoLease = context.HoldVideo();
         _chainContext = context;
         _behaviorBinding = bindingId;
+        _behaviorHoldChord = holdChord;
         _consumeStop = consumeStop;
         try
         {
@@ -106,6 +120,7 @@ public sealed partial class CaptureController
             _editorEvent = null;
             _chainContext = null;
             _behaviorBinding = "";
+            _behaviorHoldChord = null;
         }
     }
 
@@ -136,6 +151,7 @@ public sealed partial class CaptureController
             await ClearStoredRegionAsync();
             context.Region = null; context.Window = IntPtr.Zero;
             context.Frozen = context.FrozenWindow = null;
+            context.Selected = false;
             return BehaviorPorts.Done;
         }
         if (action == GestureActions.RequireStored)
@@ -197,7 +213,6 @@ public sealed partial class CaptureController
             || action == GestureActions.EditResult && context.LatestProduct == RunValue.Video;
         if (video && context.Video is { } sequence && State == Phase.Idle)
         {
-            if (ReferenceEquals(_lastSequence, sequence)) _lastSequence = null;
             if (!await OpenEditorAsync(sequence)) return BehaviorPorts.Failed;
         }
         else if (!await RunChainStepAsync(action, context, false)) return BehaviorPorts.Failed;
@@ -238,7 +253,6 @@ public sealed partial class CaptureController
         void Closed()
         {
             if (outputReady) return;
-            if (video) context.Video = null;
             done.TrySetResult(BehaviorPorts.Closed);
         }
         void Failed() { outputReady = true; CloseEditor(); done.TrySetResult(BehaviorPorts.Failed); }

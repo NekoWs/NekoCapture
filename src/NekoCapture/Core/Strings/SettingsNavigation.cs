@@ -66,6 +66,6 @@ public static partial class K
         public static readonly Str SearchPin = new("settingsnavigation.searchPin", "贴图 钉图 悬浮图片", "pin pinned floating image");
         public static readonly Str SearchBehavior = new("settingsnavigation.searchBehavior", "行为 动作链 流程 执行顺序 后续操作", "behavior action chain workflow sequence");
         public static readonly Str SearchDelay = new("settingsnavigation.searchDelay", "延迟 等待 停留 停顿", "delay dwell wait pause");
-        public static readonly Str SearchVerbs = new("settingsnavigation.searchVerbs", "关闭 打开 修改 调整 不要 不想 禁用 启用 怎么 如何 关掉", "disable enable change adjust turnoff turnon how");
+        public static readonly Str SearchVerbs = new("settingsnavigation.searchVerbs", "关闭 打开 修改 调整 不要 不想 禁用 启用 怎么 如何 关掉", "how to turn off|how to turn on|turn off|turn on|how to|disable|enable|change|adjust");
     }
 }

@@ -12,7 +12,7 @@ public static partial class K
         public static readonly Str CaptureFrameDesc = new("actions.captureFrameDesc", "立即截取光标所在屏幕，不打开选区", "Capture the screen under the cursor without opening selection.");
         public static readonly Str CaptureFrameLabel = new("actions.captureFrameLabel", "全屏即时截图", "Instant Full-screen Capture");
         public static readonly Str CaptureStoredDesc = new("actions.captureStoredDesc", "截取本链区域，没有区域时截光标所在屏幕", "Capture this chain's region, or the screen under the cursor if no region is set");
-        public static readonly Str CopyLastDesc = new("actions.copyLastDesc", "复制本链文字或静图，独立使用时复制上次截图", "Copy this chain's text or still image; when used alone, copy the last still");
+        public static readonly Str CopyLastDesc = new("actions.copyLastDesc", "复制本链文字、静图或 GIF 录制，独立使用时复制上次截图", "Copy this chain's text, still image, or recording as a GIF. On its own, this action copies the last screenshot.");
         public static readonly Str CopyLastLabel = new("actions.copyLastLabel", "复制到剪贴板", "Copy to Clipboard");
         public static readonly Str DelayedCaptureDesc = new("actions.delayedCaptureDesc", "倒数数秒后截当前范围，用来抓一点就消失的菜单和悬停", "Counts down a few seconds, then captures the current region — for menus and tooltips that vanish the moment you touch them");
         public static readonly Str EditLastStillDesc = new("actions.editLastStillDesc", "打开标注编辑器编辑上一次静图", "Opens the annotation editor on the last still image");

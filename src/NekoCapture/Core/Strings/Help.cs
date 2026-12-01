@@ -21,10 +21,7 @@ public static partial class K
             "help.captureExactlyWhatYouPoint",
             "指哪儿，截哪儿。",
             "Capture exactly what you point at.");
-        public static readonly Str CaptureTheShotLands = new(
-            "help.captureTheShotLands",
-            "截图：截完自动进剪贴板",
-            "Capture: the shot lands in the clipboard");
+        public static readonly Str CaptureTheShotLands = new("help.captureTheShotLands", "截图后按行为设置显示提示、复制或保存", "After capture, the behavior can show a preview, copy, or save the image");
         public static readonly Str ChooseTheRegion = new("help.chooseTheRegion", "选捕获范围", "Choose the region");
         public static readonly Str ClearTheRegion = new("help.clearTheRegion", "清除范围", "Clear the region");
         public static readonly Str ClickItToOpen = new(
@@ -43,17 +40,10 @@ public static partial class K
             "help.countsDownBeforeShootingSo",
             "托盘触发后倒数几秒再截——摆好菜单/悬停再入镜，支持自定义秒数",
             "Counts down before shooting so menus and tooltips stay on screen; the seconds are adjustable");
-        public static readonly Str CtrlHBlendsTheFrames = new(
-            "help.ctrlHBlendsTheFrames",
-            "Ctrl+H 视觉暂留合成图；「生成胶片条」抽帧拼成一张逐帧图直接复制，喂 AI 最好用。",
-            "Ctrl+H blends the frames into one image; Film strip samples them into a single sheet you can copy straight into an AI prompt.");
+        public static readonly Str FilmStripHint = new("help.ctrlHBlendsTheFrames", "「生成胶片条」将录制中的抽样帧合成一张图片。", "Film strip combines sampled frames from a recording into one image.");
         public static readonly Str CtrlWheel = new("help.ctrlWheel", "Ctrl+滚轮", "Ctrl+wheel");
         public static readonly Str DoubleClickTheCanvas = new("help.doubleClickTheCanvas", "双击画布", "Double-click the canvas");
-        public static readonly Str DoneCopiesTheClipCancel = new(
-            "help.doneCopiesTheClipCancel",
-            "确定复制成片 / 取消",
-            "Done copies the clip, cancel closes");
-        public static readonly Str DoneCheck = new("help.doneCheck", "完成 ✓", "Done ✓");
+        public static readonly Str DoneCopiesTheClipCancel = new("help.doneCopiesTheClipCancel", "完成编辑并按行为配置处理结果，或关闭编辑器", "Finish editing and run the configured actions, or close the editor");
         public static readonly Str Drag = new("help.drag", "拖动", "Drag");
         public static readonly Str DragABox = new("help.dragABox", "拖框", "Drag a box");
         public static readonly Str EditorDrawing = new(
@@ -61,10 +51,7 @@ public static partial class K
             "编辑器 · 绘制",
             "Editor · Drawing");
         public static readonly Str EscRightClick = new("help.escRightClick", "Esc / 右键", "Esc / right-click");
-        public static readonly Str EveryKeyIsADefault = new(
-            "help.everyKeyIsADefault",
-            "键位都是默认值，可在「设置 · 触发」里改成自己的习惯。",
-            "Every key is a default — change them under Settings · Triggers to fit your habits.");
+        public static readonly Str EveryKeyIsADefault = new("help.everyKeyIsADefault", "这里显示当前键位，可在「设置 → 触发」修改。", "These are your current shortcuts. Change them under Settings → Triggers.");
         public static readonly Str FloatingCard = new("help.floatingCard", "悬浮窗", "Floating card");
         public static readonly Str Format = new("help.format", "格式", "Format");
         public static readonly Str FrameRate = new("help.frameRate", "帧率", "Frame rate");
@@ -81,10 +68,7 @@ public static partial class K
             "藏在设置和托盘里。",
             "Hidden in Settings and the tray.");
         public static readonly Str Hover = new("help.hover", "悬停", "Hover");
-        public static readonly Str InTheEditorDoneCopies = new(
-            "help.inTheEditorDoneCopies",
-            "编辑器里：确定复制 / 取消",
-            "In the editor: Done copies, cancel closes");
+        public static readonly Str InTheEditorDoneCopies = new("help.inTheEditorDoneCopies", "提交编辑结果或关闭编辑器", "Submit the edited result or close the editor");
         public static readonly Str InTheTrayMenuGoes = new(
             "help.inTheTrayMenuGoes",
             "托盘菜单里，恢复「截光标所在屏」",
@@ -108,14 +92,8 @@ public static partial class K
             "help.offFlickYourOwnOgg",
             "关闭 / 轻弹 / 自定义 ogg·wav，可试听",
             "Off / flick / your own ogg·wav, with a preview");
-        public static readonly Str OneKeyStraight = new(
-            "help.oneKeyStraight",
-            "一次触发，进剪贴板。",
-            "One key, straight to the clipboard.");
-        public static readonly Str OpensInTheEditor = new(
-            "help.opensInTheEditor",
-            "自动进编辑器预览，Enter 复制成片",
-            "Opens in the editor to preview; Enter copies the clip");
+        public static readonly Str OneKeyStraight = new("help.oneKeyStraight", "捕获后执行配置的动作。", "Run the configured actions after capture.");
+        public static readonly Str OpensInTheEditor = new("help.opensInTheEditor", "内置录制预设在停录后打开编辑器，完成时复制成片", "The recording presets open the editor when recording stops and copy the result when you finish");
         public static readonly Str PauseGesturesClearRegionSettings = new(
             "help.pauseGesturesClearRegionSettings",
             "暂停手势 / 清除范围 / 设置…",
@@ -140,37 +118,23 @@ public static partial class K
             "help.playAndPauseStep",
             "播放暂停 / 逐帧 · Shift 走一秒",
             "Play and pause / step a frame · Shift steps by a second");
-        public static readonly Str PressPressAgain = new("help.pressPressAgain", "按一下 / 再按一下", "Press / press again");
         public static readonly Str PressTheToolKeyAgain = new(
             "help.pressTheToolKeyAgain",
             "再按一次工具键或 {0} 退出绘制；滚轮调粗细，文字工具调字号；Alt 吸色。",
             "Press the tool key again or {0} to leave drawing; the wheel changes thickness, the text tool changes size; Alt picks a color.");
-        public static readonly Str PressToRecordPressAgain = new(
-            "help.pressToRecordPressAgain",
-            "按一下起录，再按一下成片。",
-            "Press to start recording, press again for the clip.");
+        public static readonly Str PressToRecordPressAgain = new("help.pressToRecordPressAgain", "按预设或自定义方式开始与停止。", "Start and stop recording with a preset or custom trigger.");
         public static readonly Str QuickStart = new("help.quickStart", "快速上手", "Quick Start");
         public static readonly Str RecognizeTheCurrentFrameResults = new(
             "help.recognizeTheCurrentFrameResults",
             "识别当前帧 → 结果窗：选哪段复制哪段",
             "Recognize the current frame → results window: copy the part you select");
-        public static readonly Str RecordPressToStartPressAgain = new(
-            "help.recordPressToStartPressAgain",
-            "录制：按一下开始，再按一下停止",
-            "Record: press to start, press again to stop");
         public static readonly Str RightClickAPin = new("help.rightClickAPin", "贴图右键", "Right-click a pin");
         public static readonly Str SaveTheCurrentFrameAs = new(
             "help.saveTheCurrentFrameAs",
             "存当前帧 PNG / 导出 MP4·WebM·GIF",
             "Save the current frame as PNG / export MP4·WebM·GIF");
-        public static readonly Str SetARegionTriggerCopy = new(
-            "help.setARegionTriggerCopy",
-            "定范围 → 触发 → 复制。",
-            "Set a region → trigger → copy.");
-        public static readonly Str SetPerHotkeyFloatingCard = new(
-            "help.setPerHotkeyFloatingCard",
-            "每条快捷键单独设：弹浮窗 / 进编辑器 / 什么都不做 / 贴图；写不写剪贴板是另一条独立开关",
-            "Set per hotkey: floating card, open in editor, nothing, or pin it. Writing to the clipboard is a separate switch.");
+        public static readonly Str SetARegionTriggerCopy = new("help.setARegionTriggerCopy", "用当前快捷键选择范围和处理结果。", "Use your current shortcuts to select a region and work with the result.");
+        public static readonly Str SetPerHotkeyFloatingCard = new("help.setPerHotkeyFloatingCard", "在「设置 → 触发 → 执行行为」添加提示、编辑、复制、保存或贴图动作", "Add preview, edit, copy, save, or pin actions under Settings → Triggers → Run behavior");
         public static readonly Str SetTheCaptureRegionDrag = new(
             "help.setTheCaptureRegionDrag",
             "设置捕获范围 · 拖框或点窗口",
@@ -197,10 +161,7 @@ public static partial class K
             "help.theColumnOnTheLeft",
             "左侧竖栏，单键切换。",
             "The column on the left switches sections with a single key.");
-        public static readonly Str TheRecordingBorder = new(
-            "help.theRecordingBorder",
-            "录屏边框只提示不入镜；「包含鼠标指针」可关。",
-            "The recording border is a hint and never lands in the clip; Include cursor can be turned off.");
+        public static readonly Str TheRecordingBorder = new("help.theRecordingBorder", "默认排除录制提示。可在录制设置允许自身界面入镜，并单独设置鼠标指针。", "Recording overlays are excluded by default. Recording settings control app visibility and cursor capture separately.");
         public static readonly Str TheSnappingSwitchLives = new(
             "help.theSnappingSwitchLives",
             "吸附开关位于设置的「截图 › 贴图」。",

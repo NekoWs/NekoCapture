@@ -28,7 +28,7 @@ NekoCapture 将截图、录制和后续处理放在同一套工作流程里。�
 - **截图与录制**：选择区域或窗口，支持控件吸附、定格选区和可配置帧率。
 - **滚动截图**：手动或自动滚动，将长内容拼接成一张图片。
 - **标注编辑**：箭头、文字、荧光笔、马赛克、裁剪与撤销重做。
-- **录制剪辑**：逐帧查看、设置起止点，导出 GIF、MP4 或 WebM。
+- **录制剪辑**：逐帧查看、设置起止点，导出 GIF、MP4 或 WebM。录制仅包含画面。
 - **离线 OCR**：默认使用 Windows 内置引擎，可选下载 PaddleOCR small 或 medium；支持在原图上选字复制。
 - **桌面贴图**：将参考图固定在屏幕上，支持拖动、缩放、旋转和透明度调整。
 - **可配置触发**：组合键、托盘单击与双击、自定义托盘菜单，连接动作链与事件分支；可按动作覆盖调用参数。
@@ -57,20 +57,20 @@ NekoCapture 将截图、录制和后续处理放在同一套工作流程里。�
 | --- | --- |
 | 系统 | Windows 10 2004 及以上，或 Windows 11 |
 | 架构 | x64 |
-| 运行环境 | .NET 8 Desktop Runtime，由安装器检测并按需下载 |
+| 运行环境 | .NET 8 或更新的 x64 Desktop Runtime，由安装器检测并按需下载 |
 
 安装器会识别已有安装并进行升级。启动后程序常驻托盘，可以从托盘菜单打开设置。
 
 FrameCapture 客户端可通过原有更新入口升级到 NekoCapture，保留设置与已下载组件。[兼容更新仓库](https://github.com/NekoWs/FrameCapture) 仅用于服务这些客户端。
 
-截图和 GIF 导出无需视频组件。在「设置 → 录制 → 导出」选择 MP4 或 WebM 后，点击出现的下载按钮即可安装对应的精简编码组件，页面显示下载进度。两种格式独立下载，已安装的完整 FFmpeg 也可直接使用。
+截图和 GIF 导出无需视频组件。在「设置 → 录制 → 格式与导出」可下载 MP4、WebM 的精简编码组件，并查看安装进度。两种格式独立下载，已安装的完整 FFmpeg 也可直接使用。PaddleOCR 模型首次使用前需要下载，安装后在本机识别。
 
 ## 快速开始
 
-1. 打开「设置 → 快捷键」，选择适合自己的预设。
+1. 打开「设置 → 触发 → 预设方案」，选择一个预设。
 2. 按快捷键进入选区，拖动选框或吸附窗口。
 3. 使用选区上方的按钮切换截图或录制。
-4. 在「设置 → 行为」中配置各分支的复制、编辑、保存等动作。
+4. 默认截图完成后会显示预览，点击预览打开编辑器。在「设置 → 触发 → 执行行为」可为各分支配置复制、编辑或保存。
 
 ### 三种预设
 
@@ -93,7 +93,7 @@ FrameCapture 客户端可通过原有更新入口升级到 NekoCapture，保留�
 
 ## 更新
 
-「设置 → 系统」控制启动时自动检查更新；「设置 → 关于」可以手动检查。
+打开「设置 → 关于 → 软件更新」可设置启动时自动检查，也可以手动检查。
 
 发现新版后，可更新、取消或跳过该版本。下载显示进度，安装器完成升级后重新启动程序。
 
@@ -109,7 +109,8 @@ FrameCapture 客户端可通过原有更新入口升级到 NekoCapture，保留�
 ```powershell
 git clone https://github.com/NekoWs/NekoCapture.git
 cd NekoCapture
-dotnet build NekoCapture.slnx -c Debug
+Get-Process NekoCapture -ErrorAction SilentlyContinue | Stop-Process -Force
+dotnet build NekoCapture.slnx -c Debug -v q --nologo
 ```
 
 构建主程序位于：
@@ -118,13 +119,19 @@ dotnet build NekoCapture.slnx -c Debug
 src/NekoCapture/bin/x64/Debug/net8.0-windows10.0.19041.0/NekoCapture.exe
 ```
 
-构建：
+### 无窗口测试
+
+构建后在仓库根目录运行。测试程序使用合成输入和像素，不启动 NekoCapture，不显示窗口，也不访问鼠标、系统剪贴板或日常配置。
 
 ```powershell
-dotnet build NekoCapture.slnx -c Debug -v q --nologo
+dotnet run --project tests/NekoCapture.HeadlessTests --no-build
+dotnet run --project tests/NekoCapture.HeadlessTests --no-build -- --list
+dotnet run --project tests/NekoCapture.HeadlessTests --no-build -- recording-route frame-store
 ```
 
-生成本地安装包：
+测试输出到 `test-out/headless/`。失败时进程返回非零退出码。测试覆盖触发、行为事件、录制路由、配置读写、帧仓、拼接、图像编码、剪贴板协议、OCR 结果、指南离屏排版和启动时选区窗口的隐藏预热。真实屏幕捕获、窗口吸附、焦点、权限和系统剪贴板仍需桌面验证。
+
+### 生成本地安装包
 
 ```powershell
 pwsh -NoProfile -File scripts/publish-release.ps1 -Flavor fd -NoRestart

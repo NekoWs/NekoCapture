@@ -21,7 +21,7 @@ public sealed partial class RegionPickerWindow : Window
     private readonly RectI _monitorPhys;
     private readonly Canvas _canvas;
     private readonly Rectangle _prev = new(); // 上次选区虚线框：_existing 非空才画出，Enter 即确认它
-    private Path? _spotPath;
+    private Path _spotPath = null!;
     private Path? _holeFill;
     private int _dragX1, _dragY1;   // 拖框起点：物理像素、虚拟桌面绝对坐标
     private bool _dragging;
@@ -201,7 +201,7 @@ public sealed partial class RegionPickerWindow : Window
     /// <param name="showModeSwitch">是否显示截图与录制模式按钮。</param>
     /// <param name="snapDwellMs">控件吸附停留毫秒数；0 表示不等待。</param>
     /// <param name="snapLastRegion">是否吸附到上次选区及其边缘。</param>
-    /// <param name="warmup">true = 启动期离屏预热：只走视觉树与首帧渲染，不接管全局键、不启动巡检与窗口预抓。</param>
+    /// <param name="warmup">true = 只初始化隐藏窗口与布局，收到真实选区请求后才启用捕获。</param>
     /// <param name="frozenSource">冻结帧已转换的 WPF 位图；给了就不在界面线程再转一次 4K 像素。</param>
     public RegionPickerWindow(MonitorInfo monitor, RectI? existing, bool snapContent = false, bool magnifier = false, Core.ColorCopyFormat colorFormat = Core.ColorCopyFormat.Hex, bool windowCapture = false, bool freeze = false, int pregrabMax = 0, bool windowShadow = false, CapturedFrame? frozenScreen = null, bool recordMode = false, bool rightClickCancel = true, bool showModeSwitch = true, int snapDwellMs = 25, bool snapLastRegion = true, bool warmup = false, System.Windows.Media.Imaging.BitmapSource? frozenSource = null)
     {
@@ -226,7 +226,6 @@ public sealed partial class RegionPickerWindow : Window
         // 定格帧在建窗前就到手 → 本窗不必分层透明：整屏已被这一帧盖住，暗化交给遮罩层。
         // AllowsTransparency 强制软件合成，4K 全屏每一帧都在 CPU 上过一遍；不透明窗走硬件合成，
         // 且窗口出现即有完整画面，不必先见桌面再等定格帧盖上。整屏像素表面两种窗都要付，省不掉。
-        _opaqueFreeze = freeze && (frozenScreen != null || frozenSource != null);
         if (frozenScreen != null || frozenSource != null)
         {
             _snapFrame = frozenScreen;
@@ -236,6 +235,7 @@ public sealed partial class RegionPickerWindow : Window
             if (_snap == null && frozenScreen != null)
                 try { _snap = Services.BgraImage.ToSource(frozenScreen); } catch { _snap = null; }
         }
+        _opaqueFreeze = freeze && (warmup || _snap != null);
         // 没有现成定格帧时，全屏快照在 Show 之后异步抓（见 SourceInitialized）：打开关键路径上没有 4K BitBlt。
         // 本窗默认设 WDA_EXCLUDEFROMCAPTURE（见 SourceInitialized）：抓取时即便遮罩已渲染也拍不到本窗，像素颜色仍真实。
 
@@ -275,14 +275,13 @@ public sealed partial class RegionPickerWindow : Window
                 else Opacity = 1;
             }
         };
+        long shownAt = 0;
+        IsVisibleChanged += (_, _) => { if (IsVisible) shownAt = Environment.TickCount64; };
+        ContentRendered += (_, _) =>
         {
-            var swOpen = System.Diagnostics.Stopwatch.StartNew();
-            ContentRendered += (_, _) =>
-            {
-                _firstFrameDone = true;
-                Core.Trace.Log($"picker first frame rendered dt={swOpen.ElapsedMilliseconds}ms");
-            };
-        }
+            _firstFrameDone = true;
+            if (IsVisible) Core.Trace.Log($"picker first frame rendered dt={Environment.TickCount64 - shownAt}ms");
+        };
         Core.Fluent.BorderlessNative(this, 0); // 全屏覆盖层：消除 DWM 非客户区白条，无需边缘调整
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -363,20 +362,10 @@ public sealed partial class RegionPickerWindow : Window
             ReclaimAfterClose((sf != null ? (long)sf.W * sf.H * 4 : 0) + System.Threading.Interlocked.Read(ref _pregrabBytes));
         };
 
-        Loaded += (_, _) =>
+        BuildPickerSurface();
+
+        void BuildPickerSurface()
         {
-            double sx, sy;
-            var tr = VisualTreeHelper.GetDpi(this);
-            sx = tr.DpiScaleX; sy = tr.DpiScaleY;
-
-            if (!_warmup)
-            {
-                Left = _monitorPhys.X / sx;
-                Top = _monitorPhys.Y / sy;
-                Width = _monitorPhys.W / sx;
-                Height = _monitorPhys.H / sy;
-            }
-
             // 挖洞遮罩：用 Path 奇偶填充
             _spotPath = new Path
             {
@@ -400,6 +389,9 @@ public sealed partial class RegionPickerWindow : Window
             _canvas.Children.Add(_holeFill);
             _canvas.Children.Add(_spotPath);
             _canvas.Children.Add(_spotStroke);
+            _prev.Stroke = new SolidColorBrush(Fluent.WithAlpha(Theme.Accent, 0x90));
+            _prev.StrokeThickness = 2;
+            _prev.StrokeDashArray = new DoubleCollection { 4, 3 };
             _canvas.Children.Add(_prev);
 
             // 尺寸徽标：跟随选区左上角，实时显示物理像素 W×H
@@ -484,18 +476,23 @@ public sealed partial class RegionPickerWindow : Window
                 };
                 _canvas.Children.Add(_loupe);
 
-        // 可调整态的控制点与勾/叉按钮：排在最后加上，画在遮罩之上
-        BuildAdjustChrome();
             }
+            BuildAdjustChrome();
+        }
 
+        Loaded += (_, _) =>
+        {
+            var scale = VisualTreeHelper.GetDpi(this);
+            Left = _monitorPhys.X / scale.DpiScaleX;
+            Top = _monitorPhys.Y / scale.DpiScaleY;
+            Width = _monitorPhys.W / scale.DpiScaleX;
+            Height = _monitorPhys.H / scale.DpiScaleY;
+            _spotPath.Data = BuildMask(new Rect(0, 0, Width, Height), null);
             if (_existing != null)
             {
                 var r = ToDip(_existing.Value);
                 Canvas.SetLeft(_prev, r.X); Canvas.SetTop(_prev, r.Y);
                 _prev.Width = r.Width; _prev.Height = r.Height;
-                _prev.Stroke = new SolidColorBrush(Fluent.WithAlpha(Theme.Accent, 0x90));
-                _prev.StrokeThickness = 2;
-                _prev.StrokeDashArray = new DoubleCollection { 4, 3 };
             }
             // 入场：遮罩 150ms 渐显；上次选区虚线滞后错开并轻微放大落位（ArkPV 式分层，不打扰）
             if (_opaqueFreeze)

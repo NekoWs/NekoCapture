@@ -63,16 +63,16 @@ internal sealed class BakedFrameList : IReadOnlyList<CapturedFrame>, IDisposable
             _ => source.Skip(start).Take(count).ToArray(),
         };
 
-    /// <summary>为接收者创建独立的烘焙结果租约，普通序列保持不变。</summary>
+    /// <summary>为接收者创建独立的磁盘或烘焙帧租约，内存帧只读共享。</summary>
     /// <param name="sequence">待交接的序列。</param>
     /// <returns>接收者拥有 Frames 的可释放租约。</returns>
-    internal static CapturedSequence Retain(CapturedSequence sequence) => sequence.Frames is BakedFrameList baked
-        ? new CapturedSequence
+    internal static CapturedSequence Retain(CapturedSequence sequence) =>
+        new()
         {
-            Frames = baked.Slice(0, baked.Count), Region = sequence.Region,
+            Frames = RetainRange(sequence.Frames, 0, sequence.Frames.Count), Region = sequence.Region,
             MonitorBounds = sequence.MonitorBounds, MonitorDevice = sequence.MonitorDevice,
             Fps = sequence.Fps, DroppedFrames = sequence.DroppedFrames, StartedAt = sequence.StartedAt,
-        } : sequence;
+        };
 
     /// <summary>本租约没有标注与裁剪：读帧就是源帧直通，多个线程可并发读取。</summary>
     internal bool IsPlain => _state.Annotations.Count == 0 && _state.Crop is null;

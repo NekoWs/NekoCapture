@@ -80,7 +80,7 @@ public sealed partial class SettingsWindow : Window
     /// <param name="page">页名或下标，与 <c>NC_SETTINGS_PAGE</c> 同一套写法。</param>
     void GotoPage(string? page)
     {
-        if (!string.IsNullOrWhiteSpace(page) && IsLoaded) NavigateSettings(ResolveSettingsPage(page), true, canonical: true);
+        if (!string.IsNullOrWhiteSpace(page) && IsLoaded) NavigateSettings(page, true);
     }
 
     /// <summary>外部脚本用的页名表：<c>NC_SETTINGS_PAGE</c> 与 <see cref="ShowOrFocus"/> 可以给页名，
@@ -131,7 +131,7 @@ public sealed partial class SettingsWindow : Window
         Deactivated += (_, _) => ClosePalettePickers();
         Theme.Changed += _repaintHandler;
         Closed += (_, _) => { if (_repaintHandler != null) Theme.Changed -= _repaintHandler; };
-        _gotoCat = (index, animate) => NavigateSettings(LandingForCategory(index), animate, canonical: true);
+        _gotoCat = (index, animate) => NavigateSettings(LandingForCategory(index), animate);
         string initial = _restoreSettingsPage ?? Environment.GetEnvironmentVariable("NC_SETTINGS_PAGE")
             ?? LandingForCategory(_restoreCat);
         NavigateSettings(initial, false);
@@ -141,11 +141,19 @@ public sealed partial class SettingsWindow : Window
         Closed += (_, _) => { Theme.Changed -= OnPaletteChanged; Theme.Changing -= OnPaletteChanging; };
         PreviewKeyDown += (_, e) =>
         {
+            if (InCapturingBox(e.OriginalSource as DependencyObject)) return;
             if (e.Key == Key.Escape)
             {
-                if (InCapturingBox(e.OriginalSource as DependencyObject) || e.OriginalSource is TextBox) return;
-                if (_settingsTrail.Count > 1) NavigateSettings(_settingsTrail[^2], true);
+                if (e.OriginalSource is TextBox) return;
+                if (SettingsSearchActive) _settingsSearchBox.Clear();
+                else if (_settingsTrail.Count > 1) NavigateSettings(_settingsTrail[^2], true);
                 else Fluent.CloseWithFade(this);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                _settingsSearchBox.Focus();
+                _settingsSearchBox.SelectAll();
                 e.Handled = true;
             }
             else if (e.Key == Key.F1) { HelpWindow.ShowOrFocus(); e.Handled = true; }

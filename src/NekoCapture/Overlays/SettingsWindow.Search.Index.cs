@@ -7,7 +7,17 @@ public sealed partial class SettingsWindow
 {
     private void InitializeSettingsSearch()
     {
-        void Index(string page, Str title, params Str[] aliases) => _settingsSearchIndex.Add(new(page, title, aliases));
+        static string Both(Str value) => value.Zh + " " + value.En;
+        void Index(string id, Str title, params Str[] aliases)
+        {
+            var page = _settingsPages[id];
+            var root = SettingsNavRoots.First(item => item.Id == page.Root).Title;
+            string location = root.Id == page.Title.Id ? Loc.T(root) : $"{Loc.T(root)} › {page.Label}";
+            string keywords = NormalizeSettingsQuery($"{Both(root)} {Both(page.Title)} {Both(page.Summary)}");
+            string[] terms = aliases.SelectMany(alias => Both(alias).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Select(NormalizeSettingsQuery).Where(term => term.Length > 0).Distinct().ToArray();
+            _settingsSearchIndex.Add(new(id, title, NormalizeSettingsQuery(Both(title)), terms, location, keywords));
+        }
         foreach (var page in _settingsPages.Values.Where(page => page.Parent != null && page.Id != "flow"))
             Index(page.Id, page.Title);
         Index("hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.SearchKeys, K.Triggers.Keyboard);
@@ -29,6 +39,7 @@ public sealed partial class SettingsWindow
         Index("selection", K.Settings.ClickAWindowToCapture);
         Index("selection", K.Settings.IncludeTheShadowInWindow);
         Index("selection", K.Settings.ShowTheLastSelection);
+        Index("selection", K.Settings.SnapLastRegion, K.SettingsNavigation.SearchSnap);
         Index("selection", K.Settings.SelectionMagnifier);
         Index("selection", K.Common.DelayedCapture, K.SettingsNavigation.SearchDelay);
         Index("feedback", K.Settings.AlwaysShowTheCaptureOutline);

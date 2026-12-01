@@ -154,13 +154,13 @@ public sealed partial class CaptureController : IDisposable
     /// <summary>打开选区，产物由选区开关决定。</summary>
     public void BeginScopeSelection() => BeginChain(new[] { GestureActions.Select }, Array.Empty<string>());
 
-    /// <summary>按当前设置创建选区窗；正式打开与启动预热共用同一组参数，预热才代表真实首帧成本。</summary>
+    /// <summary>按当前设置创建选区窗，供正式打开与隐藏预热使用。</summary>
     /// <param name="monitor">选区窗覆盖的显示器。</param>
     /// <param name="frozen">开框瞬间的整屏定格帧；null = 实时模式或抓取失败。</param>
     /// <param name="source">定格帧已转换的 WPF 位图；可在后台线程预先转换。</param>
     /// <param name="initialRecordMode">初始是否为录制模式。</param>
     /// <param name="showModeSwitch">是否显示截图与录制模式按钮。</param>
-    /// <param name="warmup">true = 只渲染首帧，不接管全局键与窗口预抓。</param>
+    /// <param name="warmup">true = 准备隐藏的窗口表面，等待正式选区请求。</param>
     /// <returns>尚未显示的选区窗。</returns>
     RegionPickerWindow CreatePicker(MonitorInfo monitor, CapturedFrame? frozen,
         System.Windows.Media.Imaging.BitmapSource? source, bool initialRecordMode,
@@ -183,7 +183,6 @@ public sealed partial class CaptureController : IDisposable
 
     async Task OpenChainPickerAsync(RunContext context, bool initialRecordMode, bool showModeSwitch = true)
     {
-        CloseEditor();
         var cursor = Win32Wrap.GetCursorPosition();
         var monitor = Monitors.Nearest(cursor.X, cursor.Y);
         State = Phase.SelectingScope;
@@ -271,15 +270,17 @@ public sealed partial class CaptureController : IDisposable
             _outline.FadeAway(0.25);
     }
 
-    /// <summary>打开编辑器并接管生命周期（关闭→Idle→焦点归还）。调用方负责 seq 组装。</summary>
+    /// <summary>为编辑器保留独立帧租约，并在关闭时释放租约及归还焦点。</summary>
     async Task<bool> OpenEditorAsync(CapturedSequence seq)
     {
         if (_disposed || _updateReserved || State != Phase.Idle) return false;
-        seq = BakedFrameList.Retain(seq);
         State = Phase.PreparingEditor;
+        CapturedSequence? retained = null;
         (CapturedFrame Frame, System.Windows.Media.Imaging.BitmapSource Bitmap) first;
         try
         {
+            retained = BakedFrameList.Retain(seq);
+            seq = retained;
             first = await BackgroundWork.Run(() =>
             {
                 var frame = seq.Frames[0];
@@ -294,7 +295,7 @@ public sealed partial class CaptureController : IDisposable
         catch (Exception ex)
         {
             Trace.Log("editor prepare: " + ex);
-            await BackgroundWork.Run(() => { (seq.Frames as IDisposable)?.Dispose(); return true; });
+            if (retained != null) ReleaseFrames(retained.Frames);
             if (!_disposed) State = Phase.Idle;
             return false;
         }
@@ -399,14 +400,14 @@ public sealed partial class CaptureController : IDisposable
     }
 
     /// <summary>
-    /// 释放控制器自己持有的产物与后端：上次静图、从未进编辑器的录制序列（含其 spool 文件）、GDI 捕获线程。
-    /// 已交给编辑器的产物归编辑器释放，这里不碰。滚动会话还在跑时光标仍被注轮借走，这里负责还回去。
+    /// 释放控制器持有的产物与后端，并归还自动滚动期间借用的光标位置。
+    /// 编辑器在关闭时释放自己的帧租约。
     /// </summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _nextCapture?.CloseEditor();
+        CloseEditor();
         _nextCapture?.Dispose(); _nextCapture = null;
         if (_chainContext != null) _chainContext.Cancelled = true;
         _selectionCompletion?.TrySetResult(false);

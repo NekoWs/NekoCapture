@@ -3,17 +3,15 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using NekoCapture.Core;
-using NekoCapture.Encoding;
 using NekoCapture.Services;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>所选视频格式的按需下载提示与跨分页共享的安装进度。</summary>
+/// <summary>各视频格式的按需下载与安装进度。</summary>
 public sealed partial class SettingsWindow
 {
-    private FrameworkElement VideoComponentRow(VideoComponentInstall? session = null)
+    private FrameworkElement VideoComponentRow(VideoComponentInstall session)
     {
-        session ??= VideoComponentInstall.Shared;
         var package = session.Package;
         var row = new Grid { Margin = new Thickness(0, 2, 0, 6) };
         row.ColumnDefinitions.Add(new ColumnDefinition());
@@ -69,30 +67,4 @@ public sealed partial class SettingsWindow
         Refresh(); return outer;
     }
 
-    private StackPanel VideoComponentPrompt(Func<RecordFormat> selected, out Action refresh,
-        VideoComponentInstall? mp4 = null, VideoComponentInstall? webm = null)
-    {
-        mp4 ??= VideoComponentInstall.For(VideoFormat.Mp4); webm ??= VideoComponentInstall.For(VideoFormat.WebM);
-        var host = new StackPanel { Margin = new Thickness(32, 0, 0, 0), Tag = "video-component-prompt" };
-        VideoComponentInstall? shown = null;
-        void Refresh(bool animate)
-        {
-            var format = selected();
-            var next = format == RecordFormat.Gif ? null : format == RecordFormat.Mp4 ? mp4 : webm;
-            if (next?.State == VideoComponentInstall.InstallState.Available) next = null;
-            if (ReferenceEquals(shown, next)) return;
-            shown = next;
-            void Render() { host.Children.Clear(); if (shown != null) host.Children.Add(VideoComponentRow(shown)); }
-            if (animate && host.IsVisible) TransitionContent(host, Render); else Render();
-        }
-        void Changed()
-        {
-            if (Dispatcher.HasShutdownStarted) return;
-            if (Dispatcher.CheckAccess()) Refresh(true); else Dispatcher.BeginInvoke(new Action(() => Refresh(true)));
-        }
-        host.Loaded += (_, _) => { mp4.Changed += Changed; webm.Changed += Changed; mp4.Refresh(); webm.Refresh(); Refresh(false); };
-        host.Unloaded += (_, _) => { mp4.Changed -= Changed; webm.Changed -= Changed; };
-        refresh = () => Refresh(true);
-        Refresh(false); return host;
-    }
 }

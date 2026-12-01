@@ -129,7 +129,7 @@ public sealed partial class EditorWindow : Window
             try { handler(retained); }
             catch
             {
-                (retained.Frames as BakedFrameList)?.Dispose();
+                (retained.Frames as IDisposable)?.Dispose();
                 throw;
             }
         }

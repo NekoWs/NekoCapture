@@ -1,0 +1,69 @@
+using System.IO;
+
+namespace NekoCapture.HeadlessTests;
+
+/// <summary>在控制台执行合成输入、捕获数据和导出检查。</summary>
+static partial class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        var checks = new (string Name, Action Run)[]
+        {
+            ("trigger-hold", TestHold),
+            ("recording-route", TestRecordingRoute),
+            ("behavior-presets", TestPresets),
+            ("behavior-events", TestBehaviorEvents),
+            ("settings-storage", TestSettingsStorage),
+            ("recording-fps", TestFps),
+            ("frame-store", TestFrameStore),
+            ("scroll-stitch", TestScrollStitch),
+            ("image-output", TestImageOutput),
+            ("clipboard-wire", TestClipboardWire),
+            ("ocr-result", TestOcrResult),
+            ("guide-layout", TestGuideLayout),
+            ("picker-startup", TestPickerStartup),
+        };
+        if (args is ["--list"])
+        {
+            foreach (var (name, _) in checks) Console.WriteLine(name);
+            return 0;
+        }
+        var selected = args.Length == 0 ? checks : checks.Where(check => args.Contains(check.Name, StringComparer.Ordinal)).ToArray();
+        if (args.Any(name => !checks.Any(check => check.Name == name)))
+        {
+            Console.Error.WriteLine("Unknown check. Use --list to see available checks.");
+            return 2;
+        }
+
+        _output = CreateOutputDirectory();
+        Environment.SetEnvironmentVariable("TEMP", _output);
+        Environment.SetEnvironmentVariable("TMP", _output);
+        Environment.SetEnvironmentVariable("NC_SETTINGS_DIR", Path.Combine(_output, "profile"));
+        Environment.SetEnvironmentVariable("NC_TRACE_FILE", Path.Combine(_output, "trace.log"));
+        Environment.SetEnvironmentVariable("NC_TRACE_KEYS", null);
+        int failed = 0;
+        foreach (var (name, run) in selected)
+        {
+            try { run(); Console.WriteLine($"PASS {name}"); }
+            catch (Exception ex) { failed++; Console.Error.WriteLine($"FAIL {name}{Environment.NewLine}{ex}"); }
+        }
+        Console.WriteLine($"{selected.Length - failed}/{selected.Length} passed. Output: {_output}");
+        return failed == 0 ? 0 : 1;
+    }
+
+    static string _output = null!;
+
+    static string CreateOutputDirectory()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "NekoCapture.slnx"))) root = root.Parent;
+        if (root == null) throw new InvalidOperationException("Run from the repository build output.");
+        return Directory.CreateDirectory(Path.Combine(root.FullName, "test-out", "headless", Guid.NewGuid().ToString("N"))).FullName;
+    }
+
+    static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

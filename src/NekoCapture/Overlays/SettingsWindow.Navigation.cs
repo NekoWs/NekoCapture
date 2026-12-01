@@ -25,10 +25,10 @@ public sealed partial class SettingsWindow
         return path;
     }
 
-    private void NavigateSettings(string id, bool animate, bool canonical = false)
+    private void NavigateSettings(string id, bool animate, Action<StackPanel>? afterLayout = null)
     {
         id = ResolveSettingsPage(id);
-        if (id == _currentSettingsPage && !SettingsSearchActive) return;
+        if (id == _currentSettingsPage && !SettingsSearchActive && afterLayout == null) return;
         if (_currentSettingsPage.Length > 0) _settingsScroll[_currentSettingsPage] = _settingsScroller.VerticalOffset;
         ClearSettingsSearchText();
         var page = _settingsPages[id];
@@ -51,10 +51,10 @@ public sealed partial class SettingsWindow
         }
         bool cached = _settingsBodies.ContainsKey(id);
         var incoming = GetSettingsBody(id);
-        if (id == "hotkeys") RebuildHotkeys();
+        if (cached && id == "hotkeys") RebuildHotkeys();
         else if (cached && id.StartsWith("binding:", StringComparison.Ordinal)) RefreshSettingsBindingDetail();
-        if (id == "behaviors") { incoming.Children.Clear(); BuildSharedBehaviorList(incoming); }
-        if (id == "tray") { incoming.Children.Clear(); BuildTrayPage(incoming); }
+        if (cached && id == "behaviors") { incoming.Children.Clear(); BuildSharedBehaviorList(incoming); }
+        if (cached && id == "tray") { incoming.Children.Clear(); BuildTrayPage(incoming); }
         PaintSettingsNavigation();
         var bodies = _settingsBodies.Values.ToArray();
         SwitchSettingsPage(bodies, Array.IndexOf(bodies, incoming), animate, _settingsScroller, _settingsHeader, page.Label,
@@ -64,7 +64,7 @@ public sealed partial class SettingsWindow
                 UpdateSettingsTabs(animate);
                 // 托盘菜单行自己排入场：卡片随页淡入，行再一枚接一枚弹出
                 if (id == "tray") PlayTrayMenuEntrance(animate);
-            });
+            }, afterLayout);
     }
 
     private void RenderSettingsBreadcrumbs(bool animate = false)

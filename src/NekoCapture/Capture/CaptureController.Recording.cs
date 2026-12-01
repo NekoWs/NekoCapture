@@ -17,6 +17,7 @@ public sealed partial class CaptureController
     public Task<bool> StartRecordingAsync()
     {
         if (_disposed || _updateReserved || State != Phase.Idle) return Task.FromResult(false);
+        _recordingOrder = ++_nextRecordingOrder;
         State = Phase.Starting;
         _recordStopTask = null;
         return _recordStartTask = StartRecordingCoreAsync();
@@ -127,13 +128,9 @@ public sealed partial class CaptureController
             var previous = _lastSequence;
             if (_chainContext is { } context)
             {
-                context.Video = new CapturedSequence
-                {
-                    Frames = BakedFrameList.Create(sequence.Frames, 0, sequence.Frames.Count, Array.Empty<NekoCapture.Drawing.Annotation>(), null),
-                    Region = sequence.Region, MonitorBounds = sequence.MonitorBounds, MonitorDevice = sequence.MonitorDevice,
-                    Fps = sequence.Fps, DroppedFrames = sequence.DroppedFrames, StartedAt = sequence.StartedAt,
-                };
+                context.Video = BakedFrameList.Retain(sequence);
                 context.LatestProduct = RunValue.Video;
+                context.Text = null;
             }
             _lastSequence = sequence;
             try { await BackgroundWork.Run(() => { (previous?.Frames as IDisposable)?.Dispose(); return true; }); }

@@ -15,6 +15,9 @@
       <Platform Project="x64" />
     </Project>
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NekoCapture.HeadlessTests/NekoCapture.HeadlessTests.csproj" />
+  </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/GlyphProbe/GlyphProbe.csproj" />
     <Project Path="tools/Shot/Shot.csproj">

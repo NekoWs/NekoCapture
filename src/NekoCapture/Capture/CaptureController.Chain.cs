@@ -36,8 +36,9 @@ public sealed partial class CaptureController
                 var active = _chainTask;
                 bool sameChain = chain.SequenceEqual(_activeChain);
                 var stopping = StopRecordingAsync();
-                if (!sameChain && chain.Contains(GestureActions.RecordStop) && !chain.Contains(GestureActions.RecordToggle))
-                    ResumeStopChain(active, stopping, chain, onFail, fallback);
+                if (!sameChain && chain.Contains(GestureActions.RecordStop) && !chain.Contains(GestureActions.RecordToggle)
+                    && _chainContext is { } context)
+                    _chainTask = ResumeStopChain(active, stopping, chain, onFail, fallback, context);
             }
             else if (State == Phase.Idle && _recordCompletion != null
                 && SelectionCapture.StopsRecording(chain, _activeChain))
@@ -51,14 +52,13 @@ public sealed partial class CaptureController
         _chainTask = RunChainAsync(chain, onFail, fallback);
     }
 
-    async void ResumeStopChain(Task<bool> active, Task<bool> stopping, IReadOnlyList<string> chain, IReadOnlyList<string> onFail, FallbackPolicy fallback)
+    async Task<bool> ResumeStopChain(Task<bool> active, Task<bool> stopping, IReadOnlyList<string> chain,
+        IReadOnlyList<string> onFail, FallbackPolicy fallback, RunContext context)
     {
+        using var videoLease = context.HoldVideo();
         bool stopped = await stopping;
         await active;
-        if (_disposed) return;
-        var context = new RunContext { Video = _lastSequence,
-            LatestProduct = _lastSequence != null ? RunValue.Video : RunValue.None };
-        _chainTask = RunChainAsync(chain.Where(n => GestureActions.Canonical(n) != GestureActions.Select
+        return !_disposed && await RunChainAsync(chain.Where(n => GestureActions.Canonical(n) != GestureActions.Select
             && (!stopped || n != GestureActions.RecordStop)).ToArray(), onFail, fallback, context);
     }
 
@@ -157,7 +157,6 @@ public sealed partial class CaptureController
                 context.Selected = false;
                 return true;
             case GestureActions.Select:
-                if (State == Phase.Editing) CloseEditor();
                 if (State == Phase.Capturing)
                 {
                     if (_pendingSel == null) return false;
@@ -181,11 +180,6 @@ public sealed partial class CaptureController
             case GestureActions.RecordToggle when State is Phase.Starting or Phase.Capturing:
             case GestureActions.RecordStop:
                 bool stopped = await StopRecordingAsync();
-                if (stopped)
-                {
-                    context.Video ??= _lastSequence;
-                    context.LatestProduct = RunValue.Video;
-                }
                 return stopped;
 
             case GestureActions.RecordStart:
@@ -200,6 +194,7 @@ public sealed partial class CaptureController
                 _pendingSel = new Selection(context.DeviceName, context.Region.Value, context.Window)
                     .WithWindowHonor(_settings.Current.RecordWindowClean);
                 context.Frozen = null; context.FrozenWindow = null;
+                _recordingOrder = ++_nextRecordingOrder;
                 var recordingCompletion = _recordCompletion = Completion();
                 var startedSignal = Completion();
                 if (context.Selected && _settings.Current.RecordNeedsStartClick)
@@ -253,8 +248,6 @@ public sealed partial class CaptureController
                 }
                 bool recorded = await recordingCompletion.Task;
                 context.Recording = false;
-                context.Video = recorded ? context.Video ?? _lastSequence : null;
-                if (recorded) context.LatestProduct = RunValue.Video;
                 return recorded;
 
             case GestureActions.ScrollCapture:
@@ -271,7 +264,7 @@ public sealed partial class CaptureController
                 return await delayCompletion.Task;
 
             case GestureActions.OcrSelection:
-                return await RecognizeStoredStillAsync();
+                return await RecognizeStoredStillAsync(context);
             case GestureActions.CopyLast:
                 if (context.Text != null) return await Encoding.ClipboardService.SetTextAsync(context.Text);
                 if (context.Still != null)
@@ -282,7 +275,7 @@ public sealed partial class CaptureController
                 return await CopyLastStillAsync();
             case GestureActions.EditResult:
                 if (State != Phase.Idle) return false;
-                if (context.LatestProduct == RunValue.Video) return context.Video != null && await EditLastVideoAsync();
+                if (context.LatestProduct == RunValue.Video) return context.Video != null && await OpenEditorAsync(context.Video);
                 if (context.LatestProduct != RunValue.Still || context.Still == null) return false;
                 return await OpenEditorForFrameAsync(context.Still, context.StillRegion, context.StillDevice);
             case GestureActions.EditLastStill:
@@ -291,7 +284,8 @@ public sealed partial class CaptureController
                 if (context.Still != null) return await OpenEditorForFrameAsync(context.Still, context.StillRegion, context.StillDevice);
                 else return await EditLastStillAsync();
             case GestureActions.EditLastVideo:
-                if (context.LatestProduct != RunValue.None && context.Video == null) return false;
+                if (context.Video is { } video) return await OpenEditorAsync(video);
+                if (context.LatestProduct != RunValue.None) return false;
                 return await EditLastVideoAsync();
             case GestureActions.ReadClipboardImage:
                 return await ReadClipboardResultAsync(context);

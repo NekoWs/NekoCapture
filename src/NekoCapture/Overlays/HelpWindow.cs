@@ -21,7 +21,8 @@ public sealed class HelpWindow : Window
     int _step;
     StackPanel _body = null!;
     TextBlock _bigIcon = null!, _bigTitle = null!, _bigSub = null!, _pager = null!;
-    Border _prevBtn = null!, _nextBtn = null!;
+    Button _prevBtn = null!, _nextBtn = null!;
+    ScrollViewer _bodyScroll = null!;
     List<(string icon, string title, string sub, Action<StackPanel> body)> _steps = null!;
 
     /// <summary>
@@ -67,7 +68,7 @@ public sealed class HelpWindow : Window
         bool dark = Theme.IsDark;
         if (dark != _maskDark) Fluent.MaskFade(this, _maskFrom);
         _maskDark = dark;
-        if (_nextBtn.Child is TextBlock nt) nt.Foreground = new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent));
+        _nextBtn.Foreground = new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent));
         ShowStep(animate: false);
     }
 
@@ -127,7 +128,7 @@ public sealed class HelpWindow : Window
         // 短→Grid 撑到视口高、StackPanel 居中；长→Grid 随内容长、StackPanel 填满可滚。
         var bodyHost = new Grid();
         bodyHost.Children.Add(_body);
-        var bodyScroll = new ScrollViewer
+        _bodyScroll = new ScrollViewer
         {
             Content = bodyHost,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -135,9 +136,10 @@ public sealed class HelpWindow : Window
             Focusable = false,
         };
         bodyHost.SetBinding(FrameworkElement.MinHeightProperty,
-            new System.Windows.Data.Binding("ViewportHeight") { Source = bodyScroll });
-        Grid.SetColumn(bodyScroll, 1);
-        main.Children.Add(bodyScroll);
+            new System.Windows.Data.Binding("ViewportHeight") { Source = _bodyScroll });
+        Fluent.OverlayScroll(_bodyScroll);
+        Grid.SetColumn(_bodyScroll, 1);
+        main.Children.Add(_bodyScroll);
         #endregion
 
         #region 底部：左「第 N / M 步」，右 上一页 / 下一页（固定右下角）
@@ -168,7 +170,7 @@ public sealed class HelpWindow : Window
         {
             if (e.Key == Key.Escape) Fluent.CloseWithFade(this);
             else if (e.Key == Key.Left) { Go(-1); e.Handled = true; }
-            else if (e.Key == Key.Right) { Go(+1); e.Handled = true; }
+            else if (e.Key == Key.Right && _step < _steps.Count - 1) { Go(+1); e.Handled = true; }
         };
         Fluent.PopupEnter(this);
         // 载入不逐项错位：整窗一次淡入，首帧就是完整的一页。翻页的逐行落定见 Go。
@@ -197,6 +199,7 @@ public sealed class HelpWindow : Window
         }
         _step = n;
         _lastStep = n;
+        _bodyScroll.ScrollToTop();
         ShowStep(animate: true, dir);
     }
 
@@ -209,9 +212,9 @@ public sealed class HelpWindow : Window
         _body.Children.Clear();
         body(_body);
         _pager.Text = Loc.F(K.Help.Step, _step + 1, _steps.Count);
-        SetNavEnabled(_prevBtn, _step > 0);
-        // 最后一步：下一页变「完成」
-        if (_nextBtn.Child is TextBlock tb) tb.Text = _step == _steps.Count - 1 ? Loc.T(K.Help.DoneCheck) : Loc.T(K.Help.NextArrow);
+        _prevBtn.IsEnabled = _step > 0;
+        _prevBtn.Opacity = _prevBtn.IsEnabled ? 1 : 0.45;
+        _nextBtn.Content = Loc.T(_step == _steps.Count - 1 ? K.Common.Done : K.Help.NextArrow);
         if (animate)
         {
             // 翻页：整块位移比逐行浮现重得多，整块淡入还会盖掉步骤标题的节奏。
@@ -225,74 +228,66 @@ public sealed class HelpWindow : Window
     }
         #endregion
 
-    #region 翻页按钮（芯片样式，与设置页同语言）
-    Border NavBtn(string text, bool on, Action onClick)
+    #region 翻页按钮
+    Button NavBtn(string text, bool on, Action onClick)
     {
-        var tb = new TextBlock { Text = text, FontSize = 12.5, Foreground = new SolidColorBrush(on ? Fluent.OnAccentColor(Theme.Accent) : Theme.Text) };
-        var b = new Border
+        var button = Fluent.Ui(new Button
         {
-            CornerRadius = new CornerRadius(6),
+            Content = text,
+            FontSize = 12.5,
             Padding = new Thickness(12, 6, 12, 6),
             Margin = new Thickness(8, 0, 0, 0),
             Background = on ? Theme.AccentBrush : Theme.CardBgBrush,
+            Foreground = on ? new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent)) : Theme.TextBrush,
             BorderBrush = on ? Theme.AccentBrush : Theme.StrokeBrush,
             BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand,
-            Focusable = true,
-            Child = tb,
-        };
-        Fluent.ChipHover(b);
-        // 禁用态用低透明度+箭头光标表达（SetNavEnabled），点击/回车都先查这个门槛
-        b.MouseLeftButtonUp += (_, _) => { if (b.Opacity > 0.6) onClick(); };
-        b.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter && b.Opacity > 0.6) { onClick(); e.Handled = true; } };
-        return b;
-    }
-
-    void SetNavEnabled(Border b, bool en)
-    {
-        b.Opacity = en ? 1.0 : 0.35;
-        b.Cursor = en ? Cursors.Hand : Cursors.Arrow;
-        if (en) b.Focusable = true; else b.Focusable = false;
+        });
+        button.Click += (_, _) => onClick();
+        return button;
     }
     #endregion
 
     #region 内容行
-    static void KV(StackPanel p, string k, string v)
+    const double KeyColumnWidth = 158;
+    const double KeyColumnGap = 12;
+
+    static void KV(StackPanel p, string k, string v, bool keys = false)
     {
         var g = new Grid { Margin = new Thickness(2, 3, 0, 3) };
-        // 键位列要装得下两条组合键并排（「设范围」那行两条出厂手势都含选区那一步）：
-        // 128 只够一条，第二条会在 + 号上被劈开，Ctrl+Alt / +R 读起来像两个键。
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(158) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(KeyColumnWidth) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var kt = KeyCell(k);
+        var kt = keys ? KeyCell(k) : KeyCellText(k);
+        kt.Margin = new Thickness(0, 0, KeyColumnGap, 0);
         var vt = new TextBlock { Text = v, FontSize = 12.5, Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap, LineHeight = 17 };
         Grid.SetColumn(kt, 0); Grid.SetColumn(vt, 1);
         g.Children.Add(kt); g.Children.Add(vt);
         p.Children.Add(g);
     }
 
-    /// <summary>帮助页键位列的长相：键帽，与设置页、就绪卡同一副长相。
-    /// 这一列以前是蓝色粗体文字，读起来像小标题，不像要按的键——而这一页正是迷路的人最先翻到的地方。
-    /// 渲染交给 <see cref="Keycaps.ChordRow"/>：多条按法之间一条斜杠，触发后缀（「按下」）跟在键帽后面；
-    /// 「未设键」这类占位文案不是键位，照文字排。</summary>
-    /// <param name="k">键位串，如 <c>F6</c>、<c>Ctrl+Alt+R</c>、<c>F2 按下</c>、<c>Enter / Esc</c>。</param>
-    /// <returns>可直接放进网格那一列的元素。</returns>
     static FrameworkElement KeyCell(string k)
     {
-        var text = new TextBlock
+        var noKey = Loc.T(K.Common.NoKey);
+        string[] separators = [Loc.T(K.Hotkeys.Comma), ", ", " / "];
+        if (!Keycaps.LooksLikeKeys(k, separators, noKey)) return KeyCellText(k);
+        var theme = Fluent.KeycapTheme(11.5);
+        var panel = new WrapPanel { VerticalAlignment = VerticalAlignment.Top };
+        var groups = k.Split(separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string group in groups)
         {
-            Text = k, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Core.Fluent.AccentText()),
-            VerticalAlignment = VerticalAlignment.Top, TextWrapping = TextWrapping.Wrap,
-        };
-        return Keycaps.LooksLikeKeys(k, KeySeparators, Loc.T(K.Common.NoKey))
-            ? Keycaps.ChordRow(k, Core.Fluent.KeycapTheme(11.5), KeySeparators, Loc.T(K.Common.NoKey))
-            : text;
+            var row = Keycaps.ChordRow(group, theme, separators, noKey);
+            row.Margin = new Thickness(0, 0, 5, 3);
+            row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            panel.Children.Add(row.DesiredSize.Width <= KeyColumnWidth - KeyColumnGap ? row : KeyCellText(group));
+        }
+        return panel;
     }
 
-    /// <summary>分隔多条按法：本地化逗号（中文是全角「，」）与带空格的斜杠。
-    /// 后缀里的斜杠不带空格（<c>按下/松开</c>），带空格才是在说「或者」。</summary>
-    static string[] KeySeparators { get; } = { Loc.T(K.Hotkeys.Comma), ", ", " / " };
+    static TextBlock KeyCellText(string text) => new()
+    {
+        Text = text, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+        Foreground = new SolidColorBrush(Fluent.AccentText()),
+        VerticalAlignment = VerticalAlignment.Top, TextWrapping = TextWrapping.Wrap,
+    };
 
     static void Note(StackPanel p, string v)
         => p.Children.Add(new TextBlock { Text = v, FontSize = 11.5, Foreground = Theme.TextDimBrush, TextWrapping = TextWrapping.Wrap, LineHeight = 16, Margin = new Thickness(2, 6, 0, 0) });
@@ -332,11 +327,10 @@ public sealed class HelpWindow : Window
         {
             ("\uE945", Loc.T(K.Help.QuickStart), Loc.T(K.Help.SetARegionTriggerCopy), p =>
             {
-                KV(p, KeysFor(GestureActions.ScopeSelect), Loc.T(K.Help.SetTheCaptureRegionDrag));
-                KV(p, KeysFor(GestureActions.CaptureStored, GestureActions.CaptureFrame), Loc.T(K.Help.CaptureTheShotLands));
-                KV(p, KeysFor(GestureActions.RecordToggle, GestureActions.RecordStart, GestureActions.RecordStop), Loc.T(K.Help.RecordPressToStartPressAgain));
-                KV(p, EditorKeysFor("commit", "close"), Loc.T(K.Help.InTheEditorDoneCopies));
-                KV(p, EditorKeysFor("help"), Loc.T(K.Help.ThisGuideIsAlwaysOne));
+                KV(p, KeysFor(GestureActions.Select, GestureActions.SelectOnly), Loc.T(K.Help.SetTheCaptureRegionDrag), keys: true);
+                KV(p, KeysFor(GestureActions.GrabStill, GestureActions.GrabWindow, GestureActions.CaptureFrame), Loc.T(K.Help.CaptureTheShotLands), keys: true);
+                KV(p, EditorKeysFor("commit", "close"), Loc.T(K.Help.InTheEditorDoneCopies), keys: true);
+                KV(p, EditorKeysFor("help"), Loc.T(K.Help.ThisGuideIsAlwaysOne), keys: true);
                 Note(p, Loc.T(K.Help.EveryKeyIsADefault));
             }),
 
@@ -344,7 +338,7 @@ public sealed class HelpWindow : Window
             {
                 KV(p, Loc.T(K.Help.DragABox), Loc.T(K.Help.AnyRectangleTheWheelResizes));
                 KV(p, Loc.T(K.Help.Hover), Loc.T(K.Help.SnapsToTheWholeWindow));
-                KV(p, "Enter / Esc", Loc.T(K.Help.ConfirmRegionCancel));
+                KV(p, "Enter / Esc", Loc.T(K.Help.ConfirmRegionCancel), keys: true);
                 KV(p, Loc.T(K.Help.ClearTheRegion), Loc.T(K.Help.InTheTrayMenuGoes));
                 Note(p, Loc.T(K.Help.SettingsCanKeepTheRegion));
             }),
@@ -360,7 +354,7 @@ public sealed class HelpWindow : Window
 
             ("\uE714", Loc.T(K.Common.Recording), Loc.T(K.Help.PressToRecordPressAgain), p =>
             {
-                KV(p, Loc.T(K.Help.PressPressAgain), Loc.T(K.Help.StartStopTheRedRec));
+                KV(p, KeysFor(GestureActions.RecordToggle, GestureActions.RecordStart, GestureActions.RecordStop), Loc.T(K.Help.StartStopTheRedRec), keys: true);
                 KV(p, Loc.T(K.Help.FrameRate), Loc.T(K.Help.ManualFollowMonitorRefreshRecords));
                 KV(p, Loc.T(K.Help.Format), Loc.T(K.Help.GifPlaysEverywhereMp4Webm));
                 KV(p, Loc.T(K.Help.AfterRecording), Loc.T(K.Help.OpensInTheEditor));
@@ -369,19 +363,19 @@ public sealed class HelpWindow : Window
 
             ("\uE70F", Loc.T(K.Common.Editor), Loc.T(K.Help.WatchTrimAnnotateCopy), p =>
             {
-                KV(p, EditorKeysFor("play-toggle", "frame-prev", "frame-next"), Loc.T(K.Help.PlayAndPauseStep));
+                KV(p, EditorKeysFor("play-toggle", "frame-prev", "frame-next"), Loc.T(K.Help.PlayAndPauseStep), keys: true);
                 KV(p, Loc.T(K.Help.CtrlWheel), Loc.T(K.Help.ZoomToInspectPixels));
-                KV(p, EditorKeysFor("trim-a", "trim-b"), Loc.T(K.Help.TrimTheHead));
-                KV(p, EditorKeysFor("commit", "close"), Loc.T(K.Help.DoneCopiesTheClipCancel));
-                KV(p, EditorKeysFor("save-frame", "save-recording"), Loc.T(K.Help.SaveTheCurrentFrameAs));
-                Note(p, Loc.T(K.Help.CtrlHBlendsTheFrames));
+                KV(p, EditorKeysFor("trim-a", "trim-b"), Loc.T(K.Help.TrimTheHead), keys: true);
+                KV(p, EditorKeysFor("commit", "close"), Loc.T(K.Help.DoneCopiesTheClipCancel), keys: true);
+                KV(p, EditorKeysFor("save-frame", "save-recording"), Loc.T(K.Help.SaveTheCurrentFrameAs), keys: true);
+                Note(p, Loc.T(K.Help.FilmStripHint));
             }),
 
             ("\uE71C", Loc.T(K.Help.EditorDrawing), Loc.T(K.Help.TheColumnOnTheLeft), p => Tools(p)),
 
             ("\uE718", Loc.T(K.Common.Pin), Loc.T(K.Help.PinAnImageOnto), p =>
             {
-                KV(p, EditorKeysFor("pin-frame"), Loc.T(K.Help.PinsTheCurrentFrameFrom));
+                KV(p, EditorKeysFor("pin-frame"), Loc.T(K.Help.PinsTheCurrentFrameFrom), keys: true);
                 KV(p, Loc.T(K.Help.Wheel), Loc.T(K.Help.ZoomThePinChangeOpacity));
                 KV(p, Loc.T(K.Help.Drag), Loc.T(K.Help.PinSnappingLinesThePin));
                 KV(p, Loc.T(K.Help.ArrowKeys), Loc.T(K.Help.NudgeThePinOnePixel));
@@ -391,7 +385,7 @@ public sealed class HelpWindow : Window
 
             ("\uE8C1", Loc.T(K.Common.RecognizeText), Loc.T(K.Help.TurnTheText), p =>
             {
-                KV(p, EditorKeysFor("ocr"), Loc.T(K.Help.RecognizeTheCurrentFrameResults));
+                KV(p, EditorKeysFor("ocr"), Loc.T(K.Help.RecognizeTheCurrentFrameResults), keys: true);
                 KV(p, Loc.T(K.Help.RightClickAPin), Loc.T(K.Help.PinsCanBeRead));
                 Note(p, Loc.T(K.Help.UsesTheBuiltInWindows));
             }),

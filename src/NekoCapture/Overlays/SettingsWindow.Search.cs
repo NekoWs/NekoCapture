@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using NekoCapture.Core;
 using NekoCapture.Services;
 
@@ -12,7 +11,8 @@ namespace NekoCapture.Overlays;
 /// <summary>本地双语设置搜索、近义词匹配与定位反馈。</summary>
 public sealed partial class SettingsWindow
 {
-    private sealed record SettingsSearchItem(string Page, Str Title, Str[] Aliases);
+    private sealed record SettingsSearchItem(string Page, Str Title, string SearchTitle, string[] Aliases,
+        string Location, string SearchLocation);
     private readonly List<SettingsSearchItem> _settingsSearchIndex = new();
     private bool _settingsSearchSync;
     private bool? _settingsSearchPaused;
@@ -86,24 +86,24 @@ public sealed partial class SettingsWindow
 
     private IEnumerable<SettingsSearchItem> FindSettingsMatches()
     {
-        string Both(Str value) => value.Zh + " " + value.En;
         string raw = _settingsSearchBox.Text.Trim();
-        foreach (string verb in Both(K.SettingsNavigation.SearchVerbs).Split(' '))
-            if (raw.StartsWith(verb, StringComparison.OrdinalIgnoreCase) && raw.Length > verb.Length)
+        foreach (string verb in K.SettingsNavigation.SearchVerbs.Zh.Split(' '))
+            if (raw.StartsWith(verb, StringComparison.Ordinal) && raw.Length > verb.Length)
             { raw = raw[verb.Length..].TrimStart(); break; }
-        string[] queries = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(NormalizeSettingsQuery).Where(q => q.Length > 0).ToArray();
+        foreach (string verb in K.SettingsNavigation.SearchVerbs.En.Split('|'))
+            if (raw.StartsWith(verb + " ", StringComparison.OrdinalIgnoreCase))
+            { raw = raw[verb.Length..].TrimStart(); break; }
+        string[] queries = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(NormalizeSettingsQuery).Where(q => q.Length > 0).ToArray();
         if (queries.Length == 0) return Array.Empty<SettingsSearchItem>();
         int Score(SettingsSearchItem item)
         {
-            var page = _settingsPages[item.Page];
-            string title = NormalizeSettingsQuery(Both(item.Title));
-            string location = NormalizeSettingsQuery(string.Join(" ", CanonicalSettingsPath(item.Page).Select(id => Both(_settingsPages[id].Title))) + Both(page.Summary));
             int total = 0;
             foreach (string query in queries)
             {
-                if (title.Contains(query)) total += 100;
-                else if (item.Aliases.Any(alias => Both(alias).Split(' ').Any(word => NormalizeSettingsQuery(word).Contains(query)))) total += 70;
-                else if (location.Contains(query)) total += 25;
+                if (item.SearchTitle.Contains(query, StringComparison.Ordinal)) total += 100;
+                else if (item.Aliases.Any(alias => alias.Contains(query, StringComparison.Ordinal))) total += 70;
+                else if (item.SearchLocation.Contains(query, StringComparison.Ordinal)) total += 25;
                 else return 0;
             }
             return total;
@@ -116,7 +116,7 @@ public sealed partial class SettingsWindow
     {
         if (!SettingsSearchActive)
         {
-            if (_currentSettingsPage == "search") NavigateSettings(_settingsSearchReturn ?? "hotkeys", true, canonical: true);
+            if (_currentSettingsPage == "search") NavigateSettings(_settingsSearchReturn ?? "hotkeys", true);
             return;
         }
         if (_currentSettingsPage != "search")
@@ -137,8 +137,7 @@ public sealed partial class SettingsWindow
             foreach (var item in matches)
             {
                 var page = _settingsPages[item.Page];
-                string path = string.Join(" › ", CanonicalSettingsPath(item.Page).Select(id => _settingsPages[id].Label));
-                body.Children.Add(SettingsEntry(Loc.T(item.Title), path, page.Glyph, () => OpenSettingsSearchResult(item)));
+                body.Children.Add(SettingsEntry(Loc.T(item.Title), item.Location, page.Glyph, () => OpenSettingsSearchResult(item)));
             }
             if (matches.Length == 0)
             {
@@ -146,7 +145,7 @@ public sealed partial class SettingsWindow
                 body.Children.Add(UiNote(Loc.T(K.SettingsNavigation.TryAnother)));
             }
         }
-        if (entering) RenderResults(); else TransitionContent(body, RenderResults, direction: 0);
+        if (entering || !body.IsVisible) RenderResults(); else TransitionContent(body, RenderResults, direction: 0);
         _currentSettingsPage = "search"; PaintSettingsNavigation();
         if (!entering) { _settingsScroller.ScrollToTop(); return; }
         var bodies = _settingsBodies.Values.ToArray();
@@ -160,29 +159,26 @@ public sealed partial class SettingsWindow
 
     private void OpenSettingsSearchResult(SettingsSearchItem item)
     {
-        NavigateSettings(item.Page, true, canonical: true);
         Keyboard.ClearFocus();
-        int generation = _pageMotionGeneration;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs + Fluent.Motion.EnterMs) };
-        timer.Tick += (_, _) =>
+        NavigateSettings(item.Page, true, body =>
         {
-            timer.Stop();
-            if (generation != _pageMotionGeneration || !IsLoaded) return;
             string title = Loc.T(item.Title);
             TextBlock? Find(DependencyObject node)
             {
+                if (node is UIElement { IsVisible: false }) return null;
                 if (node is TextBlock text && text.Text == title) return text;
                 for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
                     if (Find(VisualTreeHelper.GetChild(node, i)) is { } found) return found;
                 return null;
             }
-            if (!_settingsBodies.TryGetValue(item.Page, out var body) || Find(body) is not { } label) return;
+            if (Find(body) is not { } label) return;
             label.BringIntoView();
+            var foreground = label.Foreground;
             var brush = new SolidColorBrush(Theme.Accent); label.Foreground = brush;
-            var fade = new ColorAnimation(Theme.Accent, Theme.Text, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs * 5));
-            fade.Completed += (_, _) => label.Foreground = Theme.TextBrush;
+            var fade = new ColorAnimation(Theme.Accent, (foreground as SolidColorBrush)?.Color ?? Theme.Text,
+                TimeSpan.FromMilliseconds(Fluent.Motion.StateMs * 5));
+            fade.Completed += (_, _) => { if (ReferenceEquals(label.Foreground, brush)) label.Foreground = foreground; };
             brush.BeginAnimation(SolidColorBrush.ColorProperty, fade);
-        };
-        timer.Start();
+        });
     }
 }

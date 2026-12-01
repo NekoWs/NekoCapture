@@ -60,7 +60,8 @@ public sealed partial class SettingsWindow
     }
 
     void SwitchSettingsPage(IReadOnlyList<StackPanel> pages, int index, bool animate,
-        ScrollViewer? scroller, TextBlock header, string title, double scrollOffset = 0, Action? prepareChrome = null)
+        ScrollViewer? scroller, TextBlock header, string title, double scrollOffset = 0, Action? prepareChrome = null,
+        Action<StackPanel>? afterLayout = null)
     {
         int generation = ++_pageMotionGeneration;
         var incoming = pages[index];
@@ -95,7 +96,9 @@ public sealed partial class SettingsWindow
             scroller?.ScrollToVerticalOffset(scrollOffset);
             Dispatcher.BeginInvoke(() =>
             {
-                if (generation == _pageMotionGeneration) scroller?.ScrollToVerticalOffset(scrollOffset);
+                if (generation != _pageMotionGeneration || !IsLoaded) return;
+                scroller?.ScrollToVerticalOffset(scrollOffset);
+                afterLayout?.Invoke(incoming);
             }, System.Windows.Threading.DispatcherPriority.Loaded);
             header.Text = title; header.Opacity = 1;
             incoming.IsHitTestVisible = true;

@@ -65,7 +65,7 @@ public sealed class FrameSpool : IDisposable
     private volatile bool _abandoned;
     private int _finished;
 
-    /// <summary>spool 文件路径，默认落在 %TEMP%\NekoCapture\spool-yyyyMMdd-HHmmss-fff.fcf。</summary>
+    /// <summary>spool 文件路径，默认在 %TEMP%\NekoCapture 下使用唯一文件名。</summary>
     /// <value>构造后固定不变；文件的删除责任随 <see cref="OpenReader"/> 或 <see cref="Abandon"/> 转移。</value>
     public string Path { get; }
 
@@ -80,7 +80,7 @@ public sealed class FrameSpool : IDisposable
     public FrameSpool(string? path = null)
     {
         Path = path ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NekoCapture",
-            $"spool-{DateTime.Now:yyyyMMdd-HHmmss-fff}.fcf");
+            $"spool-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.fcf");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
         _fs = new FileStream(Path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 1 << 21);
         _fs.Write(Magic);
@@ -369,34 +369,50 @@ public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
     public readonly record struct Entry(long Offset, double TimeMs, int W, int H, int Len);
 
     private readonly Entry[] _idx;
-    private readonly FileStream _fs;
-    private readonly object _gate = new();
-    private bool _ownsFile;
+    private readonly Reader _reader;
+    private bool _disposed;
+
+    private sealed class Reader(FileStream stream, bool ownsFile)
+    {
+        /// <summary>所有切片共享的读取句柄，访问由本实例锁保护。</summary>
+        internal readonly FileStream Stream = stream;
+        /// <summary>仍持有句柄的视图数量。</summary>
+        internal int Leases = 1;
+        /// <summary>最后一个视图释放时是否删除文件。</summary>
+        internal bool OwnsFile = ownsFile;
+    }
 
     /// <summary>导出帧元数据快照，不读取像素。</summary>
     /// <returns>独立的帧索引数组。</returns>
     internal Entry[] ExportIndex() => (Entry[])_idx.Clone();
 
     /// <summary>由持久化会话接管文件删除责任，当前列表只关闭句柄。</summary>
-    internal void RetainFile() { lock (_gate) _ownsFile = false; }
+    internal void RetainFile() { lock (_reader) _reader.OwnsFile = false; }
 
     /// <summary>打开 spool 文件的只读视图；<paramref name="ownsFile"/> 决定谁负责删文件。
     /// 先校验文件魔数：旧代布局或别的文件一律拒绝，绝不把偏移读成像素。</summary>
     /// <param name="path">spool 文件路径，必须已存在（定格后才打开）。</param>
-    /// <param name="idx">按到达顺序排列的帧索引；切片传的是原索引的一个连续片段。</param>
-    /// <param name="ownsFile">true = <see cref="Dispose"/> 时删除该文件。切片必须传 false，
-    /// 否则释放一份切片就会删掉全部帧的数据。</param>
+    /// <param name="idx">按到达顺序排列的帧索引。</param>
+    /// <param name="ownsFile">是否在最后一个读取视图释放时删除文件。</param>
     internal FrameSpoolList(string path, Entry[] idx, bool ownsFile = true)
     {
-        Path = path; _idx = idx; _ownsFile = ownsFile;
-        _fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20);
+        Path = path; _idx = idx;
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20);
         try
         {
             Span<byte> magic = stackalloc byte[4];
-            _fs.ReadExactly(magic);
+            stream.ReadExactly(magic);
             if (!magic.SequenceEqual(FrameSpool.Magic)) throw new InvalidDataException("not a frame spool file");
         }
-        catch { _fs.Dispose(); throw; }
+        catch { stream.Dispose(); throw; }
+        _reader = new Reader(stream, ownsFile);
+    }
+
+    private FrameSpoolList(string path, Entry[] idx, Reader reader)
+    {
+        Path = path;
+        _idx = idx;
+        _reader = reader;
     }
 
     /// <summary>spool 文件路径；切片与母列表指向同一个文件。</summary>
@@ -422,7 +438,7 @@ public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
             var pixels = GC.AllocateUninitializedArray<byte>(entry.Len);
             byte[]? packed;
             int stored;
-            lock (_gate) packed = ReadRaw(entry, pixels, out stored);
+            lock (_reader) packed = ReadRaw(entry, pixels, out stored);
             if (packed != null) DecompressFrame(packed, stored, pixels);
             return new CapturedFrame { W = entry.W, H = entry.H, TimeMs = entry.TimeMs, Bgra = pixels };
         }
@@ -439,7 +455,7 @@ public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
         if (entry.Len != length || destination.Length != length) return false;
         byte[]? packed;
         int stored;
-        lock (_gate) packed = ReadRaw(entry, destination, out stored);
+        lock (_reader) packed = ReadRaw(entry, destination, out stored);
         if (packed != null) DecompressFrame(packed, stored, destination);
         return true;
     }
@@ -448,14 +464,16 @@ public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
     /// <param name="entry">索引项。</param>
     /// <param name="destination">未压缩帧的目标缓冲，长度至少为解压后字节数。</param>
     /// <param name="storedLength">输出压缩字节数（未压缩帧等于原始字节数）。</param>
-    /// <returns>压缩帧返回租来的压缩字节（调用方解压后归还池）；未压缩帧已直接读进目标缓冲并返回 null。</returns>
+    /// <returns>压缩帧返回待解压字节；未压缩帧直接读进目标缓冲并返回 null。</returns>
     private byte[]? ReadRaw(Entry entry, byte[] destination, out int storedLength)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var stream = _reader.Stream;
         long headerPos = entry.Offset - FrameSpool.HeaderBytes;
         if (headerPos < 4) throw new InvalidDataException("frame header out of range");
-        _fs.Seek(headerPos, SeekOrigin.Begin);
+        stream.Seek(headerPos, SeekOrigin.Begin);
         Span<byte> header = stackalloc byte[FrameSpool.HeaderBytes];
-        _fs.ReadExactly(header);
+        stream.ReadExactly(header);
         int rawLength = BinaryPrimitives.ReadInt32LittleEndian(header[16..20]);
         int stored = BinaryPrimitives.ReadInt32LittleEndian(header[20..24]);
         int flags = BinaryPrimitives.ReadInt32LittleEndian(header[24..28]);
@@ -466,15 +484,15 @@ public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
         if (flags == 0)
         {
             if (stored != rawLength) throw new InvalidDataException("raw frame length mismatch");
-            _fs.ReadExactly(destination, 0, rawLength);
+            stream.ReadExactly(destination, 0, rawLength);
             return null;
         }
         var packed = GC.AllocateUninitializedArray<byte>(stored);
-        _fs.ReadExactly(packed, 0, stored);
+        stream.ReadExactly(packed, 0, stored);
         return packed;
     }
 
-    /// <summary>把压缩帧解到目标缓冲，并在任何路径归还压缩字节的池租约。</summary>
+    /// <summary>把压缩帧解到目标缓冲并校验解压长度。</summary>
     /// <param name="packed">压缩字节。</param>
     /// <param name="stored">压缩字节数。</param>
     /// <param name="destination">解压目标，长度须等于原始字节数。</param>
@@ -496,18 +514,30 @@ public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
     /// <summary>范围切片（导出用）：不复制帧数据，读时按段索引。</summary>
     /// <param name="from">起始帧序号，越界被钳到 [0, Count-1]；空索引时钳到 0。</param>
     /// <param name="len">帧数，与 <paramref name="from"/> 一起钳到不超过 <see cref="Count"/>。</param>
-    /// <returns>持有独立读取句柄的切片，自身不删文件；母列表释放后，已打开的切片仍可读。</returns>
+    /// <returns>持有独立租约的切片；母列表释放后仍可读取和创建子切片。</returns>
     public FrameSpoolList Slice(int from, int len)
     {
         from = Math.Clamp(from, 0, Math.Max(0, _idx.Length - 1));
         len = Math.Clamp(len, 0, _idx.Length - from);
-        return new FrameSpoolList(Path, _idx[from..(from + len)], ownsFile: false);
+        lock (_reader)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var slice = new FrameSpoolList(Path, _idx[from..(from + len)], _reader);
+            _reader.Leases++;
+            return slice;
+        }
     }
 
-    /// <summary>关读句柄；只有持有文件所有权的那一份（定格出来的列表，非切片）才删 spool 文件。</summary>
+    /// <summary>释放本视图；最后一份租约关闭句柄并清理归本进程所有的帧仓。</summary>
     public void Dispose()
     {
-        lock (_gate) { _fs.Dispose(); }
-        if (_ownsFile) try { File.Delete(Path); } catch { }
+        lock (_reader)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (--_reader.Leases != 0) return;
+            _reader.Stream.Dispose();
+            if (_reader.OwnsFile) try { File.Delete(Path); } catch { }
+        }
     }
 }

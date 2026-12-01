@@ -26,7 +26,13 @@ sealed class GestureInvoker : GC.IChainInvoker
         {
             var config = _host.Settings.Current.Gestures;
             string entry = dto.EntryId, identity = dto.Id;
-            Post(() => _host.Controller.BeginBehavior(config.BindingGraph(dto), entry, identity));
+            Post(() =>
+            {
+                var hold = binding.Trigger == GC.TriggerKind.Hold ? binding.Chord : null;
+                var release = binding.Trigger == GC.TriggerKind.HoldRelease && config.HasHoldBinding(binding.Chord)
+                    ? binding.Chord : null;
+                _host.Controller.BeginBehavior(config.BindingGraph(dto), entry, identity, hold, release);
+            });
             return true;
         }
         var chain = binding.Actions.Concat(binding.OnComplete).Select(GestureActions.Canonical).ToArray();

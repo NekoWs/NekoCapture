@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
 using NekoCapture.Core;
 
@@ -12,6 +14,23 @@ namespace NekoCapture.Overlays;
 public sealed partial class RegionPickerWindow
 {
     private bool _sessionActive;
+
+    /// <summary>在隐藏状态创建 HWND 和布局；实际选区请求才将窗口加入桌面。</summary>
+    internal void PrepareHidden()
+    {
+        new WindowInteropHelper(this).EnsureHandle();
+        if (Content is FrameworkElement surface)
+        {
+            var size = new Size(Width, Height);
+            surface.Measure(size);
+            surface.Arrange(new Rect(size));
+        }
+    }
+
+    /// <summary>判断当前窗口表面是否适配下一次捕获。</summary>
+    /// <param name="source">本次定格帧对应的位图。</param>
+    /// <returns>已有背景位图或窗口支持透明回退时为真。</returns>
+    internal bool CanReuse(BitmapSource? source) => !_opaqueFreeze || source != null;
 
     /// <summary>
     /// 结束本次选区并隐藏窗口，保留已渲染的窗口表面供下次复用。
@@ -32,12 +51,13 @@ public sealed partial class RegionPickerWindow
 
     /// <summary>
     /// 把已存在的窗口调整为下一次选区打开的状态：换定格帧、重画遮罩、清空上次拖框与吸附结果。
-    /// 窗口此前必须已经完成过一次渲染（预热壳或上一次选区），调用后由调用方 <see cref="Window.Show"/>。
+    /// 窗口必须已经准备好视觉树，调用后由调用方 <see cref="Window.Show"/>。
     /// </summary>
     /// <param name="existing">上次选区；null = 干净屏。</param>
     /// <param name="frozen">本次开框瞬间的定格帧；null = 实时模式或抓取失败。</param>
     /// <param name="source">定格帧的 WPF 位图；可在后台线程预先转换。</param>
     /// <param name="recordMode">初始是否为录制模式。</param>
+    /// <param name="showModeSwitch">是否显示截图与录制模式按钮。</param>
     internal void Reopen(RectI? existing, CapturedFrame? frozen,
         System.Windows.Media.Imaging.BitmapSource? source, bool recordMode, bool showModeSwitch)
     {
@@ -106,7 +126,7 @@ public sealed partial class RegionPickerWindow
         Cursor = Cursors.Cross;
         StartSession();
         if (_freeze && _snap == null) StartFreezeSnapshot();
-        if (_freeze && _windowCapture && _pregrabMax > 0) StartWindowPregrab();
+        if (_freeze && _windowCapture && _pregrabMax > 0) DeferWindowPregrab();
     }
 
     /// <summary>显示或隐藏截图/录制模式开关；仅选区入口隐藏它，但复用同一个已渲染的壳。</summary>
