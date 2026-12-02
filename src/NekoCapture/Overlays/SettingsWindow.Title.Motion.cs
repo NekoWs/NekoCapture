@@ -18,6 +18,7 @@ public sealed partial class SettingsWindow
         private readonly DrawingVisual _visual = new();
         private List<Glyph> _glyphs = new();
         private int _generation;
+        private static readonly TimeSpan RollTime = TimeSpan.FromMilliseconds(Fluent.Motion.StateMs);
 
         /// <summary>建立与标题文本共享布局的绘制层。</summary>
         /// <param name="label">负责排版和辅助技术的标题。</param>
@@ -39,7 +40,8 @@ public sealed partial class SettingsWindow
         /// <summary>切换标题，接续正在显示的字形位置。</summary>
         /// <param name="title">目标标题。</param>
         /// <param name="animate">是否使用逐字过渡。</param>
-        public void SetTitle(string title, bool animate)
+        /// <param name="direction">目标位于当前项下方时为正，上方时为负，无顺序时为零。</param>
+        public void SetTitle(string title, bool animate, int direction)
         {
             string previous = _label.Text;
             _label.Text = title;
@@ -62,7 +64,10 @@ public sealed partial class SettingsWindow
 
             int lastIndex = _glyphs.Max(glyph => glyph.Index);
             double step = Math.Min(Fluent.Motion.TitleCharacterStaggerMs,
-                Fluent.CascadeStepMs(lastIndex + 1, Fluent.Motion.EnterMs, Fluent.Motion.EnterMs + Fluent.Motion.QuickMs));
+                Fluent.CascadeStepMs(lastIndex + 1, Fluent.Motion.StateMs, Fluent.Motion.StateMs + Fluent.Motion.PressMs));
+            double travel = direction * Math.Min(height * 0.7, 22);
+            var outgoingFadeTime = RollTime * 0.6;
+            var incomingFadeDelay = direction == 0 ? outgoingFadeTime : RollTime * 0.2;
             int generation = _generation;
             var last = _glyphs.Last(glyph => glyph.Index == lastIndex);
             foreach (var glyph in outgoing) Move(glyph, entering: false);
@@ -72,16 +77,24 @@ public sealed partial class SettingsWindow
             {
                 double opacity = entering ? 0 : glyph.Drawing.Opacity;
                 double toOpacity = entering ? 1 : 0;
-                double fromY = entering ? height : glyph.Shift.Y;
-                double toY = entering ? 0 : -height;
+                double fromY = entering ? travel : glyph.Shift.Y;
+                double toY = entering ? 0 : direction switch
+                {
+                    > 0 => Math.Min(fromY, -travel),
+                    < 0 => Math.Max(fromY, -travel),
+                    _ => fromY,
+                };
                 var delay = TimeSpan.FromMilliseconds(step * glyph.Index);
-                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                var fadeOffset = entering ? incomingFadeDelay : TimeSpan.Zero;
+                var fadeTime = entering ? RollTime - incomingFadeDelay : outgoingFadeTime;
                 glyph.Drawing.Opacity = toOpacity;
                 glyph.Shift.Y = toY;
-                var fade = DelayedMotion(opacity, toOpacity, delay, ease);
-                if (ReferenceEquals(glyph, last)) fade.Completed += (_, _) => { if (generation == _generation) Finish(); };
+                var fade = DelayedMotion(opacity, toOpacity, delay + fadeOffset,
+                    new CubicEase { EasingMode = EasingMode.EaseOut }, fadeTime);
+                var move = DelayedMotion(fromY, toY, delay, new CubicEase { EasingMode = EasingMode.EaseInOut }, RollTime);
+                if (ReferenceEquals(glyph, last)) move.Completed += (_, _) => { if (generation == _generation) Finish(); };
                 glyph.Drawing.BeginAnimation(DrawingGroup.OpacityProperty, fade);
-                glyph.Shift.BeginAnimation(TranslateTransform.YProperty, DelayedMotion(fromY, toY, delay, ease));
+                glyph.Shift.BeginAnimation(TranslateTransform.YProperty, move);
             }
         }
 

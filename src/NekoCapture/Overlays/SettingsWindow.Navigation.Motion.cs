@@ -5,18 +5,36 @@ using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>详情路径栏按当前高度连续展开和收起。</summary>
+/// <summary>设置页的切换方向及标题、详情路径栏的过渡。</summary>
 public sealed partial class SettingsWindow
 {
     private int _settingsCrumbGeneration;
     private int _settingsHeadingGeneration;
 
-    private void UpdateSettingsHeading(SettingsPage target, bool animate)
+    private int SettingsPageDirection(string? visiblePage, SettingsPage target)
+    {
+        if (visiblePage == null || visiblePage == target.Id || !_settingsPages.TryGetValue(visiblePage, out var previous))
+            return 0;
+        int from = Array.FindIndex(SettingsNavRoots, item => item.Id == previous.Root);
+        int to = Array.FindIndex(SettingsNavRoots, item => item.Id == target.Root);
+        if (from < 0 || to < 0) return 0;
+        if (from != to) return to.CompareTo(from);
+        if (_settingsTabsOf.TryGetValue(target.Root, out var tabs))
+        {
+            int fromTab = tabs.IndexOf(visiblePage), toTab = tabs.IndexOf(target.Id);
+            if (fromTab >= 0 && toTab >= 0) return toTab.CompareTo(fromTab);
+        }
+        if (CanonicalSettingsPath(target.Id).Contains(visiblePage)) return 1;
+        if (CanonicalSettingsPath(visiblePage).Contains(target.Id)) return -1;
+        return 0;
+    }
+
+    private void UpdateSettingsHeading(SettingsPage target, bool animate, int direction)
     {
         int generation = ++_settingsHeadingGeneration;
         var host = _settingsHeadingHost;
         double from = double.IsFinite(host.Height) ? host.Height : host.ActualHeight;
-        RefreshSettingsPageTitle(animate);
+        RefreshSettingsPageTitle(animate, direction);
         _settingsSummary.Text = IsDetailPage(target.Id) || target.Id is "hotkeys" or "behaviors"
             ? "" : Loc.T(target.Summary);
         _settingsSummary.Visibility = _settingsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;

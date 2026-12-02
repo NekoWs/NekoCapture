@@ -44,22 +44,24 @@ static partial class Program
                     .Single(viewer => AutomationProperties.GetAutomationId(viewer) == "SettingsContent");
                 double BodyTop() => scroller.TranslatePoint(new Point(), root).Y;
 
-                var about = VisualChildren(root).OfType<Button>().Single(button => Equals(button.Tag, "about"));
-                Click(about);
+                var overview = Body("overview");
+                Click(Nav("about"));
+                Require(ExitTarget(overview) < 0, "Moving to a lower sidebar item must take the current page upwards.");
                 AwaitFrame(() => label.Text == Loc.T(K.About.Title) && label.Opacity == 0);
                 Arrange();
-                var body = VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, "about"));
+                var body = Body("about");
                 var product = (FrameworkElement)body.Children[0];
                 var description = VisualChildren(product).OfType<TextBlock>()
                     .Single(text => text.Text == Loc.T(K.About.Description));
                 Require(product.HasAnimatedProperties && !description.HasAnimatedProperties && ReferenceEquals(description.Parent, product),
                     "The product name, subtitle and version must enter as a single layout unit.");
-                var layers = rolling.Drawing.Children.OfType<DrawingGroup>().ToArray();
+                var layers = GlyphLayers();
                 Require(layers.Length >= 2, "The title should expose distinct rolling glyphs.");
                 var glyphs = layers.Skip(layers.Length - Loc.T(K.About.Title).Length).ToArray();
-                bool HasStagger() => ((TranslateTransform)glyphs[0].Transform).Y + 0.1
-                    < ((TranslateTransform)glyphs[^1].Transform).Y;
-                AwaitFrame(HasStagger);
+                AwaitFrame(() => GlyphY(layers[0]) < -0.1 && GlyphY(glyphs[0]) > 0.1 && glyphs[0].Opacity > 0.1
+                    && GlyphY(glyphs[0]) + 0.1 < GlyphY(glyphs[^1]));
+                Require(product.RenderTransform is TranslateTransform { Y: > 0 },
+                    "Moving to a lower sidebar item must bring the new content in from below.");
                 CaptureSettingsMotionFrame(root, scroller, language);
                 AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
                 Arrange();
@@ -77,14 +79,45 @@ static partial class Program
 
                 Click(Tab(K.About.Title));
                 AwaitFrame(() => label.Text == Loc.T(K.About.Title) && label.Opacity == 0);
+                var reversing = GlyphLayers();
+                AwaitFrame(() => GlyphY(reversing[0]) > 0.1 && GlyphY(reversing[^1]) < -0.1);
                 Click(Tab(K.SettingsNavigation.Project));
-                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Project) && label.Opacity == 1
-                    && !headingHost.HasAnimatedProperties);
+                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Project) && label.Opacity == 0);
+                var continued = GlyphLayers();
+                AwaitFrame(() => GlyphY(continued[^1]) > 0.1);
+                AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
+
+                Click(Nav("overview"));
+                Require(ExitTarget(Body("project")) > 0, "Moving to a higher sidebar item must take the current page downwards.");
+                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 0);
+                var back = GlyphLayers();
+                AwaitFrame(() => GlyphY(back[0]) > 0.1 && GlyphY(back[^1]) < -0.1);
+                AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
+
+                Click(Nav("capture"));
+                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Selection) && label.Opacity == 1);
+                var selection = Body("selection");
+                Click(Nav("about"));
+                Require(ExitTarget(selection) < 0, "The first request should slide the current page upwards.");
+                Click(Nav("overview"));
+                Require(ExitTarget(selection) > 0, "A queued reversal must retarget the visible page downwards.");
+                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 1);
                 Require(new WindowInteropHelper(window).Handle == IntPtr.Zero && !window.IsVisible
                     && !Win32.IsWindowVisible(source.Handle), "Settings motion checks must stay off the desktop.");
 
+                Button Nav(string id) => VisualChildren(root).OfType<Button>().Single(button => Equals(button.Tag, id));
+
                 Button Tab(Str name) => VisualChildren(root).OfType<Button>().Single(button =>
                     Equals(button.Tag, "settings-tab") && AutomationProperties.GetName(button) == Loc.T(name));
+
+                StackPanel Body(string id) => VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, id));
+
+                DrawingGroup[] GlyphLayers() => rolling.Drawing.Children.OfType<DrawingGroup>().ToArray();
+
+                static double GlyphY(DrawingGroup glyph) => ((TranslateTransform)glyph.Transform).Y;
+
+                static double ExitTarget(StackPanel body) => body.RenderTransform is TranslateTransform shift
+                    ? (double)shift.GetAnimationBaseValue(TranslateTransform.YProperty) : 0;
 
                 void Arrange()
                 {

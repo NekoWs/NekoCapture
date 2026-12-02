@@ -19,6 +19,7 @@ public sealed partial class SettingsWindow
     private Action? _pendingSettingsReveal;
     private readonly List<(FrameworkElement Element, Transform? Prior, TranslateTransform Shift, double Opacity)> _pageMotionModules = new();
     private const string SettingsEntranceManualTag = "settings-entrance-manual";
+    private const double SettingsPageTravel = 6;
 
     private static readonly TimeSpan SettingsEnterTime = TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs);
     private static readonly TimeSpan SettingsExitTime = TimeSpan.FromMilliseconds(Fluent.Motion.PressMs);
@@ -58,7 +59,7 @@ public sealed partial class SettingsWindow
         }
     }
 
-    private void AnimatePageModules(StackPanel page)
+    private void AnimatePageModules(StackPanel page, int direction)
     {
         var modules = new List<FrameworkElement>();
         void Add(FrameworkElement element)
@@ -87,19 +88,29 @@ public sealed partial class SettingsWindow
             var delay = TimeSpan.FromMilliseconds(step * i);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             var fadeFrames = DelayedMotion(0, opacity, delay, ease);
-            var liftFrames = DelayedMotion(6, 0, delay, ease);
             element.BeginAnimation(OpacityProperty, fadeFrames);
-            shift.BeginAnimation(TranslateTransform.YProperty, liftFrames);
+            if (direction != 0)
+                shift.BeginAnimation(TranslateTransform.YProperty, DelayedMotion(direction * SettingsPageTravel, 0, delay, ease));
         }
     }
 
-    private static DoubleAnimationUsingKeyFrames DelayedMotion(double from, double to, TimeSpan delay, IEasingFunction easing)
+    private static DoubleAnimationUsingKeyFrames DelayedMotion(double from, double to, TimeSpan delay, IEasingFunction easing,
+        TimeSpan? duration = null)
     {
         var motion = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
         motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         if (delay > TimeSpan.Zero) motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(delay)));
-        motion.KeyFrames.Add(new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(delay + SettingsEnterTime), easing));
+        motion.KeyFrames.Add(new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(delay + (duration ?? SettingsEnterTime)), easing));
         return motion;
+    }
+
+    private static void SlideSettingsExit(TranslateTransform shift, int direction)
+    {
+        double target = -direction * SettingsPageTravel;
+        if ((double)shift.GetAnimationBaseValue(TranslateTransform.YProperty) == target) return;
+        double from = shift.Y;
+        shift.Y = target;
+        shift.BeginAnimation(TranslateTransform.YProperty, SettingsMotion(from, target, SettingsExitTime, EasingMode.EaseIn));
     }
 
     private void SwitchSettingsPage(SettingsPage target, bool animate, Func<StackPanel> prepareBody,
@@ -108,6 +119,7 @@ public sealed partial class SettingsWindow
         int generation = ++_pageMotionGeneration;
         var outgoing = _displayedSettingsBody;
         bool returning = Equals(outgoing?.Tag, target.Id);
+        int direction = SettingsPageDirection(outgoing?.Tag as string, target);
         var outgoingShift = outgoing?.RenderTransform as TranslateTransform;
 
         void Reveal()
@@ -124,7 +136,7 @@ public sealed partial class SettingsWindow
                 ResetPageModules();
             }
             _displayedSettingsBody = incoming;
-            UpdateSettingsHeading(target, animate);
+            UpdateSettingsHeading(target, animate, direction);
             RenderSettingsBreadcrumbs(animate);
             UpdateSettingsTabs(animate);
 
@@ -139,7 +151,7 @@ public sealed partial class SettingsWindow
                 incoming.RenderTransform = shift;
                 shift.BeginAnimation(TranslateTransform.YProperty, SettingsMotion(y, 0, SettingsExitTime));
             }
-            else if (animate) AnimatePageModules(incoming);
+            else if (animate) AnimatePageModules(incoming, direction);
             if (animate)
             {
                 var duration = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs);
@@ -157,16 +169,18 @@ public sealed partial class SettingsWindow
 
         // 连续请求共用正在播放的退场，只让最后一个目标装配和定位。
         _pendingSettingsReveal = Reveal;
-        if (_settingsExit != null) return;
+        if (_settingsExit != null)
+        {
+            if (outgoingShift != null) SlideSettingsExit(outgoingShift, direction);
+            return;
+        }
         if (SettingsInputContains(outgoing, Keyboard.FocusedElement as DependencyObject)) Keyboard.ClearFocus();
         outgoing.IsHitTestVisible = false;
         _settingsScroller.IsHitTestVisible = false;
         HoldPageModules();
-        var exitShift = new TranslateTransform();
+        var exitShift = new TranslateTransform(0, outgoingShift?.Y ?? 0);
         outgoing.RenderTransform = exitShift;
-        var lift = SettingsMotion(outgoingShift?.Y ?? 0, -5, SettingsExitTime, EasingMode.EaseIn);
-        lift.FillBehavior = FillBehavior.HoldEnd;
-        exitShift.BeginAnimation(TranslateTransform.YProperty, lift);
+        SlideSettingsExit(exitShift, direction);
         var exit = SettingsMotion(outgoing.Opacity, 0, SettingsExitTime, EasingMode.EaseIn);
         exit.FillBehavior = FillBehavior.HoldEnd;
         _settingsExit = exit;
