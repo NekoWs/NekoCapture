@@ -48,11 +48,11 @@ public sealed partial class SettingsWindow : Window
                 label.Children.Add(note);
                 var boxes = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
                 var actions = new StackPanel { Orientation = Orientation.Horizontal };
-                var reset = Fluent.UiKeyAction("\uE72C", Loc.T(K.Settings.Reset), () =>
+                var reset = Fluent.UiKeyAction("reset", Loc.T(K.Settings.Reset), () =>
                 {
                     _settings.Mutate(settings => settings.EditorKeys.Remove(command.Id)); RefreshAll();
                 });
-                var add = Fluent.UiKeyAction("\uE710", Loc.T(K.Hotkeys.AddBinding), () => RenderRow(true));
+                var add = Fluent.UiKeyAction("plus", Loc.T(K.Hotkeys.AddBinding), () => RenderRow(true));
                 Grid.SetColumn(reset, 1); title.Children.Add(reset);
                 actions.Children.Add(add);
                 stack.Children.Add(Fluent.UiKeyRow(label, boxes, actions));

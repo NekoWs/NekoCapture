@@ -40,9 +40,9 @@ public sealed partial class SettingsWindow
             }
             finally { Sync(); panel.IsEnabled = true; }
         }
-        panel.Children.Add(ToggleRow("\uE7E8", Loc.T(K.Common.StartWithWindows), Loc.T(K.Settings.StartsNekoCaptureWhenYouSign),
+        panel.Children.Add(ToggleRow("startup", Loc.T(K.Common.StartWithWindows), Loc.T(K.Settings.StartsNekoCaptureWhenYouSign),
             _settings.Current.RunAtStartup, value => Apply(value, isElevated(), false), out setStartup));
-        panel.Children.Add(ToggleRow("\uE7EF", Loc.T(K.Common.RunAsAdministrator), Loc.T(K.Settings.RunAsAdministratorTip),
+        panel.Children.Add(ToggleRow("shield", Loc.T(K.Common.RunAsAdministrator), Loc.T(K.Settings.RunAsAdministratorTip),
             isElevated(), value => Apply(_settings.Current.RunAtStartup, value, true), out setAdmin));
         panel.Children.Add(status);
         panel.Loaded += (_, _) => { _settings.Changed += Sync; Sync(); };

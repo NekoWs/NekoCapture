@@ -22,7 +22,7 @@ public sealed partial class SettingsWindow
             quick.Children.Add(link);
         }
         panel.Children.Add(quick);
-        panel.Children.Add(SettingsEntry(Loc.T(K.Help.UsageGuide), Loc.T(K.SettingsNavigation.GuideHint), "\uE946",
+        panel.Children.Add(SettingsEntry(Loc.T(K.Help.UsageGuide), Loc.T(K.SettingsNavigation.GuideHint), "guide",
             () => HelpWindow.ShowOrFocus()));
     }
 }

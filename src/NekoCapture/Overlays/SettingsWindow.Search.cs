@@ -25,7 +25,7 @@ public sealed partial class SettingsWindow
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var icon = Fluent.Glyph("\uE721", 14, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, 8, 0);
+        var icon = Fluent.Vector("search", 14, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, 8, 0);
         icon.VerticalAlignment = VerticalAlignment.Center; grid.Children.Add(icon);
         var field = new Grid(); Grid.SetColumn(field, 1); grid.Children.Add(field);
         _settingsSearchBox = Fluent.Ui(new TextBox { Background = Brushes.Transparent, Foreground = Theme.TextBrush,
@@ -36,7 +36,7 @@ public sealed partial class SettingsWindow
         var placeholder = new TextBlock { Text = Loc.T(K.SettingsNavigation.Search), Foreground = Theme.TextDimBrush,
             FontSize = 12, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         field.Children.Add(_settingsSearchBox); field.Children.Add(placeholder);
-        var clear = AboutButton(K.SettingsNavigation.ClearSearch); clear.Content = Fluent.Glyph("\uE711", 11, Theme.TextDimBrush);
+        var clear = AboutButton(K.SettingsNavigation.ClearSearch); clear.Content = Fluent.Vector("close", 11, Theme.TextDimBrush);
         clear.Padding = new Thickness(4); clear.ToolTip = Loc.T(K.SettingsNavigation.ClearSearch);
         System.Windows.Automation.AutomationProperties.SetName(clear, Loc.T(K.SettingsNavigation.ClearSearch));
         var clearHost = new Border { Child = clear, ClipToBounds = true, Width = 0, Opacity = 0, Visibility = Visibility.Collapsed };
@@ -134,7 +134,7 @@ public sealed partial class SettingsWindow
             SaveSettingsScroll();
             ClosePalettePickers();
             CloseTrayIconPopup();
-            _settingsPages["search"] = new("search", null, "search", K.SettingsNavigation.Search, Str.Empty, "\uE721", _cat, _ => { });
+            _settingsPages["search"] = new("search", null, "search", K.SettingsNavigation.Search, Str.Empty, "search", _cat, _ => { });
         }
         var body = GetSettingsBody("search");
         var matches = FindSettingsMatches().ToArray();
@@ -145,7 +145,7 @@ public sealed partial class SettingsWindow
         foreach (var item in matches)
         {
             var page = _settingsPages[item.Page];
-            body.Children.Add(SettingsEntry(Loc.T(item.Title), item.Location, page.Glyph, () => OpenSettingsSearchResult(item)));
+            body.Children.Add(SettingsEntry(Loc.T(item.Title), item.Location, page.Icon, () => OpenSettingsSearchResult(item)));
         }
         if (matches.Length == 0)
         {

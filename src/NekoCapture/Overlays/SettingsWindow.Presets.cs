@@ -97,8 +97,8 @@ public sealed partial class SettingsWindow
             grid.Children.Insert(0, Keycaps.Row(chord, new KeycapTheme { Face = Theme.RowBg, Text = Theme.Text,
                 Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 9.5 }));
         });
-        var arrow = new TextBlock { Text = "\uE76C", FontFamily = new FontFamily("Segoe Fluent Icons"),
-            FontSize = 8, Foreground = Theme.TextDimBrush, Margin = new Thickness(4, 4, 4, 0) };
+        var arrow = Fluent.Vector("chevron-right", 9, Theme.TextDimBrush);
+        arrow.Margin = new Thickness(4, 0, 4, 0);
         Grid.SetColumn(arrow, 1); grid.Children.Add(arrow);
         var text = new TextBlock { Text = result, FontSize = 11, Foreground = Theme.TextBrush,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) };

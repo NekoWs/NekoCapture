@@ -21,10 +21,10 @@ public sealed partial class SettingsWindow
         {
             var selected = TrayMenuIcons.All.FirstOrDefault(icon => icon.Id == binding.MenuIcon);
             var content = new StackPanel { Orientation = Orientation.Horizontal };
-            content.Children.Add(Fluent.Glyph(TrayMenuIcons.Glyph(_settings.Current.Gestures, binding), 16, Theme.TextBrush));
+            content.Children.Add(Fluent.Vector(TrayMenuIcons.Resolve(_settings.Current.Gestures, binding), 16, Theme.TextBrush));
             content.Children.Add(new TextBlock { Text = Loc.T(selected?.Label ?? K.Triggers.AutoIcon), Foreground = Theme.TextBrush,
                 FontSize = 12.5, Margin = new Thickness(8, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
-            content.Children.Add(Fluent.Glyph(expanded ? "\uE70E" : "\uE70D", 10, Theme.TextDimBrush));
+            content.Children.Add(Fluent.Vector(expanded ? "chevron-up" : "chevron-down", 10, Theme.TextDimBrush));
             current.Content = content;
             System.Windows.Automation.AutomationProperties.SetName(current, Loc.T(K.Triggers.MenuIcon));
             foreach (var (id, button) in choices)
@@ -34,9 +34,9 @@ public sealed partial class SettingsWindow
                 button.Background = active ? Theme.RowBgBrush : Brushes.Transparent;
             }
         }
-        Button Choice(string id, string glyph, Str label, bool automatic = false)
+        Button Choice(string id, string iconId, Str label, bool automatic = false)
         {
-            var button = Fluent.Ui(new Button { Content = automatic ? null : Fluent.Glyph(glyph, 18, Theme.TextBrush),
+            var button = Fluent.Ui(new Button { Content = automatic ? null : Fluent.Vector(iconId, 18, Theme.TextBrush),
                 ToolTip = Loc.T(label), Tag = "settings-menu-icon-choice:" + id, MinWidth = 40, MinHeight = 40,
                 Margin = new Thickness(3), Padding = new Thickness(8), BorderThickness = new Thickness(1) });
             if (automatic)
@@ -61,7 +61,7 @@ public sealed partial class SettingsWindow
                 if (!expanded) return;
                 palette.Children.Add(Choice("", "", K.Triggers.AutoIcon, true));
                 var icons = new UniformGrid { Columns = 6, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 6) };
-                foreach (var icon in TrayMenuIcons.All) icons.Children.Add(Choice(icon.Id, icon.Glyph, icon.Label));
+                foreach (var icon in TrayMenuIcons.All) icons.Children.Add(Choice(icon.Id, icon.Icon, icon.Label));
                 palette.Children.Add(icons); Refresh();
             });
         };

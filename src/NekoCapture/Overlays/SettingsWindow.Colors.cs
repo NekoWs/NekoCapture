@@ -69,7 +69,7 @@ public sealed partial class SettingsWindow
         inspector.Children.Add(_paletteSelectedSwatch);
         _paletteSelectedName = new TextBlock { FontSize = 12, Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(_paletteSelectedName, 1); inspector.Children.Add(_paletteSelectedName);
-        _paletteReset = Fluent.IconButton("\uE72C", Loc.T(K.Palette.RestoreColor), 30, 14, Theme.TextDimBrush);
+        _paletteReset = Fluent.VectorButton("reset", Loc.T(K.Palette.RestoreColor), 30, 14, Theme.TextDimBrush);
         _paletteReset.Tag = "palette-selected-reset";
         _paletteReset.Click += (_, _) => ResetPaletteSelection();
         Grid.SetColumn(_paletteReset, 2); inspector.Children.Add(_paletteReset);

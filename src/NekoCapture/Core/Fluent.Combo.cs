@@ -61,7 +61,7 @@ public static partial class Fluent
       <Canvas x:Name=""selectionRoll"" Visibility=""Collapsed""/>
     </Grid>";
         string xaml =
-            $@"<ControlTemplate TargetType=""ComboBox"" xmlns=""{XamlPres}"" xmlns:x=""{XamlX}"">
+            $@"<ControlTemplate TargetType=""ComboBox"" xmlns=""{XamlPres}"" xmlns:x=""{XamlX}"" xmlns:vector=""{VectorNamespace}"">
   <Grid>
     <Border x:Name=""root"" Background=""{hexCard}"" BorderBrush=""{hexField}"" BorderThickness=""1"" CornerRadius=""10""
         TextElement.Foreground=""{hexText}"">
@@ -73,8 +73,8 @@ public static partial class Fluent
           <ToggleButton.Template>
             <ControlTemplate TargetType=""ToggleButton"">
               <Border Background=""Transparent"" Padding=""9,9,9,9"">
-                <TextBlock Text=""&#xE70D;"" FontFamily=""Segoe Fluent Icons, Segoe MDL2 Assets""
-                    FontSize=""10"" Foreground=""{hexDim}"" VerticalAlignment=""Center"" HorizontalAlignment=""Right""/>
+                <vector:SvgIcon Icon=""chevron-down"" Size=""11"" Foreground=""{hexDim}""
+                    VerticalAlignment=""Center"" HorizontalAlignment=""Right"" IsHitTestVisible=""False""/>
               </Border>
             </ControlTemplate>
           </ToggleButton.Template>

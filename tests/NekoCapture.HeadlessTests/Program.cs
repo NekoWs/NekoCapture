@@ -16,6 +16,7 @@ static partial class Program
             ("behavior-events", TestBehaviorEvents),
             ("settings-storage", TestSettingsStorage),
             ("settings-disclosure", TestSettingsDisclosure),
+            ("svg-icons", TestSvgIcons),
             ("recording-fps", TestFps),
             ("frame-store", TestFrameStore),
             ("scroll-stitch", TestScrollStitch),

@@ -29,7 +29,7 @@ public sealed partial class SettingsWindow
             var hint = new TextBlock { Text = suffix, FontSize = 12, Foreground = Theme.TextDimBrush,
                 Margin = new Thickness(suffix.Length > 0 ? 8 : 0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(hint, 1); row.Children.Add(hint);
-            var rename = SettingsListAction("\uE70F", K.Hotkeys.RenameThisHotkey, () =>
+            var rename = SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () =>
                 host.Content = RenameBox(read(), value => { save(value.Trim()); ShowName(); }, ShowName));
             rename.Margin = new Thickness(4, 0, 0, 0);
             Grid.SetColumn(rename, 2); row.Children.Add(rename); host.Content = row;
@@ -37,11 +37,11 @@ public sealed partial class SettingsWindow
         ShowName(); return host;
     }
 
-    private static Button SettingsListAction(string glyph, Str title, Action invoke)
+    private static Button SettingsListAction(string iconId, Str title, Action invoke)
     {
         var button = Fluent.Ui(new Button
         {
-            Content = Fluent.Glyph(glyph, 12, Theme.TextDimBrush), ToolTip = Loc.T(title),
+            Content = Fluent.Vector(iconId, 12, Theme.TextDimBrush), ToolTip = Loc.T(title),
             Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
             FocusVisualStyle = null, Width = 28, Height = 28, Padding = new Thickness(0),
         });
@@ -71,7 +71,7 @@ public sealed partial class SettingsWindow
         var cfg = _settings.Current.Gestures;
         var flow = cfg.Graph.Flow(binding.EntryId);
         string summary = flow == null ? Loc.T(K.Behaviors.Empty) : Loc.F(K.Hotkeys.ConnectedBehavior, cfg.FlowName(flow));
-        var entry = SettingsEntry(HotkeyDisplayName(binding), summary, "\uE765", () => OpenSettingsBinding(binding));
+        var entry = SettingsEntry(HotkeyDisplayName(binding), summary, "keyboard", () => OpenSettingsBinding(binding));
         entry.Tag = "settings-overview";
         var label = (StackPanel)((Grid)entry.Content).Children[1]; label.Children.RemoveAt(0);
         var name = SettingsOverviewName(() => HotkeyDisplayName(binding), value =>
@@ -84,7 +84,7 @@ public sealed partial class SettingsWindow
         label.Children.Add(caps);
         var actions = SettingsOverviewActions(entry);
         void PaintEnabled() => label.Opacity = binding.Enabled ? 1 : 0.60;
-        var delete = SettingsListAction("\uE74D", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding));
+        var delete = SettingsListAction("trash", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding));
         delete.Tag = "settings-hotkey-delete:" + binding.Id;
         var enabled = EnableSwitch(binding, PaintEnabled); enabled.Tag = "settings-hotkey-enabled:" + binding.Id;
         actions.Children.Add(enabled); actions.Children.Add(delete);
@@ -115,7 +115,7 @@ public sealed partial class SettingsWindow
         string[] steps = flow.Steps.Select(id => cfg.Graph.Node(id)).OfType<BehaviorNode>()
             .Select(node => GestureActions.LabelOf(node.Action)).ToArray();
         string summary = steps.Length == 0 ? Loc.T(K.Hotkeys.ChainEmptyHint) : string.Join(" → ", steps);
-        var entry = SettingsEntry(cfg.FlowName(flow), summary, "\uE7A8", () => OpenSettingsFlow(flow.Id));
+        var entry = SettingsEntry(cfg.FlowName(flow), summary, "workflow", () => OpenSettingsFlow(flow.Id));
         entry.Tag = "settings-overview";
         var label = (StackPanel)((Grid)entry.Content).Children[1]; label.Children.RemoveAt(0);
         label.Children.Insert(0, SettingsOverviewName(() => cfg.FlowName(flow), value =>
@@ -124,7 +124,7 @@ public sealed partial class SettingsWindow
             AutomationProperties.SetName(entry, cfg.FlowName(flow));
         }));
         var actions = SettingsOverviewActions(entry);
-        var delete = SettingsListAction("\uE74D", K.Behaviors.Delete, () =>
+        var delete = SettingsListAction("trash", K.Behaviors.Delete, () =>
         {
             cfg.Graph.Flows.Remove(flow); _behaviorPath.Clear(); _behaviorFlow = "";
             CommitBehaviorGraph(); RebuildHotkeys(); RenderBehaviors();

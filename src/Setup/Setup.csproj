@@ -50,10 +50,12 @@
     <Compile Include="..\NekoCapture\Core\Fluent.cs" Link="Shared\Fluent.cs" />
     <Compile Include="..\NekoCapture\Core\Fluent.ThemeFade.cs" Link="Shared\Fluent.ThemeFade.cs" />
     <Compile Include="..\NekoCapture\Core\Fluent.Controls.cs" Link="Shared\Fluent.Controls.cs" />
+    <Compile Include="..\NekoCapture\Core\Fluent.Vector.cs" Link="Shared\Fluent.Vector.cs" />
     <Compile Include="..\NekoCapture\Core\Fluent.Ui.cs" Link="Shared\Fluent.Ui.cs" />
     <Compile Include="..\NekoCapture\Core\Fluent.Ui.Templates.cs" Link="Shared\Fluent.Ui.Templates.cs" />
     <Compile Include="..\NekoCapture\Core\Fluent.Color.cs" Link="Shared\Fluent.Color.cs" />
     <Compile Include="..\NekoCapture\Core\Fluent.Styles.cs" Link="Shared\Fluent.Styles.cs" />
+    <EmbeddedResource Include="..\..\assets\interface-icons.svg" LogicalName="NekoCapture.interface-icons.svg" />
   </ItemGroup>
 
   <!-- 发行构建由 publish-release.ps1 传入载荷路径；本地直接 build 时缺省，

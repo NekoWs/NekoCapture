@@ -21,7 +21,7 @@ public sealed partial class SettingsWindow
     private void OpenSettingsBinding(GestureBindingDto binding, Action<StackPanel>? afterLayout = null)
     {
         string id = "binding:" + binding.Id;
-        _settingsPages[id] = new(id, "hotkeys", "hotkeys", K.Hotkeys.Shortcut, Str.Empty, "\uE765", 0,
+        _settingsPages[id] = new(id, "hotkeys", "hotkeys", K.Hotkeys.Shortcut, Str.Empty, "keyboard", 0,
             panel => BuildSettingsBindingDetail(panel, binding), () => HotkeyDisplayName(binding));
         NavigateSettings(id, true, afterLayout);
     }

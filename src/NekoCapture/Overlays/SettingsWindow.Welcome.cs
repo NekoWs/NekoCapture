@@ -13,6 +13,6 @@ public sealed partial class SettingsWindow
             (3.0, Str.Empty), (5.0, Str.Empty), (10.0, Str.Empty), (15.0, Str.Empty), (30.0, Str.Empty),
         }, () => _settings.Current.WelcomeToastSeconds, 60, -1, "", Loc.T(K.Settings.WelcomeDurationHint),
             value => _settings.Mutate(settings => settings.WelcomeToastSeconds = Math.Clamp(value, 1, 60)));
-        return DurationRow("\uE916", Loc.T(K.Settings.WelcomeDurationHint), Loc.T(K.Settings.WelcomeDuration), field);
+        return DurationRow("timer", Loc.T(K.Settings.WelcomeDurationHint), Loc.T(K.Settings.WelcomeDuration), field);
     }
 }

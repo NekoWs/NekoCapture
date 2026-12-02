@@ -19,7 +19,7 @@ public sealed partial class SettingsWindow : Window
 {
     #region 滑杆行：名称常显 + 整宽滑杆
 
-    FrameworkElement SliderRow(string glyph, string label, string tip, double min, double max, double tick, double val,
+    FrameworkElement SliderRow(string iconId, string label, string tip, double min, double max, double tick, double val,
         Func<double, string> fmt, Action<double> onChange)
     {
         // 两行式：首行 [图标][名称][当前值]，次行整宽滑杆（名称常显，不依赖悬停）
@@ -28,7 +28,7 @@ public sealed partial class SettingsWindow : Window
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(IconText(glyph, tip));
+        head.Children.Add(SettingIcon(iconId, tip));
         var lbl = new TextBlock
         {
             Text = label,
@@ -75,10 +75,10 @@ public sealed partial class SettingsWindow : Window
 
     #region 开关行与保存位置、录制格式选择行
 
-    FrameworkElement ToggleRow(string glyph, string label, string tip, bool initial, Action<bool> onChange)
-        => ToggleRow(glyph, label, tip, initial, onChange, out _);
+    FrameworkElement ToggleRow(string iconId, string label, string tip, bool initial, Action<bool> onChange)
+        => ToggleRow(iconId, label, tip, initial, onChange, out _);
 
-    FrameworkElement ToggleRow(string glyph, string label, string tip, bool initial, Action<bool> onChange, out Action<bool> setValue)
+    FrameworkElement ToggleRow(string iconId, string label, string tip, bool initial, Action<bool> onChange, out Action<bool> setValue)
     {
         var g = Row();
         // 整行可点，与手势编辑器开关同一命中范围：Grid 底色为 null 时空白处不参与命中测试，
@@ -87,7 +87,7 @@ public sealed partial class SettingsWindow : Window
         g.Cursor = Cursors.Hand;
         g.ToolTip = tip;
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 开关列
-        g.Children.Add(IconText(glyph, tip));
+        g.Children.Add(SettingIcon(iconId, tip));
         var lbl = new TextBlock
         {
             Text = label,
@@ -171,7 +171,7 @@ public sealed partial class SettingsWindow : Window
     {
         var g = Row();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 图标按钮列
-        g.Children.Add(IconText("\uE838", Loc.T(K.Settings.SaveFolderAutoSavedCopies)));
+        g.Children.Add(SettingIcon("folder", Loc.T(K.Settings.SaveFolderAutoSavedCopies)));
 
         var box = Fluent.Ui(new TextBox
         {
@@ -215,7 +215,7 @@ public sealed partial class SettingsWindow : Window
         };
         Grid.SetColumn(field, 1);
         g.Children.Add(field);
-        var browse = Fluent.IconButton("\uE8B7", Loc.T(K.Settings.Change), 30, 14);
+        var browse = Fluent.VectorButton("folder-open", Loc.T(K.Settings.Change), 30, 14);
         Grid.SetColumn(browse, 2);
         g.Children.Add(browse);
 
@@ -277,7 +277,7 @@ public sealed partial class SettingsWindow : Window
 
     FrameworkElement RecordFormatRow()
     {
-        var g = ChipRow("\uE786", Loc.T(K.Settings.TheFormatTheEditorS), Loc.T(K.Settings.RecordingFormat));
+        var g = ChipRow("video-format", Loc.T(K.Settings.TheFormatTheEditorS), Loc.T(K.Settings.RecordingFormat));
         var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(chips, 2);
         var cur = _settings.Current.RecordFormat;
@@ -326,7 +326,7 @@ public sealed partial class SettingsWindow : Window
     /// 默认白——投影是半透明黑，铺在白底上才读得出阴影，铺在黑底上整圈就消失了。</summary>
     FrameworkElement MatteColorRow()
     {
-        var g = ChipRow("\uE790", Loc.T(K.Settings.FillsTheShadowBandFor), Loc.T(K.Settings.BorderFillColor));
+        var g = ChipRow("ink-drop", Loc.T(K.Settings.FillsTheShadowBandFor), Loc.T(K.Settings.BorderFillColor));
         var chip = new Border
         {
             Width = 46,
@@ -430,28 +430,24 @@ public sealed partial class SettingsWindow : Window
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(32, 2, 4, 4),
     };
-    static TextBlock IconText(string glyph, string tip) => new()
+    static Border SettingIcon(string icon, string tip) => new()
     {
-        Text = glyph,
-        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"),
-        FontSize = 16,
-        Foreground = Theme.TextBrush,
-        VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(4, 0, 14, 0),
-        ToolTip = tip,
+        Child = Fluent.Vector(icon, 17, Theme.TextBrush),
+        Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(4, 0, 14, 0), ToolTip = tip,
     };
 
     /// <summary>芯片行的行首：图标 + 标签，并补上第三列（芯片列）的 Auto 宽度声明。
     /// 芯片列用 Auto 而非 Star，芯片才能整体靠右贴齐、宽度随内容伸缩。</summary>
-    /// <param name="glyph">Segoe Fluent Icons 的 PUA 字形。</param>
+    /// <param name="iconId">SVG 符号标识。</param>
     /// <param name="iconTip">图标 tooltip，写明这一行存在的理由。</param>
     /// <param name="label">行标签文字。</param>
     /// <returns>已放好图标（第 0 列）与标签（第 1 列）的行容器；芯片 StackPanel 由调用方放进第 2 列。</returns>
-    static Grid ChipRow(string glyph, string iconTip, string label)
+    static Grid ChipRow(string iconId, string iconTip, string label)
     {
         var g = Row();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 芯片列
-        g.Children.Add(IconText(glyph, iconTip));
+        g.Children.Add(SettingIcon(iconId, iconTip));
         var lbl = new TextBlock
         {
             Text = label,

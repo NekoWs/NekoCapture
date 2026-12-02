@@ -22,17 +22,37 @@ public static partial class Fluent
     /// <returns>不可聚焦（Focusable=false）的按钮，不会抢走画布焦点。</returns>
     public static Button IconButton(string glyph, string tip, double size, double fontSize = 15, Brush? fg = null)
     {
+        var button = CreateIconButton(glyph, tip, size, fg);
+        button.FontFamily = IconFont;
+        button.FontSize = fontSize;
+        return button;
+    }
+
+    /// <summary>创建带悬停和按压动画的 SVG 图标按钮。</summary>
+    /// <param name="icon">SVG 符号标识。</param>
+    /// <param name="tip">按钮说明。</param>
+    /// <param name="size">按钮边长，单位为 DIP。</param>
+    /// <param name="iconSize">图标画布边长，单位为 DIP。</param>
+    /// <param name="foreground">指定笔色，空值使用主题正文色。</param>
+    /// <returns>可直接用于工具条的图标按钮。</returns>
+    internal static Button VectorButton(string icon, string tip, double size, double iconSize = 15, Brush? foreground = null)
+    {
+        var button = CreateIconButton(Vector(icon, iconSize), tip, size, foreground);
+        System.Windows.Automation.AutomationProperties.SetName(button, tip);
+        return button;
+    }
+
+    private static Button CreateIconButton(object content, string tip, double size, Brush? foreground)
+    {
         var b = new Button
         {
-            Content = glyph,
+            Content = content,
             Focusable = false,
             ToolTip = tip,
             Width = size,
             Height = size,
             Margin = new Thickness(2),
-            FontFamily = IconFont,
-            FontSize = fontSize,
-            Foreground = fg ?? Theme.TextBrush,
+            Foreground = foreground ?? Theme.TextBrush,
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
             Template = IconButtonTemplate(),
@@ -115,6 +135,20 @@ public static partial class Fluent
     /// <returns>条带 Border 与关闭按钮；条带须再经 <see cref="InstallCaptionDrag"/> 才成为原生拖窗区。</returns>
     public static (Border bar, Button close) TitleBar(string glyph, string title, string closeTip)
     {
+        var icon = new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = 15, Foreground = Theme.AccentBrush };
+        return BuildTitleBar(icon, title, IconButton("\uE711", closeTip, 32, 14));
+    }
+
+    /// <summary>创建带 SVG 标题图标和关闭按钮的窗口标题栏。</summary>
+    /// <param name="icon">标题图标的 SVG 标识。</param>
+    /// <param name="title">窗口标题。</param>
+    /// <param name="closeTip">关闭按钮说明。</param>
+    /// <returns>标题栏与关闭按钮。</returns>
+    internal static (Border bar, Button close) VectorTitleBar(string icon, string title, string closeTip) =>
+        BuildTitleBar(Vector(icon, 16, Theme.AccentBrush), title, VectorButton("close", closeTip, 32, 15));
+
+    private static (Border bar, Button close) BuildTitleBar(FrameworkElement icon, string title, Button close)
+    {
         var bar = new Border
         {
             Height = TitleBarHeight,
@@ -126,12 +160,9 @@ public static partial class Fluent
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.Children.Add(new TextBlock
-        {
-            Text = glyph, FontFamily = IconFont, FontSize = 15,
-            Foreground = Theme.AccentBrush,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0),
-        });
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        icon.Margin = new Thickness(0, 0, 9, 0);
+        grid.Children.Add(icon);
         var title1 = new TextBlock
         {
             Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold,
@@ -139,7 +170,6 @@ public static partial class Fluent
         };
         Grid.SetColumn(title1, 1);
         grid.Children.Add(title1);
-        var close = IconButton("\uE711", closeTip, 32, 14);
         // 关闭按钮上下各留一档：32 方的按钮加 2px 外边距正好等于 36 的条带高，悬停高亮会顶到条带上下沿。
         // 收窄到 28 并居中，高亮块四周留出空隙，与 Windows 标题栏按钮的留白一致。
         close.Height = 28;

@@ -64,9 +64,9 @@ public sealed partial class TrayService
         anchor.Resources[SystemParameters.MenuPopupAnimationKey] = PopupAnimation.None;
         _menu = menu; _menuAnchor = anchor; _menuEnglish = Loc.IsEnglish;
 
-        void Item(string label, string glyph, Action action, bool enabled = true)
+        void Item(string label, string icon, Action action, bool enabled = true)
         {
-            var item = new MenuItem { Header = label, IsEnabled = enabled, Icon = Fluent.Glyph(glyph, 15, Theme.TextDimBrush) };
+            var item = new MenuItem { Header = label, IsEnabled = enabled, Icon = Fluent.Vector(icon, 16, Theme.TextDimBrush) };
             item.Click += (_, _) => { menu.IsOpen = false; ResidentBridge.RunTrayAction(action); };
             menu.Items.Add(item);
         }
@@ -75,12 +75,12 @@ public sealed partial class TrayService
         {
             var flow = config.Graph.Flow(binding.EntryId);
             string label = binding.Name.Length > 0 ? binding.Name : flow == null ? Loc.T(K.Triggers.TrayMenu) : config.FlowName(flow);
-            Item(label, TrayMenuIcons.Glyph(config, binding), () => TriggerExecution.Run(_host, binding.Id),
+            Item(label, TrayMenuIcons.Resolve(config, binding), () => TriggerExecution.Run(_host, binding.Id),
                 config.Enabled && binding.Enabled && flow is { Steps.Count: > 0 } && config.Graph.IsValid(binding.EntryId));
         }
         if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-        Item(Loc.T(K.Common.Settings), "\uE713", OpenSettings);
-        Item(Loc.T(K.Tray.Exit), "\uE8BB", () => { ResidentBridge.RetireHost(); Dispose(); Application.Current?.Shutdown(); });
+        Item(Loc.T(K.Common.Settings), "settings", OpenSettings);
+        Item(Loc.T(K.Tray.Exit), "sign-out", () => { ResidentBridge.RetireHost(); Dispose(); Application.Current?.Shutdown(); });
 
         menu.PlacementTarget = anchor; menu.Placement = PlacementMode.MousePoint;
         WatchMenu(menu, anchor);

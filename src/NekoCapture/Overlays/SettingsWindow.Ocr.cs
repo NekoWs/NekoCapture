@@ -12,7 +12,7 @@ public sealed partial class SettingsWindow
 {
     void BuildOcrSettings(StackPanel panel)
     {
-        var row = ChipRow("\uE8C1", Loc.T(K.Ocr.EngineDescription), Loc.T(K.Ocr.Engine));
+        var row = ChipRow("recognize-text", Loc.T(K.Ocr.EngineDescription), Loc.T(K.Ocr.Engine));
         var combo = Fluent.Ui(new ComboBox { HorizontalAlignment = HorizontalAlignment.Right });
         combo.Items.Add(new ComboBoxItem { Content = Loc.T(K.Ocr.SystemEngine), Tag = OcrService.SystemEngine });
         foreach (var model in OcrModelComponent.All)
@@ -20,7 +20,7 @@ public sealed partial class SettingsWindow
         combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == _settings.Current.OcrEngine)
             ?? combo.Items[0];
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var uninstall = Fluent.IconButton("\uE74D", Loc.T(K.Ocr.Uninstall), 28);
+        var uninstall = Fluent.VectorButton("trash", Loc.T(K.Ocr.Uninstall), 28);
         uninstall.Tag = "ocr-model-uninstall";
         uninstall.VerticalAlignment = VerticalAlignment.Center;
         ToolTipService.SetShowOnDisabled(uninstall, true);

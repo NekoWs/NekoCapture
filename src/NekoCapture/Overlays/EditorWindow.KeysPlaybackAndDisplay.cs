@@ -179,7 +179,7 @@ public sealed partial class EditorWindow : Window
         UpdatePlaybackInterval();
         if (_bPlay != null)
         {
-            _bPlay.Content = _playing ? "" : "";
+            if (_bPlay.Content is SvgIcon icon) icon.Icon = _playing ? "pause" : "play";
             Fluent.HighlightBtn(_bPlay, _playing);
         }
         Trace.Log($"play={_playing}");

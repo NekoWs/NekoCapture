@@ -9,7 +9,7 @@ namespace NekoCapture.Overlays;
 /// <summary>搜索框焦点、占位文字和清空按钮的连续状态过渡。</summary>
 public sealed partial class SettingsWindow
 {
-    private Action<bool> WireSettingsSearchMotion(Border frame, TextBlock icon, TextBlock placeholder, Border clear)
+    private Action<bool> WireSettingsSearchMotion(Border frame, SvgIcon icon, TextBlock placeholder, Border clear)
     {
         var stroke = new SolidColorBrush(Theme.StrokeField);
         var fill = new SolidColorBrush(Theme.CardBg);

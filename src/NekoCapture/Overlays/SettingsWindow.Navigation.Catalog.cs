@@ -9,7 +9,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class SettingsWindow
 {
     private sealed record SettingsPage(string Id, string? Parent, string Root, Str Title, Str Summary,
-        string Glyph, int Category, Action<StackPanel> Build, Func<string>? Name = null)
+        string Icon, int Category, Action<StackPanel> Build, Func<string>? Name = null)
     {
         /// <summary>当前语言或用户自定义的页名。</summary>
         public string Label => Name?.Invoke() ?? Loc.T(Title);
@@ -60,62 +60,62 @@ public sealed partial class SettingsWindow
 
     private void InitializeSettingsCatalog()
     {
-        void Page(string id, string? parent, string root, Str title, Str summary, string glyph, int category,
+        void Page(string id, string? parent, string root, Str title, Str summary, string iconId, int category,
             Action<StackPanel> build, Func<string>? name = null)
         {
-            _settingsPages[id] = new(id, parent, root, title, summary, glyph, category, build, name);
+            _settingsPages[id] = new(id, parent, root, title, summary, iconId, category, build, name);
             if (!_settingsTabsOf.TryGetValue(root, out var list)) _settingsTabsOf[root] = list = new();
             if (id != "flow" && !list.Contains(id)) list.Add(id);   // 行为详情不是分页条上的兄弟页
         }
-        Page("overview", null, "overview", K.SettingsNavigation.Overview, Str.Empty, "\uE80F", -1, BuildSettingsOverview);
-        Page("hotkeys", null, "hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.HotkeysHint, "\uE765", 0, BuildHotkeys);
-        Page("presets", "hotkeys", "hotkeys", K.SettingsNavigation.Presets, K.SettingsNavigation.PresetsHint, "\uE8A5", 0,
+        Page("overview", null, "overview", K.SettingsNavigation.Overview, Str.Empty, "home", -1, BuildSettingsOverview);
+        Page("hotkeys", null, "hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.HotkeysHint, "keyboard", 0, BuildHotkeys);
+        Page("presets", "hotkeys", "hotkeys", K.SettingsNavigation.Presets, K.SettingsNavigation.PresetsHint, "presets", 0,
             p => p.Children.Add(BuildBehaviorPresets()));
-        Page("ui-keys", "hotkeys", "hotkeys", K.SettingsNavigation.UiKeys, K.SettingsNavigation.UiKeysHint, "\uE765", 0, BuildInterfaceKeys);
-        Page("behaviors", "hotkeys", "hotkeys", K.Behaviors.Title, K.SettingsNavigation.SharedHint, "\uE7A8", 1, BuildSharedBehaviorList);
-        Page("flow", "behaviors", "hotkeys", K.SettingsNavigation.Execute, K.SettingsNavigation.ExecuteHint, "\uE7A8", 1, p =>
+        Page("ui-keys", "hotkeys", "hotkeys", K.SettingsNavigation.UiKeys, K.SettingsNavigation.UiKeysHint, "keyboard", 0, BuildInterfaceKeys);
+        Page("behaviors", "hotkeys", "hotkeys", K.Behaviors.Title, K.SettingsNavigation.SharedHint, "workflow", 1, BuildSharedBehaviorList);
+        Page("flow", "behaviors", "hotkeys", K.SettingsNavigation.Execute, K.SettingsNavigation.ExecuteHint, "workflow", 1, p =>
         {
             BuildBehaviors(p);
             if (_behaviorHeader != null) _behaviorHeader.Visibility = System.Windows.Visibility.Collapsed;
         }, () => _settings.Current.Gestures.Graph.Flow(_behaviorFlow) is { } flow
             ? _settings.Current.Gestures.FlowName(flow) : Loc.T(K.Behaviors.Title));
-        Page("tray", null, "tray", K.Tray.Title, K.SettingsNavigation.TrayHint, "\uE7B8", 11, BuildTrayPage);
-        Page("selection", null, "capture", K.SettingsNavigation.Selection, K.SettingsNavigation.SelectionHint, "\uE7A8", 2, BuildSelectionSettings);
-        Page("feedback", "selection", "capture", K.SettingsNavigation.Feedback, K.SettingsNavigation.FeedbackHint, "\uE946", 2, BuildCaptureFeedback);
-        Page("editing", "selection", "capture", K.SettingsNavigation.Editing, K.SettingsNavigation.EditingHint, "\uE70F", 5, p =>
+        Page("tray", null, "tray", K.Tray.Title, K.SettingsNavigation.TrayHint, "tray", 11, BuildTrayPage);
+        Page("selection", null, "capture", K.SettingsNavigation.Selection, K.SettingsNavigation.SelectionHint, "crop", 2, BuildSelectionSettings);
+        Page("feedback", "selection", "capture", K.SettingsNavigation.Feedback, K.SettingsNavigation.FeedbackHint, "feedback", 2, BuildCaptureFeedback);
+        Page("editing", "selection", "capture", K.SettingsNavigation.Editing, K.SettingsNavigation.EditingHint, "edit", 5, p =>
         {
-            p.Children.Add(ToggleRow("\uEDD7", Loc.T(K.Settings.RememberTheLastToolColor), Loc.T(K.Settings.ClosingTheEditorRemembers),
+            p.Children.Add(ToggleRow("palette", Loc.T(K.Settings.RememberTheLastToolColor), Loc.T(K.Settings.ClosingTheEditorRemembers),
                 _settings.Current.RememberEditorTools, v => _settings.Mutate(s => s.RememberEditorTools = v)));
             Cardify(p);
         });
-        Page("ocr", "selection", "capture", K.SettingsNavigation.Recognition, K.SettingsNavigation.OcrHint, "\uE8C1", 5, p =>
+        Page("ocr", "selection", "capture", K.SettingsNavigation.Recognition, K.SettingsNavigation.OcrHint, "recognize-text", 5, p =>
         {
             BuildOcrSettings(p);
-            p.Children.Add(ToggleRow("\uE8C1", Loc.T(K.Settings.ShowTheResultWindowAfter), Loc.T(K.Settings.AfterASuccessfulRecognition),
+            p.Children.Add(ToggleRow("recognize-text", Loc.T(K.Settings.ShowTheResultWindowAfter), Loc.T(K.Settings.AfterASuccessfulRecognition),
                 _settings.Current.OcrShowResult, v => _settings.Mutate(s => s.OcrShowResult = v)));
             Cardify(p);
         });
-        Page("pin", "selection", "capture", K.Common.Pin, K.SettingsNavigation.PinHint, "\uE718", 6, p =>
+        Page("pin", "selection", "capture", K.Common.Pin, K.SettingsNavigation.PinHint, "pin", 6, p =>
         {
-            p.Children.Add(ToggleRow("\uE718", Loc.T(K.Settings.PinSnapping), Loc.T(K.Settings.DraggingAPinSnapsIt),
+            p.Children.Add(ToggleRow("pin", Loc.T(K.Settings.PinSnapping), Loc.T(K.Settings.DraggingAPinSnapsIt),
                 _settings.Current.PinSnapEdges, v => _settings.Mutate(s => s.PinSnapEdges = v)));
             Cardify(p);
         });
-        Page("files", "selection", "capture", K.SettingsNavigation.Files, K.SettingsNavigation.FilesHint, "\uE74E", 4, p =>
+        Page("files", "selection", "capture", K.SettingsNavigation.Files, K.SettingsNavigation.FilesHint, "folder", 4, p =>
         {
             p.Children.Add(UiNote(Loc.T(K.SettingsNavigation.SharedFiles)));
-            p.Children.Add(ToggleRow("\uE74E", Loc.T(K.Settings.AutoSaveACopy), Loc.T(K.Settings.AfterACaptureOnTop),
+            p.Children.Add(ToggleRow("save", Loc.T(K.Settings.AutoSaveACopy), Loc.T(K.Settings.AfterACaptureOnTop),
                 _settings.Current.AutoSaveCopy, v => _settings.Mutate(s => s.AutoSaveCopy = v)));
             p.Children.Add(PathRow()); Cardify(p);
         });
-        Page("record-start", null, "record", K.Common.RecordStartLabel, K.SettingsNavigation.RecordStartHint, "\uE768", 3, p =>
+        Page("record-start", null, "record", K.Common.RecordStartLabel, K.SettingsNavigation.RecordStartHint, "start-recording", 3, p =>
         {
-            p.Children.Add(ToggleRow("\uE768", Loc.T(K.Settings.StartRecordingAfterSelecting), Loc.T(K.Settings.StartRecordingAfterSelectingTip),
+            p.Children.Add(ToggleRow("start-recording", Loc.T(K.Settings.StartRecordingAfterSelecting), Loc.T(K.Settings.StartRecordingAfterSelectingTip),
                 _settings.Current.RecordNeedsStartClick, v => _settings.Mutate(s => s.RecordNeedsStartClick = v)));
             Cardify(p);
         });
-        Page("record-quality", "record-start", "record", K.SettingsNavigation.Quality, K.SettingsNavigation.QualityHint, "\uEC4A", 3, BuildRecordingQuality);
-        Page("record-export", "record-start", "record", K.SettingsNavigation.Export, K.SettingsNavigation.ExportHint, "\uE74E", 3, p =>
+        Page("record-quality", "record-start", "record", K.SettingsNavigation.Quality, K.SettingsNavigation.QualityHint, "speed", 3, BuildRecordingQuality);
+        Page("record-export", "record-start", "record", K.SettingsNavigation.Export, K.SettingsNavigation.ExportHint, "export", 3, p =>
         {
             p.Children.Add(RecordFormatRow()); Cardify(p);
             p.Children.Add(SectionHeader(Loc.T(K.Common.VideoComponent)));
@@ -125,32 +125,32 @@ public sealed partial class SettingsWindow
             Cardify(p);
             p.Children.Add(SettingsPageEntry("files"));
         });
-        Page("record-feedback", "record-start", "record", K.SettingsNavigation.RecordFeedback, K.SettingsNavigation.RecordFeedbackHint, "\uE714", 3, BuildRecordingFeedback);
-        Page("theme", null, "appearance", K.SettingsNavigation.Theme, K.SettingsNavigation.ThemeHint, "\uE793", 7, p =>
+        Page("record-feedback", "record-start", "record", K.SettingsNavigation.RecordFeedback, K.SettingsNavigation.RecordFeedbackHint, "video", 3, BuildRecordingFeedback);
+        Page("theme", null, "appearance", K.SettingsNavigation.Theme, K.SettingsNavigation.ThemeHint, "sun", 7, p =>
         { p.Children.Add(ThemeRow()); p.Children.Add(LanguageRow()); Cardify(p); });
-        Page("palette", "theme", "appearance", K.Common.Palette, K.SettingsNavigation.PaletteHint, "\uE790", 8, BuildPalette);
-        Page("colors", "theme", "appearance", K.SettingsNavigation.Colors, K.SettingsNavigation.ColorsHint, "\uE790", 8, BuildCustomColors);
-        Page("startup", null, "system", K.SettingsNavigation.Startup, K.SettingsNavigation.StartupHint, "\uE713", 9, p =>
+        Page("palette", "theme", "appearance", K.Common.Palette, K.SettingsNavigation.PaletteHint, "palette", 8, BuildPalette);
+        Page("colors", "theme", "appearance", K.SettingsNavigation.Colors, K.SettingsNavigation.ColorsHint, "ink-drop", 8, BuildCustomColors);
+        Page("startup", null, "system", K.SettingsNavigation.Startup, K.SettingsNavigation.StartupHint, "settings", 9, p =>
         {
             p.Children.Add(StartupOptions());
             Cardify(p);
         });
-        Page("welcome", "startup", "system", K.Settings.StartupNotification, K.SettingsNavigation.WelcomeHint, "\uE946", 9, p =>
+        Page("welcome", "startup", "system", K.Settings.StartupNotification, K.SettingsNavigation.WelcomeHint, "bell", 9, p =>
         {
-            p.Children.Add(ToggleRow("\uE946", Loc.T(K.Settings.StartupNotification), Loc.T(K.Settings.AfterStartupANoticeAppears),
+            p.Children.Add(ToggleRow("bell", Loc.T(K.Settings.StartupNotification), Loc.T(K.Settings.AfterStartupANoticeAppears),
                 _settings.Current.StartupToast, v => _settings.Mutate(s => s.StartupToast = v)));
-            p.Children.Add(ToggleRow("\uE765", Loc.T(K.Settings.ShowTheKeysInTheReady), Loc.T(K.Settings.TheReadyCardLists),
+            p.Children.Add(ToggleRow("keyboard", Loc.T(K.Settings.ShowTheKeysInTheReady), Loc.T(K.Settings.TheReadyCardLists),
                 _settings.Current.WelcomeShowsHotkeys, v => _settings.Mutate(s => s.WelcomeShowsHotkeys = v)));
             p.Children.Add(WelcomeDurationRow());
             Cardify(p);
         });
-        Page("about", null, "about", K.About.Title, Str.Empty, "\uE946", 10, BuildAbout);
-        Page("updates", "about", "about", K.Updates.Software, K.SettingsNavigation.UpdatesHint, "\uE946", 10, p =>
+        Page("about", null, "about", K.About.Title, Str.Empty, "info", 10, BuildAbout);
+        Page("updates", "about", "about", K.Updates.Software, K.SettingsNavigation.UpdatesHint, "update", 10, p =>
         {
             p.Children.Add(AboutCard(AboutUpdateOptions()));
             p.Children.Add(AboutCard(AutoUpdateOption()));
         });
-        Page("project", "about", "about", K.SettingsNavigation.Project, K.SettingsNavigation.ProjectHint, "\uE8A5", 10, BuildAboutProject);
+        Page("project", "about", "about", K.SettingsNavigation.Project, K.SettingsNavigation.ProjectHint, "license", 10, BuildAboutProject);
         InitializeSettingsSearch();
     }
 }

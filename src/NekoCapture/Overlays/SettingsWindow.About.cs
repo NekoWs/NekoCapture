@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using NekoCapture.Core;
 using NekoCapture.Services;
 using NekoCapture.Updates;
@@ -27,11 +26,9 @@ public sealed partial class SettingsWindow
     {
         var product = new StackPanel { Margin = new Thickness(8, 12, 8, 22) };
         var identity = new StackPanel { Orientation = Orientation.Horizontal };
-        identity.Children.Add(new Image
-        {
-            Source = new BitmapImage(new Uri("pack://application:,,,/NekoCapture;component/Assets/NekoCapture.png")),
-            Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
-        });
+        var mark = Fluent.Vector("product-mark", 28, new SolidColorBrush(Color.FromRgb(0x49, 0xC0, 0xF2)));
+        mark.Margin = new Thickness(0, 0, 10, 0);
+        identity.Children.Add(mark);
         identity.Children.Add(new TextBlock { Text = Loc.T(K.About.Product), FontSize = 25, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush });
         product.Children.Add(identity);
         product.Children.Add(new TextBlock { Text = Loc.T(K.About.Description), Foreground = Theme.TextBrush, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(38, 6, 0, 0) });
@@ -67,7 +64,7 @@ public sealed partial class SettingsWindow
             label.Children.Add(new TextBlock { Text = Loc.T(text), Foreground = Theme.TextBrush, FontSize = 13 });
             label.Children.Add(new TextBlock { Text = detail, Foreground = Theme.TextDimBrush, FontSize = 11.5, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
             row.Children.Add(label);
-            var arrow = Fluent.Glyph("\uE76C", 12, Theme.TextDimBrush);
+            var arrow = Fluent.Vector("external-link", 14, Theme.TextDimBrush);
             arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Margin = new Thickness(14, 0, 0, 0);
             Grid.SetColumn(arrow, 1); row.Children.Add(arrow);
             button.Content = row;

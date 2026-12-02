@@ -34,12 +34,12 @@ public sealed partial class EditorWindow
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var transport = new StackPanel { Orientation = Orientation.Horizontal };
-        transport.Children.Add(CommandIcon("\uF8AC", K.Editor.BackOneSecond, "sec-prev", () => StepSeconds(-1)));
-        transport.Children.Add(CommandIcon("\uF08D", K.Editor.PreviousFrame, "frame-prev", () => Step(-1)));
-        _bPlay = CommandIcon("\uF5B0", K.Commands.PlayToggleName, "play-toggle", TogglePlay);
+        transport.Children.Add(CommandIcon("rewind-second", K.Editor.BackOneSecond, "sec-prev", () => StepSeconds(-1)));
+        transport.Children.Add(CommandIcon("previous-frame", K.Editor.PreviousFrame, "frame-prev", () => Step(-1)));
+        _bPlay = CommandIcon("play", K.Commands.PlayToggleName, "play-toggle", TogglePlay);
         transport.Children.Add(_bPlay);
-        transport.Children.Add(CommandIcon("\uF08F", K.Editor.NextFrame, "frame-next", () => Step(1)));
-        transport.Children.Add(CommandIcon("\uF8AD", K.Editor.ForwardOneSecond, "sec-next", () => StepSeconds(1)));
+        transport.Children.Add(CommandIcon("next-frame", K.Editor.NextFrame, "frame-next", () => Step(1)));
+        transport.Children.Add(CommandIcon("forward-second", K.Editor.ForwardOneSecond, "sec-next", () => StepSeconds(1)));
         toolbar.Children.Add(transport);
         var clock = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         _timeLabel = WorkspaceLabel("");

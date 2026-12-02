@@ -97,14 +97,14 @@ public sealed partial class EditorWindow
         _titleLabel.FontWeight = FontWeights.SemiBold;
         _titleLabel.Margin = new Thickness(6, 0, 16, 0);
         identity.Children.Add(_titleLabel);
-        _undoBtn = CommandIcon("\uE7A7", K.Editor.Undo, "undo", UndoAnn);
-        _redoBtn = CommandIcon("\uE7A6", K.Editor.Redo, "redo", RedoAnn);
+        _undoBtn = CommandIcon("undo", K.Editor.Undo, "undo", UndoAnn);
+        _redoBtn = CommandIcon("redo", K.Editor.Redo, "redo", RedoAnn);
         identity.Children.Add(_undoBtn);
         identity.Children.Add(_redoBtn);
         grid.Children.Add(identity);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var ocr = CommandIcon("\uE8C1", K.Common.RecognizeText, "ocr", OcrCurrentFrame);
-        var pin = CommandIcon("\uE840", K.Editor.PinToScreen, "pin-frame", PinCurrentFrame);
+        var ocr = CommandIcon("recognize-text", K.Common.RecognizeText, "ocr", OcrCurrentFrame);
+        var pin = CommandIcon("pin", K.Editor.PinToScreen, "pin-frame", PinCurrentFrame);
         actions.Children.Add(ocr);
         actions.Children.Add(pin);
         _saveButton = TextButton(K.Common.Save, () => { if (!_encoding) { if (MultiFrame) SaveRecording(); else SaveFrame(); } },
@@ -114,10 +114,10 @@ public sealed partial class EditorWindow
         _finishButton.MinWidth = 72;
         _okBtns.Add(_finishButton);
         actions.Children.Add(_finishButton);
-        var more = IconBtn("\uE712", Loc.T(K.Editor.More));
+        var more = IconBtn("more", Loc.T(K.Editor.More));
         more.Click += (_, _) => ShowWorkspaceMenu(more);
         actions.Children.Add(more);
-        var close = IconBtn("\uE711", Loc.T(K.Common.Close));
+        var close = IconBtn("close", Loc.T(K.Common.Close));
         close.Click += (_, _) => Fluent.CloseWithFade(this);
         actions.Children.Add(close);
         Grid.SetColumn(actions, 1);
@@ -137,7 +137,7 @@ public sealed partial class EditorWindow
     FrameworkElement BuildToolRail()
     {
         var tools = new StackPanel();
-        _browseButton = CommandIcon("\uE7C9", K.Editor.Browse, "tool.X", () => SetTool(Tool.Browse));
+        _browseButton = CommandIcon("pan", K.Editor.Browse, "tool.X", () => SetTool(Tool.Browse));
         _browseButton.Width = 38;
         _browseButton.Height = 32;
         _browseButton.Margin = new Thickness(4, 1, 4, 1);
@@ -147,7 +147,7 @@ public sealed partial class EditorWindow
             var info = ToolCatalog.Tools[i];
             var tool = ToolOrder[i];
             if (i is 1 or 9) tools.Children.Add(new Border { Height = 8 });
-            var button = CommandIcon(info.Glyph, info.Tip, "tool." + info.Key, () => SetTool(tool));
+            var button = CommandIcon(info.Icon, info.Tip, "tool." + info.Key, () => SetTool(tool));
             button.Width = 38;
             button.Height = 32;
             button.Margin = new Thickness(4, 1, 4, 1);
@@ -177,11 +177,11 @@ public sealed partial class EditorWindow
         grid.Children.Add(_hud);
         var zoom = new StackPanel { Orientation = Orientation.Horizontal };
         var zoomOut = TextButton(K.Commands.ZoomOutName, () => ZoomStep(1 / 1.25), "zoom-out");
-        zoomOut.Content = "−"; zoomOut.Padding = new Thickness(5, 0, 5, 0);
+        zoomOut.Content = Fluent.Vector("minus", 13); zoomOut.Padding = new Thickness(5, 0, 5, 0);
         _zoomButton = TextButton(K.Editor.FitView, ShowZoomMenu, "zoom-fit");
         _zoomButton.MinWidth = 66;
         var zoomIn = TextButton(K.Commands.ZoomInName, () => ZoomStep(1.25), "zoom-in");
-        zoomIn.Content = "+"; zoomIn.Padding = new Thickness(5, 0, 5, 0);
+        zoomIn.Content = Fluent.Vector("plus", 13); zoomIn.Padding = new Thickness(5, 0, 5, 0);
         foreach (var button in new[] { zoomOut, _zoomButton, zoomIn })
         { button.Height = 26; button.BorderThickness = new Thickness(0); zoom.Children.Add(button); }
         Grid.SetColumn(zoom, 2);

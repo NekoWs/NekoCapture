@@ -11,7 +11,7 @@ public sealed partial class SettingsWindow
     private static Button TriggerAddButton(Str label, string tag, Action add)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal };
-        content.Children.Add(Fluent.Glyph("\uE710", 12, Theme.AccentBrush));
+        content.Children.Add(Fluent.Vector("plus", 12, Theme.AccentBrush));
         content.Children.Add(new TextBlock { Text = Loc.T(label), VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0) });
         var button = Fluent.Ui(new Button { Content = content, Tag = tag, MinHeight = 38,

@@ -30,7 +30,7 @@ public sealed partial class SettingsWindow : Window
     void BuildHotkeys(StackPanel panel)
     {
         var enabled = new StackPanel();
-        enabled.Children.Add(ToggleRow("\uE765", Loc.T(K.Hotkeys.EnableHotkeys), Loc.T(K.Hotkeys.OffStepsTheWholeHotkey),
+        enabled.Children.Add(ToggleRow("keyboard", Loc.T(K.Hotkeys.EnableHotkeys), Loc.T(K.Hotkeys.OffStepsTheWholeHotkey),
             _settings.Current.Gestures.Enabled, value =>
             {
                 _settings.Mutate(s => s.Gestures.Enabled = value);
@@ -169,39 +169,6 @@ public sealed partial class SettingsWindow : Window
             current = (int)Math.Clamp(Math.Round(value), min, max); save(current);
         }, text => double.TryParse(text, out double value) ? value : null, value => value.ToString("0"));
         return LabeledRow(Loc.T(label), combo, Loc.T(K.Behaviors.TimingHint));
-    }
-
-    /// <summary>名字右侧那枚小编辑按钮：只有图标，「改名」这句话交给 tooltip。</summary>
-    /// <param name="onClick">点下要跑的动作，即把名字换成输入框。</param>
-    /// <returns>图标按钮。</returns>
-    static Border RenameIconButton(Action onClick)
-    {
-        var btn = new Border
-        {
-            Width = 22,
-            Height = 20,
-            CornerRadius = new CornerRadius(4),
-            Background = Brushes.Transparent,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 0, 0),
-            Cursor = Cursors.Hand,
-            Child = new TextBlock
-            {
-                Text = "\uE70F",
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"),
-                FontSize = 11,
-                Foreground = Theme.TextDimBrush,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
-            ToolTip = Loc.T(K.Hotkeys.RenameThisHotkey),
-            Focusable = true,
-        };
-        Fluent.ChipHover(btn);
-        OwnSettingsPointerPress(btn);
-        btn.MouseLeftButtonUp += (_, e) => { onClick(); e.Handled = true; };
-        btn.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; onClick(); } };
-        return btn;
     }
 
     /// <summary>触发方式行：同一个组合键配多条不同触发，这一列就是那些变化所在。</summary>

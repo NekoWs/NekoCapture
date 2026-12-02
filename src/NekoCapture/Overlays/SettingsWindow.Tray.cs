@@ -133,17 +133,12 @@ public sealed partial class SettingsWindow
     /// <returns>可点的图标方块。</returns>
     private Border TrayIconHandle(GestureBindingDto binding)
     {
-        var glyph = new TextBlock
-        {
-            Text = TrayMenuIcons.Glyph(_settings.Current.Gestures, binding), FontSize = 15, Foreground = Theme.TextBrush,
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
+        var icon = Fluent.Vector(TrayMenuIcons.Resolve(_settings.Current.Gestures, binding), 16, Theme.TextBrush);
         var button = new Border
         {
             Width = 30, Height = 30, CornerRadius = new CornerRadius(6), Background = Theme.CardBgBrush,
             BorderBrush = Theme.StrokeSoftBrush, BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand, Focusable = true, Child = glyph,
+            Cursor = Cursors.Hand, Focusable = true, Child = icon,
             ToolTip = Loc.T(K.Triggers.MenuIcon),
         };
         Fluent.ChipHover(button);
@@ -177,10 +172,9 @@ public sealed partial class SettingsWindow
         {
             var cell = Fluent.Ui(new Button
             {
-                Content = icon.Glyph, ToolTip = Loc.T(icon.Label), Tag = "settings-tray-icon:" + icon.Id,
+                Content = Fluent.Vector(icon.Icon, 17), ToolTip = Loc.T(icon.Label), Tag = "settings-tray-icon:" + icon.Id,
                 Width = 36, Height = 36, Margin = new Thickness(2), Padding = new Thickness(4),
-                BorderThickness = new Thickness(1), FontSize = 16,
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"),
+                BorderThickness = new Thickness(1),
                 BorderBrush = icon.Id == binding.MenuIcon ? Theme.AccentBrush : Brushes.Transparent,
                 Background = icon.Id == binding.MenuIcon ? Theme.RowBgBrush : Brushes.Transparent,
             });
@@ -217,8 +211,8 @@ public sealed partial class SettingsWindow
         CommitHotkeys();
         var row = _trayMenuList?.Children.OfType<Border>()
             .FirstOrDefault(item => (item.Tag as string) == TrayRowTag + binding.Id);
-        if (row?.Child is Grid grid && grid.Children.OfType<Border>().FirstOrDefault() is { Child: TextBlock glyph })
-            glyph.Text = TrayMenuIcons.Glyph(_settings.Current.Gestures, binding);
+        if (row?.Child is Grid grid && grid.Children.OfType<Border>().FirstOrDefault() is { Child: SvgIcon icon })
+            icon.Icon = TrayMenuIcons.Resolve(_settings.Current.Gestures, binding);
     }
 
     private void CloseTrayIconPopup()
@@ -243,13 +237,15 @@ public sealed partial class SettingsWindow
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
                 MaxWidth = 190,
             });
-            row.Children.Add(RenameIconButton(() =>
+            var rename = SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () =>
             {
                 host.Content = RenameBox(HotkeyDisplayName(binding), value =>
                 {
                     binding.Name = value.Trim(); CommitHotkeys(); Show();
                 }, Show);
-            }));
+            });
+            rename.Width = 22; rename.Height = 20; rename.Margin = new Thickness(6, 0, 0, 0);
+            row.Children.Add(rename);
             host.Content = row;
         }
         Show();
@@ -259,15 +255,13 @@ public sealed partial class SettingsWindow
     /// <summary>删除一枚菜单项并立刻重排，右键菜单下次打开就是新内容。</summary>
     /// <param name="binding">要删的那一条。</param>
     /// <returns>图标按钮。</returns>
-    private Border TrayDeleteButton(GestureBindingDto binding)
+    private Button TrayDeleteButton(GestureBindingDto binding)
     {
-        var button = RenameIconButton(() =>
+        var button = SettingsListAction("trash", K.Settings.DeleteThisHotkey, () =>
         {
             _settings.Mutate(settings => settings.Gestures.Bindings.RemoveAll(item => item.Id == binding.Id));
             CommitHotkeys(); RenderTrayMenu();
         });
-        ((TextBlock)button.Child).Text = "\uE74D";
-        button.ToolTip = Loc.T(K.Settings.DeleteThisHotkey);
         button.Width = 24; button.Height = 22;
         button.Margin = new Thickness(8, 0, 0, 0);
         return button;

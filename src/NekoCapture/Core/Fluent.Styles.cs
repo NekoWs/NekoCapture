@@ -191,7 +191,7 @@ public static partial class Fluent
         string xaml = $"""
             <ResourceDictionary
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vector="{VectorNamespace}">
               <Style TargetType="ContextMenu">
                 <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI"/>
                 <Setter Property="OverridesDefaultStyle" Value="True"/>
@@ -259,12 +259,13 @@ public static partial class Fluent
                           </Grid.ColumnDefinitions>
                           <Grid x:Name="leading" Grid.Column="0" Width="16" Margin="9,0,8,0">
                             <ContentPresenter x:Name="icon" ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="chk" Text="" FontFamily="Segoe Fluent Icons"
-                                       FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Hex(Theme.Accent)}"/>
+                            <vector:SvgIcon x:Name="chk" Icon="check" Size="14" Visibility="Collapsed"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Hex(Theme.Accent)}"/>
                           </Grid>
                           <ContentPresenter x:Name="header" Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" Margin="0,0,12,0"/>
                           <TextBlock x:Name="gesture" Grid.Column="2" Text="&#123;TemplateBinding InputGestureText&#125;" FontSize="11" Foreground="{Hex(Theme.TextDim)}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                          <TextBlock x:Name="arrow" Grid.Column="3" Text="&#xE76C;" FontFamily="Segoe Fluent Icons" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{Hex(Theme.Text)}" Visibility="Collapsed"/>
+                          <vector:SvgIcon x:Name="arrow" Grid.Column="3" Icon="chevron-right" Size="11" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{Hex(Theme.Text)}" Visibility="Collapsed"/>
                         </Grid>
                       </Border>
                       <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" Placement="Right"
@@ -303,7 +304,10 @@ public static partial class Fluent
                           <Setter TargetName="leading" Property="Visibility" Value="Visible"/>
                           <Setter TargetName="header" Property="Margin" Value="0,0,12,0"/>
                           <Setter TargetName="icon" Property="Visibility" Value="Collapsed"/>
-                          <Setter TargetName="chk" Property="Text" Value="&#xE73E;"/></Trigger><Trigger Property="HasItems" Value="True"><Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
+                          <Setter TargetName="chk" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="HasItems" Value="True">
+                          <Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
                         </Trigger>
                       </ControlTemplate.Triggers>
                     </ControlTemplate>

@@ -18,14 +18,16 @@ public static partial class Fluent
         string duration = TimeSpan.FromMilliseconds(Motion.StateMs).ToString("c", CultureInfo.InvariantCulture);
         string xaml = $$"""
             <ControlTemplate TargetType="CheckBox" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vector="{{VectorNamespace}}">
               <Grid Background="Transparent" MinHeight="28" SnapsToDevicePixels="True" UseLayoutRounding="True">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Border x:Name="box" Width="20" Height="20" CornerRadius="5" BorderThickness="1.5"
                     BorderBrush="{{Theme.StrokeField}}" Background="{{Theme.RowBg}}" VerticalAlignment="Center">
-                  <TextBlock x:Name="mark" Text="&#xE73E;" FontFamily="Segoe Fluent Icons" FontSize="12"
+                  <vector:SvgIcon x:Name="mark" Icon="check" Size="14"
                       Foreground="{{ink}}" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0"
-                      RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><ScaleTransform ScaleX="0.7" ScaleY="0.7"/></TextBlock.RenderTransform></TextBlock>
+                      RenderTransformOrigin="0.5,0.5">
+                    <vector:SvgIcon.RenderTransform><ScaleTransform ScaleX="0.7" ScaleY="0.7"/></vector:SvgIcon.RenderTransform>
+                  </vector:SvgIcon>
                 </Border>
                 <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                     Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>

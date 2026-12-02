@@ -98,7 +98,7 @@ public sealed partial class SettingsWindow
                 Padding = new Thickness(7, 4, 7, 4), FontSize = 12, MaxWidth = 250 });
             if (back)
             {
-                button.Content = Fluent.Glyph("\uE72B", 14, Theme.TextDimBrush);
+                button.Content = Fluent.Vector("back", 14, Theme.TextDimBrush);
                 button.ToolTip = title;
                 System.Windows.Automation.AutomationProperties.SetName(button, title);
             }
@@ -110,7 +110,7 @@ public sealed partial class SettingsWindow
         {
             if (i > 0)
             {
-                var arrow = Fluent.Glyph("\uE76C", 10, Theme.TextDimBrush);
+                var arrow = Fluent.Vector("chevron-right", 10, Theme.TextDimBrush);
                 arrow.Margin = new Thickness(5, 0, 5, 0); arrow.VerticalAlignment = VerticalAlignment.Center;
                 _settingsCrumbs.Children.Add(arrow);
             }

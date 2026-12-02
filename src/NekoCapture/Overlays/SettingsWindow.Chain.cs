@@ -133,9 +133,9 @@ public sealed partial class SettingsWindow : Window
                 {
                     chip.ToolTip = Loc.T(K.Behaviors.Description);
                     var body = (StackPanel)chip.Child;
-                    body.Children.Insert(1, new TextBlock { Text = "\uE76C", FontFamily = new FontFamily("Segoe Fluent Icons"),
-                        Foreground = Theme.TextDimBrush, FontSize = 9, Margin = new Thickness(7, 0, 0, 0),
-                        VerticalAlignment = VerticalAlignment.Center });
+                    var arrow = Fluent.Vector("chevron-right", 10, Theme.TextDimBrush);
+                    arrow.Margin = new Thickness(7, 0, 0, 0);
+                    body.Children.Insert(1, arrow);
                     chip.BorderThickness = new Thickness(1);
                     chip.BorderBrush = _isSelected?.Invoke(list[i]) == true ? Theme.AccentBrush : Brushes.Transparent;
                 }
@@ -200,16 +200,13 @@ public sealed partial class SettingsWindow : Window
 
         /// <summary>芯片尾部那个叉。</summary>
         /// <param name="remove">点叉时要跑的删除动作。</param>
-        /// <returns>叉字形，已接好点击。</returns>
-        static TextBlock CloseGlyph(Action remove)
+        /// <returns>关闭图标的点击区域。</returns>
+        static Border CloseGlyph(Action remove)
         {
-            var x = new TextBlock
+            var x = new Border
             {
-                Text = "\uE711",
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"),
-                FontSize = 10,
-                Width = 24, Height = 24, Padding = new Thickness(7, 6, 0, 0),
-                Foreground = Theme.TextDimBrush,
+                Child = Fluent.Vector("close", 11, Theme.TextDimBrush),
+                Width = 24, Height = 24, Background = Brushes.Transparent,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 1, 0),
                 Cursor = Cursors.Hand,
@@ -230,14 +227,7 @@ public sealed partial class SettingsWindow : Window
                 Margin = new Thickness(2),
                 Background = Theme.RowBgBrush,
                 Cursor = Cursors.Hand,
-                Child = new TextBlock
-                {
-                    Text = "\uE710",
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"),
-                    FontSize = 12,
-                    Foreground = Theme.TextDimBrush,
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
+                Child = Fluent.Vector("plus", 13, Theme.TextDimBrush),
                 ToolTip = Loc.T(K.Hotkeys.AddStep),
             };
             Fluent.ChipHover(add);

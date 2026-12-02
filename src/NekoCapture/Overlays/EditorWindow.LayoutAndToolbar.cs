@@ -53,34 +53,33 @@ public sealed partial class EditorWindow : Window
             _colorOptions.Children.Add(bd);
         }
         // 自定义颜色：RGBA 调色板弹层入口 + 最近自定义色直接点选
-        var pal = IconBtn("\uE790", Loc.T(K.Editor.RgbaPalette));
+        var pal = IconBtn("palette", Loc.T(K.Editor.RgbaPalette));
         pal.Click += (_, _) => PickCustomColor();
         _paletteBtn = pal;
         _colorOptions.Children.Add(pal);
         _recentHost = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         _colorOptions.Children.Add(_recentHost);
         RebuildRecentSwatches();
-        foreach (var (w, lbl) in new[] { (0, Loc.T(K.Editor.Thin)), (1, Loc.T(K.Editor.Medium)), (2, Loc.T(K.Editor.Bold)) }.Select((t, i) => (t.Item1, t.Item2)))
+        var widths = new[] { ("stroke-thin", K.Editor.Thin), ("stroke-medium", K.Editor.Medium), ("stroke-bold", K.Editor.Bold) };
+        for (int i = 0; i < widths.Length; i++)
         {
-            int idx = w;
-            var b = IconBtn("", Loc.F(K.Editor.Stroke, lbl), 24);
-            b.FontSize = 8 + idx * 3;
-            b.Width = b.Height = 30;
+            int idx = i;
+            var (icon, label) = widths[i];
+            var b = IconBtn(icon, Loc.F(K.Editor.Stroke, Loc.T(label)), 30);
             b.Click += (_, _) => { _widthIdx = idx; RefreshWidths(); RestyleSelected(null, CurWidth); };
             _widthBtns.Add(b);
             _strokeOptions.Children.Add(b);
         }
         // 自定义线宽：⋯ 按钮 = 第 4 个宽度槽位，点开滑杆弹层（1..24px）
-        var wMore = IconBtn("\uE712", Loc.T(K.Editor.CustomStrokeWidth), 24);
-        wMore.Width = wMore.Height = 30;
+        var wMore = IconBtn("more", Loc.T(K.Editor.CustomStrokeWidth), 30);
         wMore.Click += (_, _) => ShowWidthPopup(wMore);
         _widthMoreBtn = wMore;
         _widthBtns.Add(wMore);
         _strokeOptions.Children.Add(wMore);
         // 字号步进器：仅文字工具/选中文字时可见。A−/A+ 调字号——选中文字=改该文字（可撤销），文字工具下=定下次文字字号。
         _fontGroup = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-        var fMinus = TextSizeBtn("A\u2212", Loc.T(K.Editor.SmallerText)); fMinus.Click += (_, _) => StepFontSize(-1);
-        var fPlus = TextSizeBtn("A+", Loc.T(K.Editor.LargerText)); fPlus.Click += (_, _) => StepFontSize(+1);
+        var fMinus = IconBtn("text-smaller", Loc.T(K.Editor.SmallerText)); fMinus.Click += (_, _) => StepFontSize(-1);
+        var fPlus = IconBtn("text-larger", Loc.T(K.Editor.LargerText)); fPlus.Click += (_, _) => StepFontSize(+1);
         _fontLabel = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontSize = 11, Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, MinWidth = 36, TextAlignment = TextAlignment.Center };
         _fontGroup.Children.Add(fMinus);
         _fontGroup.Children.Add(_fontLabel);
@@ -197,7 +196,6 @@ public sealed partial class EditorWindow : Window
             _widthPop = new Popup
             {
                 Child = Fluent.PopupCard(head, new Thickness(12, 9, 12, 9)),
-                // Popup 从 PlacementTarget（图标按钮）继承 FontFamily=图标字体 → 数字会变豆腐，_widthVal 显式复位
                 PlacementTarget = anchor,
                 Placement = PlacementMode.Bottom,
                 StaysOpen = false,

@@ -30,7 +30,7 @@ public sealed partial class SettingsWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 色块
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 十六进制
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 恢复
-        g.Children.Add(IconText("\uE790", Loc.T(K.Settings.AccentColorEditorSelectionsSwitches)));
+        g.Children.Add(SettingIcon("palette", Loc.T(K.Settings.AccentColorEditorSelectionsSwitches)));
         var lbl = new TextBlock
         {
             Text = Loc.T(K.Settings.Accent),
@@ -73,7 +73,7 @@ public sealed partial class SettingsWindow : Window
         };
         Grid.SetColumn(hex, 3);
         g.Children.Add(hex);
-        var reset = Fluent.IconButton("\uE72C", Loc.T(K.Palette.RestoreAccent), 26, 13, Theme.TextDimBrush);
+        var reset = Fluent.VectorButton("reset", Loc.T(K.Palette.RestoreAccent), 26, 13, Theme.TextDimBrush);
         Grid.SetColumn(reset, 4);
         g.Children.Add(reset);
 

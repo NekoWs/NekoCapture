@@ -28,7 +28,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Resource Include="..\..\assets\NekoCapture-256.png" Link="Assets\NekoCapture.png" />
+    <EmbeddedResource Include="..\..\assets\interface-icons.svg" LogicalName="NekoCapture.interface-icons.svg" />
     <!-- 使用说明随包发布，改 README.txt 即改交付物 -->
     <EmbeddedResource Include="..\..\assets\update-public.pem" LogicalName="NekoCapture.update-public.pem" />
     <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

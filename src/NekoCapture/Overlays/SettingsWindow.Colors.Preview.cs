@@ -21,7 +21,7 @@ public sealed partial class SettingsWindow
         window.CornerRadius = new CornerRadius(12); stage.Children.Add(window);
         _palettePaint.Add(() => window.Background = new SolidColorBrush(Theme.Opaque(PaletteColor("WindowBg"))));
 
-        var (chrome, close) = Fluent.TitleBar("\uE7A8", Loc.T(K.Palette.SampleWindow), Loc.T(K.Common.Close));
+        var (chrome, close) = Fluent.VectorTitleBar("crop", Loc.T(K.Palette.SampleWindow), Loc.T(K.Common.Close));
         main.Children.Add(chrome); RegisterPalettePart(chrome, "ChromeBg");
         var title = (Grid)chrome.Child;
         RegisterPalettePart((FrameworkElement)title.Children[0], "Accent");
@@ -30,7 +30,7 @@ public sealed partial class SettingsWindow
         _palettePaint.Add(() =>
         {
             chrome.Background = PaletteBrush("ChromeBg");
-            ((TextBlock)title.Children[0]).Foreground = PaletteBrush("Accent");
+            ((SvgIcon)title.Children[0]).Foreground = PaletteBrush("Accent");
             ((TextBlock)title.Children[1]).Foreground = close.Foreground = PaletteBrush("Text");
         });
 
@@ -41,14 +41,15 @@ public sealed partial class SettingsWindow
         var nav = PaletteSurface("NavBg", navList, new Thickness(6), "StrokeSoft");
         nav.CornerRadius = new CornerRadius(8); nav.Margin = new Thickness(12, 10, 8, 12);
         nav.VerticalAlignment = VerticalAlignment.Top; workspace.Children.Add(nav);
-        foreach (var (label, glyph, selected) in new[]
+        foreach (var (label, iconId, selected) in new[]
         {
-            (K.Settings.Hotkeys, "\uE765", false), (K.Common.Capture, "\uE7A8", true), (K.Common.Recording, "\uE714", false),
+            (K.Settings.Hotkeys, "keyboard", false), (K.Common.Capture, "crop", true), (K.Common.Recording, "video", false),
         })
         {
             var row = new Grid { Margin = new Thickness(12, 0, 8, 0) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) }); row.ColumnDefinitions.Add(new ColumnDefinition());
-            var icon = PaletteText("TextDim", glyph, 15); icon.FontFamily = new FontFamily("Segoe Fluent Icons"); row.Children.Add(icon);
+            var icon = Fluent.Vector(iconId, 16, PaletteBrush("TextDim"));
+            RegisterPalettePart(icon, "TextDim"); icon.IsHitTestVisible = true; row.Children.Add(icon);
             var text = PaletteText("Text", Loc.T(label), 13); Grid.SetColumn(text, 1); row.Children.Add(text);
             var item = new Border { Child = row, Height = 38, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 1, 0, 1) };
             RegisterPalettePart(item, selected ? "Accent" : "NavBg");

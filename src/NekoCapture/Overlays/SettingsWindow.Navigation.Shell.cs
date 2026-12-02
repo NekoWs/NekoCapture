@@ -25,22 +25,22 @@ public sealed partial class SettingsWindow
     private TextBox _settingsSearchBox = null!;
 
     /// <summary>左侧导航的分类及其顺序。</summary>
-    private static readonly (string Id, Str Title, string Glyph)[] SettingsNavRoots =
+    private static readonly (string Id, Str Title, string Icon)[] SettingsNavRoots =
     {
-        ("overview", K.SettingsNavigation.Overview, "\uE80F"),
-        ("hotkeys", K.Settings.Hotkeys, "\uE765"),
-        ("tray", K.Tray.Title, "\uE7B8"),
-        ("capture", K.Common.Capture, "\uE7A8"),
-        ("record", K.Common.Recording, "\uE714"),
-        ("appearance", K.Common.Appearance, "\uE790"),
-        ("system", K.Settings.System, "\uE713"),
-        ("about", K.About.Title, "\uE946"),
+        ("overview", K.SettingsNavigation.Overview, "home"),
+        ("hotkeys", K.Settings.Hotkeys, "keyboard"),
+        ("tray", K.Tray.Title, "tray"),
+        ("capture", K.Common.Capture, "crop"),
+        ("record", K.Common.Recording, "video"),
+        ("appearance", K.Common.Appearance, "palette"),
+        ("system", K.Settings.System, "settings"),
+        ("about", K.About.Title, "info"),
     };
 
     private FrameworkElement BuildSettingsShell()
     {
         var dock = new DockPanel { UseLayoutRounding = true };
-        var (bar, close) = Fluent.TitleBar("\uE7A8", Loc.T(K.Common.Settings), Loc.T(K.Common.Close));
+        var (bar, close) = Fluent.VectorTitleBar("crop", Loc.T(K.Common.Settings), Loc.T(K.Common.Close));
         close.Click += (_, _) => Fluent.CloseWithFade(this);
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(close, true);
         DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar);
@@ -51,9 +51,9 @@ public sealed partial class SettingsWindow
         var side = new DockPanel { Margin = new Thickness(12, 14, 10, 10) };
         var search = BuildSettingsSearchBox(); DockPanel.SetDock(search, Dock.Top); side.Children.Add(search);
         var nav = new StackPanel();
-        foreach (var (id, title, glyph) in SettingsNavRoots)
+        foreach (var (id, title, iconId) in SettingsNavRoots)
         {
-            var button = NavigationButton(id, Loc.T(title), glyph);
+            var button = NavigationButton(id, Loc.T(title), iconId);
             button.Click += (_, _) => NavigateSettings(_settingsLastTab.GetValueOrDefault(id, SettingsLanding[id]), true);
             button.MouseEnter += (_, _) => { _settingsNavHover = id; PaintSettingsNavigation(); };
             button.MouseLeave += (_, _) => { _settingsNavHover = null; PaintSettingsNavigation(); };
@@ -133,12 +133,12 @@ public sealed partial class SettingsWindow
     /// <summary>左侧导航的一行：图标 + 页名，选中态由 <see cref="PaintSettingsNavigation"/> 统一刷。</summary>
     /// <param name="id">根标识，也是页内分页条的分组键。</param>
     /// <param name="title">当前语言的页名。</param>
-    /// <param name="glyph">行首图标字形。</param>
+    /// <param name="iconId">行首 SVG 图标标识。</param>
     /// <returns>可点的导航行。</returns>
-    private Button NavigationButton(string id, string title, string glyph)
+    private Button NavigationButton(string id, string title, string iconId)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(15, 0, 10, 0) };
-        var icon = Fluent.Glyph(glyph, 15, new SolidColorBrush(Theme.TextDim)); icon.Width = 22;
+        var icon = Fluent.Vector(iconId, 16, new SolidColorBrush(Theme.TextDim)); icon.Width = 22;
         icon.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(icon);
         var label = new TextBlock { Text = title, Tag = "settings-page", VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(6, 0, 0, 0), FontSize = 13, Foreground = new SolidColorBrush(Theme.TextDim) };
@@ -168,13 +168,13 @@ public sealed partial class SettingsWindow
         return button;
     }
 
-    private Button SettingsEntry(string title, string summary, string glyph, Action open, bool compact = false)
+    private Button SettingsEntry(string title, string summary, string iconId, Action open, bool compact = false)
     {
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         double gap = compact ? 10 : 14;
-        var icon = Fluent.Glyph(glyph, 16, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, gap, 0);
+        var icon = Fluent.Vector(iconId, 16, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, gap, 0);
         icon.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(icon);
         var label = new StackPanel();
         label.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold,
@@ -183,7 +183,7 @@ public sealed partial class SettingsWindow
             label.Children.Add(new TextBlock { Text = summary, FontSize = 12, Foreground = Theme.TextDimBrush,
                 Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
         Grid.SetColumn(label, 1); row.Children.Add(label);
-        var arrow = Fluent.Glyph("\uE76C", 11, Theme.TextDimBrush); arrow.Margin = new Thickness(gap, 0, 0, 0);
+        var arrow = Fluent.Vector("chevron-right", 11, Theme.TextDimBrush); arrow.Margin = new Thickness(gap, 0, 0, 0);
         arrow.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
         var button = SettingsSurfaceButton(row); StyleSettingsCard(button);
         if (compact) button.Padding = new Thickness(12, 10, 12, 10);
@@ -195,7 +195,7 @@ public sealed partial class SettingsWindow
     private Button SettingsPageEntry(string id, bool compact = false)
     {
         var page = _settingsPages[id];
-        return SettingsEntry(page.Label, Loc.T(page.Summary), page.Glyph, () => NavigateSettings(id, true), compact);
+        return SettingsEntry(page.Label, Loc.T(page.Summary), page.Icon, () => NavigateSettings(id, true), compact);
     }
 
     private void PaintSettingsNavigation(bool animate = true)
@@ -208,7 +208,7 @@ public sealed partial class SettingsWindow
             Color backing = Fluent.NavBacking(Theme.NavBg, selected, id == _settingsNavHover);
             TintColor((SolidColorBrush)button.Background, backing, ms);
             var row = (StackPanel)button.Content;
-            TintColor((SolidColorBrush)((TextBlock)row.Children[0]).Foreground, Fluent.NavInk(backing, selected, true), ms);
+            TintColor((SolidColorBrush)((SvgIcon)row.Children[0]).Foreground, Fluent.NavInk(backing, selected, true), ms);
             TintColor((SolidColorBrush)((TextBlock)row.Children[1]).Foreground, Fluent.NavInk(backing, selected, false), ms);
         }
         int index = _settingsNav.Keys.ToList().IndexOf(root);

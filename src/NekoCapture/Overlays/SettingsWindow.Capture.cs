@@ -16,13 +16,13 @@ public sealed partial class SettingsWindow : Window
 {
     // 可调整选区（默认关）：开着时松手先给一个可拖边角改大小的框，确认才出图
     FrameworkElement EditableSelectionRow() =>
-        ToggleRow("\uE7C8", Loc.T(K.Settings.EditableSelection), Loc.T(K.Settings.EditableSelectionDesc),
+        ToggleRow("resize-region", Loc.T(K.Settings.EditableSelection), Loc.T(K.Settings.EditableSelectionDesc),
             _settings.Current.EditableSelection, v => _settings.Mutate(s => s.EditableSelection = v));
 
     // 取色复制格式：选区放大镜按 C 复制颜色时的文本形式，HEX / RGB / HSL 三选
     FrameworkElement ColorFormatRow()
     {
-        var g = ChipRow("\uE790", Loc.T(K.Settings.TheTextFormThePicker), Loc.T(K.Settings.ColorFormat));
+        var g = ChipRow("palette", Loc.T(K.Settings.TheTextFormThePicker), Loc.T(K.Settings.ColorFormat));
         var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(chips, 2);
         string cur = _settings.Current.ColorCopyFormat;
@@ -55,14 +55,14 @@ public sealed partial class SettingsWindow : Window
     #region 时长：一枚可输入下拉框
 
     /// <summary>时长行的骨架：一行「图标 + 名字 + 数值框 + 单位」。</summary>
-    /// <param name="glyph">Segoe Fluent Icons 的 PUA 字形。</param>
+    /// <param name="iconId">SVG 符号标识。</param>
     /// <param name="tip">图标 tooltip，写明这一行管什么。</param>
     /// <param name="label">行标签。</param>
     /// <param name="field">数值框与后面那个单位，见 <see cref="DurationField"/>。</param>
     /// <returns>可直接加进分页的一行。</returns>
-    FrameworkElement DurationRow(string glyph, string tip, string label, FrameworkElement field)
+    FrameworkElement DurationRow(string iconId, string tip, string label, FrameworkElement field)
     {
-        var g = ChipRow(glyph, tip, label);
+        var g = ChipRow(iconId, tip, label);
         Grid.SetColumn(field, 2);
         g.Children.Add(field);
         return g;
@@ -156,7 +156,7 @@ public sealed partial class SettingsWindow : Window
         }, () => _settings.Current.DelayCaptureSeconds, AppSettings.DelayCaptureSecondsMax, 0, Loc.T(K.Settings.Off),
             Loc.T(K.Settings.CustomAnyNumberOfSeconds),
             v => _settings.Mutate(s => s.DelayCaptureSeconds = (int)Math.Round(v)));
-        return DurationRow("\uE916", Loc.T(K.Settings.AfterTheTraySDelayed), Loc.T(K.Common.DelayedCapture), field);
+        return DurationRow("timer", Loc.T(K.Settings.AfterTheTraySDelayed), Loc.T(K.Common.DelayedCapture), field);
     }
 
     private FrameworkElement SnapDwellRow()
@@ -168,7 +168,7 @@ public sealed partial class SettingsWindow : Window
             (0.0, hint), (25.0, hint), (50.0, hint), (100.0, hint), (200.0, hint), (500.0, hint), (1000.0, hint)
         }, () => _settings.Current.SnapDwellMs, 5000, 0, unit, Loc.T(hint),
             value => _settings.Mutate(settings => settings.SnapDwellMs = (int)Math.Round(value)), unit);
-        return DurationRow("\uE916", Loc.T(hint), Loc.T(K.Settings.SnapDwell), field);
+        return DurationRow("timer", Loc.T(hint), Loc.T(K.Settings.SnapDwell), field);
     }
 
     /// <summary>截图后悬浮窗存在时间：截完弹出的「已复制」缩略浮窗停留多久。
@@ -186,7 +186,7 @@ public sealed partial class SettingsWindow : Window
         }, () => _settings.Current.ToastSeconds, 60, 0, Loc.T(K.Settings.Resident),
             Loc.T(K.Settings.CustomAnythingFromToSeconds),
             v => _settings.Mutate(s => s.ToastSeconds = v));
-        return DurationRow("\uE916", Loc.T(K.Settings.HowLongTheCopiedThumbnail), Loc.T(K.Settings.ToastLifetime), field);
+        return DurationRow("timer", Loc.T(K.Settings.HowLongTheCopiedThumbnail), Loc.T(K.Settings.ToastLifetime), field);
     }
 
     /// <summary>截图后那圈边框亮多久：截完一圈描边慢慢退掉，这一行是它的时长。
@@ -203,7 +203,7 @@ public sealed partial class SettingsWindow : Window
             (3.0, K.Settings.TheMomentACaptureFinishes),
         }, () => _settings.Current.OutlineFadeSeconds, 5, -1, "", Loc.T(K.Settings.TheMomentACaptureFinishes),
             v => _settings.Mutate(s => s.OutlineFadeSeconds = v));
-        return DurationRow("\uE7C4", Loc.T(K.Settings.BorderFlashAfterACapture), Loc.T(K.Settings.BorderFlashAfterACapture), field);
+        return DurationRow("flash", Loc.T(K.Settings.BorderFlashAfterACapture), Loc.T(K.Settings.BorderFlashAfterACapture), field);
     }
 
     #endregion
@@ -212,7 +212,7 @@ public sealed partial class SettingsWindow : Window
     {
         var g = Row();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 控件列
-        g.Children.Add(IconText("\uE767", Loc.T(K.Settings.TheSoundThatConfirms)));
+        g.Children.Add(SettingIcon("volume", Loc.T(K.Settings.TheSoundThatConfirms)));
         var lbl = new TextBlock
         {
             Text = Loc.T(K.Settings.CaptureSound),

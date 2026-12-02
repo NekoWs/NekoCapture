@@ -86,7 +86,7 @@ public sealed partial class SettingsWindow : Window
     /// <returns>可直接加进分页的整行。</returns>
     FrameworkElement LanguageRow()
     {
-        var g = ChipRow("\uF2B7", Loc.T(K.Settings.Language), Loc.T(K.Settings.Language));
+        var g = ChipRow("language", Loc.T(K.Settings.Language), Loc.T(K.Settings.Language));
         string cur = _settings.Current.UiLanguage;
         var strip = new StackPanel { Orientation = Orientation.Horizontal };
         var track = new Border
@@ -154,12 +154,12 @@ public sealed partial class SettingsWindow : Window
 
     FrameworkElement ThemeRow()
     {
-        var g = ChipRow("\uE793", Loc.T(K.Settings.Theme), Loc.T(K.Settings.AppearanceTheme));
+        var g = ChipRow("sun", Loc.T(K.Settings.Theme), Loc.T(K.Settings.AppearanceTheme));
         var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(chips, 2);
-        var cells = new List<(Border el, TextBlock icon, string id)>();
-        foreach (var (id, glyph, tip) in new[]
-                 { ("system", "\uE977", Loc.T(K.Settings.FollowSystem)), ("light", "\uE706", Loc.T(K.Settings.Light)), ("dark", "\uE708", Loc.T(K.Settings.Dark)) })
+        var cells = new List<(Border el, SvgIcon icon, string id)>();
+        foreach (var (id, iconId, tip) in new[]
+                 { ("system", "display", Loc.T(K.Settings.FollowSystem)), ("light", "sun", Loc.T(K.Settings.Light)), ("dark", "moon", Loc.T(K.Settings.Dark)) })
         {
             string captured = id;
             var chip = new Border
@@ -167,19 +167,11 @@ public sealed partial class SettingsWindow : Window
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(9, 5, 9, 5),
                 Margin = new Thickness(2, 0, 2, 0),
-                Child = new TextBlock
-                {
-                    Text = glyph,
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol"),
-                    FontSize = 14,
-                    // 芯片被行高拉伸（行有 32 的下限），图标不居中就会贴着上沿
-                    VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                },
+                Child = Fluent.Vector(iconId, 15),
                 Cursor = Cursors.Hand,
                 ToolTip = tip,
             };
-            var icon = (TextBlock)chip.Child;
+            var icon = (SvgIcon)chip.Child;
             cells.Add((chip, icon, captured));
             // 芯片坐在卡片上，底色是实心色：未选中是行底，选中是强调色。
             // 拿半透明叠加层当底色，透出来的是什么取决于卡片背后压着什么，明暗两套读出来是两个颜色；

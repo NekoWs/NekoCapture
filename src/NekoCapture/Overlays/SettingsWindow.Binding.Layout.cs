@@ -17,7 +17,7 @@ public sealed partial class SettingsWindow
         void PaintEnabled() => input.Opacity = binding.Enabled ? 1 : 0.60;
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         controls.Children.Add(EnableSwitch(binding, PaintEnabled));
-        controls.Children.Add(SettingsListAction("\uE74D", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding)));
+        controls.Children.Add(SettingsListAction("trash", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding)));
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
         DockPanel.SetDock(controls, Dock.Right);
         header.Children.Add(controls);
@@ -32,7 +32,7 @@ public sealed partial class SettingsWindow
                 MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             var line = new StackPanel { Orientation = Orientation.Horizontal };
             line.Children.Add(name);
-            line.Children.Add(SettingsListAction("\uE70F", K.Hotkeys.RenameThisHotkey, () =>
+            line.Children.Add(SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () =>
             {
                 nameHost.Content = RenameBox(HotkeyDisplayName(binding), value =>
                 { binding.Name = value.Trim(); CommitHotkeys(); ShowName(); }, ShowName);
@@ -83,7 +83,7 @@ public sealed partial class SettingsWindow
         void RenderDetails()
         {
             bool connected = _settings.Current.Gestures.Graph.Flow(binding.EntryId) != null;
-            var open = SettingsEntry(Loc.T(connected ? K.Hotkeys.EditSharedBehavior : K.Hotkeys.BrowseBehaviors), "", "\uE7A8", () =>
+            var open = SettingsEntry(Loc.T(connected ? K.Hotkeys.EditSharedBehavior : K.Hotkeys.BrowseBehaviors), "", "workflow", () =>
             {
                 if (connected) OpenSettingsFlow(binding.EntryId);
                 else NavigateSettings("behaviors", true);

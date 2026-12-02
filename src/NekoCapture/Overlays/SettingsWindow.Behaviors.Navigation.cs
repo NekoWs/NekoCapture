@@ -55,9 +55,8 @@ public sealed partial class SettingsWindow
             var item = wanted[i];
             if (i > 0)
             {
-                var separator = new TextBlock { Text = "\uE76C", FontFamily = new FontFamily("Segoe Fluent Icons"),
-                    Foreground = Theme.TextDimBrush, FontSize = 9, Margin = new Thickness(4, 0, 4, 0),
-                    VerticalAlignment = VerticalAlignment.Center };
+                var separator = Fluent.Vector("chevron-right", 10, Theme.TextDimBrush);
+                separator.Margin = new Thickness(4, 0, 4, 0);
                 _behaviorBreadcrumbs.Children.Add(separator); entering.Add(separator);
             }
             var button = BehaviorButton(item.Text, () => NavigateBehaviorPath(item.Depth), item.Selected);

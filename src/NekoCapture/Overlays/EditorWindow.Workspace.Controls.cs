@@ -16,12 +16,11 @@ public sealed partial class EditorWindow
     readonly List<TextBlock> _workspaceLabels = new();
     ControlTemplate? _workspaceButtonTemplate;
 
-    Button IconBtn(string glyph, string tip, double size = 32)
+    Button IconBtn(string icon, string tip, double size = 32)
     {
         var button = Fluent.Ui(new Button
         {
-            Content = glyph, ToolTip = tip, Width = size, Height = size, Margin = new Thickness(2),
-            FontFamily = new FontFamily(Fluent.IconFontChain), FontSize = 14,
+            Content = Fluent.Vector(icon, 16), ToolTip = tip, Width = size, Height = size, Margin = new Thickness(2),
             Foreground = Theme.TextBrush, Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand, Template = WorkspaceButtonTemplate(), FocusVisualStyle = null,
@@ -32,9 +31,9 @@ public sealed partial class EditorWindow
         return button;
     }
 
-    Button CommandIcon(string glyph, Str label, string command, Action execute)
+    Button CommandIcon(string icon, Str label, string command, Action execute)
     {
-        var button = IconBtn(glyph, Loc.T(label));
+        var button = IconBtn(icon, Loc.T(label));
         _workspaceButtons.RemoveAt(_workspaceButtons.Count - 1);
         _workspaceButtons.Add((button, command, label, false));
         button.Click += (_, _) => { if (!_encoding) execute(); };
@@ -59,16 +58,6 @@ public sealed partial class EditorWindow
         AutomationProperties.SetName(button, Loc.T(label));
         _workspaceButtons.Add((button, command, label, primary));
         if (primary) Fluent.HighlightBtn(button, true);
-        return button;
-    }
-
-    Button TextSizeBtn(string text, string tip)
-    {
-        var button = TextButton(K.Editor.SmallerText, () => { });
-        button.Content = text;
-        button.ToolTip = tip;
-        button.Padding = new Thickness(6, 0, 6, 0);
-        AutomationProperties.SetName(button, tip);
         return button;
     }
 

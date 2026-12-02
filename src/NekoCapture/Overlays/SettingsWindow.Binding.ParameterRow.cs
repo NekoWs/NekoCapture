@@ -59,7 +59,7 @@ public sealed partial class SettingsWindow
             };
         }
         field.Margin = new Thickness(0); field.MinHeight = 48;
-        var reset = Fluent.IconButton("\uE72C", Loc.T(K.Behaviors.NodeDefault), 28, 12, Theme.TextDimBrush);
+        var reset = Fluent.VectorButton("reset", Loc.T(K.Behaviors.NodeDefault), 28, 12, Theme.TextDimBrush);
         reset.Margin = new Thickness(12, 0, 0, 0);
         reset.Tag = "settings-binding-reset:" + node.Id + ":" + parameter.Id;
         var row = new Grid { Tag = "settings-binding-parameter:" + node.Id + ":" + parameter.Id };

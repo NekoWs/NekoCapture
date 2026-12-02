@@ -428,7 +428,9 @@ public sealed class HelpWindow : Window
     {
         string key = EditorKeyParts("tool." + t.Key)[0];
         var head = new StackPanel { Orientation = Orientation.Horizontal };
-        head.Children.Add(Fluent.Glyph(t.Glyph, 15, Theme.AccentBrush, 24));
+        var icon = Fluent.Vector(t.Icon, 16, Theme.AccentBrush);
+        icon.Width = 24;
+        head.Children.Add(icon);
         head.Children.Add(new TextBlock
         {
             Text = Loc.T(t.Tip),

@@ -22,13 +22,14 @@ public sealed partial class SettingsWindow
         return button;
     }
 
-    static Button BehaviorIcon(string glyph, Str tip, Action click)
+    static Button BehaviorIcon(string icon, Str tip, Action click)
     {
-        var button = Fluent.Ui(new Button { Content = glyph, FontFamily = new FontFamily("Segoe Fluent Icons"),
+        var button = Fluent.Ui(new Button { Content = Fluent.Vector(icon, 16),
             ToolTip = Loc.T(tip), Width = 30, Height = 30, Cursor = Cursors.Hand,
             BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
             Padding = new Thickness(6), Margin = new Thickness(3, 0, 3, 0) });
         button.Template = BehaviorButtonTemplate(Theme.CardBg, false, Theme.TextDim);
+        System.Windows.Automation.AutomationProperties.SetName(button, Loc.T(tip));
         button.Click += (_, _) => click();
         return button;
     }

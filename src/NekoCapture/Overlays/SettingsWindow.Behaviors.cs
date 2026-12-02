@@ -95,7 +95,7 @@ public sealed partial class SettingsWindow
         var body = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(2, 0, 2, 10), LastChildFill = true };
         var right = new WrapPanel { MaxWidth = 230, VerticalAlignment = VerticalAlignment.Center };
-        right.Children.Add(BehaviorIcon("\uE74D", K.Behaviors.Delete, () =>
+        right.Children.Add(BehaviorIcon("trash", K.Behaviors.Delete, () =>
         {
             graph.Flows.Remove(flow);
             _behaviorPath.Clear(); _behaviorFlow = "";
@@ -109,7 +109,7 @@ public sealed partial class SettingsWindow
             MaxWidth = 180, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = cfg.FlowName(flow) };
         title.Children.Add(name);
         var nameHost = new ContentControl { Content = title };
-        var rename = RenameIconButton(() => nameHost.Content = RenameBox(cfg.FlowName(flow), text =>
+        var rename = SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () => nameHost.Content = RenameBox(cfg.FlowName(flow), text =>
         {
             flow.Name = text.Trim(); CommitBehaviorGraph(); RenderBehaviors();
         }, RenderBehaviors));
@@ -211,7 +211,7 @@ public sealed partial class SettingsWindow
         _behaviorEditors.RemoveAll(e => !ReferenceEquals(e, _behaviorRootEditor));
         if (node.Action == GestureActions.Select)
         {
-            _behaviorDetails.Children.Add(ToggleRow("\uE7A8", Loc.T(K.Behaviors.ShowSwitch),
+            _behaviorDetails.Children.Add(ToggleRow("capture", Loc.T(K.Behaviors.ShowSwitch),
                 Loc.T(K.Actions.ScopeSelectDesc), node.ShowModeSwitch, value =>
                 { node.ShowModeSwitch = value; CommitBehaviorGraph(); }));
             _behaviorDetails.Children.Add(BehaviorModeRow(node));
@@ -249,7 +249,7 @@ public sealed partial class SettingsWindow
             var chain = BehaviorChain(() => node.Branches[selected], list => node.Branches[selected] = list, node);
             _behaviorBranchContent.Children.Add(chain.Root);
             if (selected is BehaviorPorts.Cancel or BehaviorPorts.Failed)
-                _behaviorBranchContent.Children.Add(ToggleRow("\uE76C", Loc.T(K.Behaviors.Continue),
+                _behaviorBranchContent.Children.Add(ToggleRow("chevron-right", Loc.T(K.Behaviors.Continue),
                     Loc.T(K.Hotkeys.RunsInOrderDragToReorder), selected == BehaviorPorts.Failed ? node.ContinueOnFailure : node.ContinueOnCancel,
                     enabled => { if (selected == BehaviorPorts.Failed) node.ContinueOnFailure = enabled; else node.ContinueOnCancel = enabled;
                         CommitBehaviorGraph(); }));

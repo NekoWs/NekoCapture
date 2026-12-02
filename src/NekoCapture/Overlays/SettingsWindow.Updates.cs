@@ -10,7 +10,7 @@ namespace NekoCapture.Overlays;
 /// <summary>连接软件更新页与更新服务的状态通知。</summary>
 public sealed partial class SettingsWindow
 {
-    private FrameworkElement AutoUpdateOption() => ToggleRow("\uE946", Loc.T(K.Updates.AutoCheck), Loc.T(K.Updates.AutoCheckHint),
+    private FrameworkElement AutoUpdateOption() => ToggleRow("update", Loc.T(K.Updates.AutoCheck), Loc.T(K.Updates.AutoCheckHint),
         _settings.Current.AutoCheckUpdates, async enabled => await _settings.MutateAsync(s => s.AutoCheckUpdates = enabled));
 
     private FrameworkElement AboutUpdateOptions()

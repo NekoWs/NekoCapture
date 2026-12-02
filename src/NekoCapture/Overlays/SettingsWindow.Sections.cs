@@ -12,20 +12,20 @@ public sealed partial class SettingsWindow
     {
         var controls = new StackPanel();
         controls.Children.Add(EditableSelectionRow());
-        controls.Children.Add(ToggleRow("\uE7C4", Loc.T(K.Settings.RightClickCancelsPicker), Loc.T(K.Settings.RightClickCancelsPickerTip),
+        controls.Children.Add(ToggleRow("mouse-cancel", Loc.T(K.Settings.RightClickCancelsPicker), Loc.T(K.Settings.RightClickCancelsPickerTip),
             _settings.Current.PickerRightClickCancel, v => _settings.Mutate(s => s.PickerRightClickCancel = v)));
-        controls.Children.Add(ToggleRow("\uE721", Loc.T(K.Settings.SelectionMagnifier), Loc.T(K.Settings.WhileYouDragOrHover),
+        controls.Children.Add(ToggleRow("magnifier", Loc.T(K.Settings.SelectionMagnifier), Loc.T(K.Settings.WhileYouDragOrHover),
             _settings.Current.PickerMagnifier, v => _settings.Mutate(s => s.PickerMagnifier = v)));
         controls.Children.Add(ColorFormatRow());
         AddSettingsSection(panel, K.Settings.SelectionControls, controls);
         AddSettingsSection(panel, K.Settings.SelectionSnapping, BuildSelectionSnapping());
 
-        var pregrab = DependentSettings(SliderRow("\uE7C8", Loc.T(K.Settings.WindowsPreCapturedOnFreeze), Loc.T(K.Settings.WhenBothFreezeTheScreen),
+        var pregrab = DependentSettings(SliderRow("windows", Loc.T(K.Settings.WindowsPreCapturedOnFreeze), Loc.T(K.Settings.WhenBothFreezeTheScreen),
             0, 16, 1, _settings.Current.FreezePregrabMaxWindows,
             v => v <= 0 ? Loc.T(K.Settings.None) : Loc.F(K.Settings.Windows, v),
             v => _settings.Mutate(s => s.FreezePregrabMaxWindows = (int)v)), _settings.Current.FreezeOnSelect);
         var timing = new StackPanel();
-        timing.Children.Add(ToggleRow("\uE7C4", Loc.T(K.Settings.FreezeTheScreenWhileSelecting), Loc.T(K.Settings.TheInstantTheSelectionHotkey),
+        timing.Children.Add(ToggleRow("freeze", Loc.T(K.Settings.FreezeTheScreenWhileSelecting), Loc.T(K.Settings.TheInstantTheSelectionHotkey),
             _settings.Current.FreezeOnSelect, v =>
             {
                 _settings.Mutate(s => s.FreezeOnSelect = v);
@@ -42,9 +42,9 @@ public sealed partial class SettingsWindow
         var options = new StackPanel { Margin = new Thickness(24, 0, 0, 0), IsEnabled = _settings.Current.SnapContentArea };
         options.Opacity = options.IsEnabled ? 1 : 0.5;
         options.Children.Add(SnapDwellRow());
-        options.Children.Add(ToggleRow("\uE71A", Loc.T(K.Settings.TrimControlBorder), Loc.T(K.Settings.TrimControlBorderHint),
+        options.Children.Add(ToggleRow("trim-border", Loc.T(K.Settings.TrimControlBorder), Loc.T(K.Settings.TrimControlBorderHint),
             _settings.Current.TrimControlBorder, v => _settings.Mutate(s => s.TrimControlBorder = v)));
-        rows.Children.Add(ToggleRow("\uE740", Loc.T(K.Settings.SnapToControls), Loc.T(K.Settings.HoveringSnapsToASpecific),
+        rows.Children.Add(ToggleRow("snap", Loc.T(K.Settings.SnapToControls), Loc.T(K.Settings.HoveringSnapsToASpecific),
             _settings.Current.SnapContentArea, v =>
             {
                 _settings.Mutate(s => s.SnapContentArea = v);
@@ -58,10 +58,10 @@ public sealed partial class SettingsWindow
             }));
         rows.Children.Add(options);
 
-        var shadow = DependentSettings(ToggleRow("\uE7B3", Loc.T(K.Settings.IncludeTheShadowInWindow), Loc.T(K.Settings.WithTheSwitchAbove),
+        var shadow = DependentSettings(ToggleRow("window-shadow", Loc.T(K.Settings.IncludeTheShadowInWindow), Loc.T(K.Settings.WithTheSwitchAbove),
             _settings.Current.WindowCaptureShadow, v => _settings.Mutate(s => s.WindowCaptureShadow = v)),
             _settings.Current.WindowCaptureEnabled);
-        rows.Children.Add(ToggleRow("\uE7C8", Loc.T(K.Settings.ClickAWindowToCapture), Loc.T(K.Settings.ClickingAWindowThePicker),
+        rows.Children.Add(ToggleRow("window", Loc.T(K.Settings.ClickAWindowToCapture), Loc.T(K.Settings.ClickingAWindowThePicker),
             _settings.Current.WindowCaptureEnabled, v =>
             {
                 _settings.Mutate(s => s.WindowCaptureEnabled = v);
@@ -69,9 +69,9 @@ public sealed partial class SettingsWindow
             }));
         rows.Children.Add(shadow);
 
-        var snapLast = DependentSettings(ToggleRow("\uE7C4", Loc.T(K.Settings.SnapLastRegion), Loc.T(K.Settings.SnapLastRegionHint),
+        var snapLast = DependentSettings(ToggleRow("snap", Loc.T(K.Settings.SnapLastRegion), Loc.T(K.Settings.SnapLastRegionHint),
             _settings.Current.SnapLastRegion, v => _settings.Mutate(s => s.SnapLastRegion = v)), _settings.Current.ShowLastRegion);
-        rows.Children.Add(ToggleRow("\uE7C4", Loc.T(K.Settings.ShowTheLastSelection), Loc.T(K.Settings.AfterTheSelectionHotkey),
+        rows.Children.Add(ToggleRow("recent-region", Loc.T(K.Settings.ShowTheLastSelection), Loc.T(K.Settings.AfterTheSelectionHotkey),
             _settings.Current.ShowLastRegion, v =>
             {
                 _settings.Mutate(s => s.ShowLastRegion = v);
@@ -83,7 +83,7 @@ public sealed partial class SettingsWindow
 
     private void BuildCaptureFeedback(StackPanel panel)
     {
-        panel.Children.Add(ToggleRow("\uE71A", Loc.T(K.Settings.AlwaysShowTheCaptureOutline), Loc.T(K.Settings.KeepsTheCurrentCaptureRegion),
+        panel.Children.Add(ToggleRow("outline", Loc.T(K.Settings.AlwaysShowTheCaptureOutline), Loc.T(K.Settings.KeepsTheCurrentCaptureRegion),
             _settings.Current.AlwaysShowRegionOutline, v => _settings.Mutate(s => s.AlwaysShowRegionOutline = v)));
         panel.Children.Add(OutlineFadeRow());
         panel.Children.Add(ToastRow());
@@ -94,12 +94,12 @@ public sealed partial class SettingsWindow
 
     private void BuildRecordingQuality(StackPanel panel)
     {
-        var fps = DependentSettings(SliderRow("\uEC4A", Loc.T(K.Settings.RecordingFrameRate), Loc.T(K.Settings.FramesCapturedPerSecondWhile),
+        var fps = DependentSettings(SliderRow("speed", Loc.T(K.Settings.RecordingFrameRate), Loc.T(K.Settings.FramesCapturedPerSecondWhile),
             AppSettings.FpsMin, AppSettings.FpsMax, 5, _settings.Current.Fps,
             v => $"{v:0} fps", v => _settings.Mutate(s => s.Fps = (int)v)), !_settings.Current.FollowMonitorRefresh);
         int hz = Core.DisplayRefresh.RateOf(Capture.Monitors.All().FirstOrDefault(m => m.IsPrimary)?.DeviceName);
         var frameRate = new StackPanel();
-        frameRate.Children.Add(ToggleRow("\uE7F4", Loc.T(K.Settings.RecordAtFullMonitorRefresh),
+        frameRate.Children.Add(ToggleRow("screen-refresh", Loc.T(K.Settings.RecordAtFullMonitorRefresh),
             (hz > 0 ? Loc.F(K.Settings.TheRecordingFrameRateThen2, hz, hz)
                     : Loc.T(K.Settings.TheRecordingFrameRateThen))
             + Environment.NewLine + Loc.T(K.Settings.HighRefreshPanelsAtHz),
@@ -113,9 +113,9 @@ public sealed partial class SettingsWindow
         AddSettingsSection(panel, K.Settings.FrameRateControl, frameRate);
 
         var content = new StackPanel();
-        content.Children.Add(ToggleRow("\uE7C8", Loc.T(K.Settings.RecordWindowOnly), Loc.T(K.Settings.WhenYouClickAWindow),
+        content.Children.Add(ToggleRow("window", Loc.T(K.Settings.RecordWindowOnly), Loc.T(K.Settings.WhenYouClickAWindow),
             _settings.Current.RecordWindowClean, v => _settings.Mutate(s => s.RecordWindowClean = v)));
-        content.Children.Add(ToggleRow("\uE8B9", Loc.T(K.Settings.CaptureTheAppItself), Loc.T(K.Settings.WhenOnTheEditorTheRecord),
+        content.Children.Add(ToggleRow("app-capture", Loc.T(K.Settings.CaptureTheAppItself), Loc.T(K.Settings.WhenOnTheEditorTheRecord),
             _settings.Current.CaptureSelf, value =>
             {
                 _settings.Mutate(settings => settings.CaptureSelf = value);
@@ -126,9 +126,9 @@ public sealed partial class SettingsWindow
 
     private void BuildRecordingFeedback(StackPanel panel)
     {
-        panel.Children.Add(ToggleRow("\uE7C4", Loc.T(K.Settings.ShowTheRegionBorderWhile), Loc.T(K.Settings.DuringARecordingTheReal),
+        panel.Children.Add(ToggleRow("outline", Loc.T(K.Settings.ShowTheRegionBorderWhile), Loc.T(K.Settings.DuringARecordingTheReal),
             _settings.Current.ShowRecordingBorder, v => _settings.Mutate(s => s.ShowRecordingBorder = v)));
-        panel.Children.Add(ToggleRow("\uE8B0", Loc.T(K.Settings.IncludeTheMousePointer), Loc.T(K.Settings.TheCursorAppears),
+        panel.Children.Add(ToggleRow("pointer", Loc.T(K.Settings.IncludeTheMousePointer), Loc.T(K.Settings.TheCursorAppears),
             _settings.Current.RecordIncludeCursor, v => _settings.Mutate(s => s.RecordIncludeCursor = v)));
 
         Cardify(panel);

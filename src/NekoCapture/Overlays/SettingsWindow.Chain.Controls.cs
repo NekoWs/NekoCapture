@@ -31,8 +31,8 @@ public sealed partial class SettingsWindow
         void DecorateChip(Border chip, IReadOnlyList<string> list, int index)
         {
             var body = (StackPanel)chip.Child;
-            body.Children.Insert(0, MoveButton("\uE76B", K.Hotkeys.MoveLeft, index, -1, index > 0));
-            body.Children.Add(MoveButton("\uE76C", K.Hotkeys.MoveRight, index, 1, index + 1 < list.Count));
+            body.Children.Insert(0, MoveButton("chevron-left", K.Hotkeys.MoveLeft, index, -1, index > 0));
+            body.Children.Add(MoveButton("chevron-right", K.Hotkeys.MoveRight, index, 1, index + 1 < list.Count));
             var info = GestureActions.InfoOf(list[index]);
             var missing = GestureActions.MissingInputs(list)[index];
             string values = Loc.F(K.Hotkeys.StepValues, ValueLabel(info.Needs), ValueLabel(info.Produces));
@@ -50,18 +50,13 @@ public sealed partial class SettingsWindow
             });
         }
 
-        Border MoveButton(string glyph, Str label, int index, int offset, bool enabled)
+        Border MoveButton(string icon, Str label, int index, int offset, bool enabled)
         {
             var button = new Border
             {
                 Width = 24, Height = 24, Background = Brushes.Transparent, Cursor = Cursors.Hand,
                 ToolTip = Loc.T(label), Opacity = enabled ? 1 : 0.25, IsEnabled = enabled,
-                Child = new TextBlock
-                {
-                    Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 10,
-                    Foreground = Theme.TextDimBrush, VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                },
+                Child = Fluent.Vector(icon, 11, Theme.TextDimBrush),
             };
             button.MouseLeftButtonDown += (_, e) => e.Handled = true;
             button.MouseLeftButtonUp += (_, e) => { Move(index, offset); e.Handled = true; };

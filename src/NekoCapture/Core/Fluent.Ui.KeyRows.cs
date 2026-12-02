@@ -56,13 +56,13 @@ public static partial class Fluent
     public static ChordCaptureBox UiKeyBinding(string chord = "") => new() { Inline = true, Chord = chord };
 
     /// <summary>创建键位行的标准图标操作，支持键盘聚焦。</summary>
-    /// <param name="glyph">已有的 Segoe Fluent Icons 字形。</param>
+    /// <param name="icon">SVG 符号标识。</param>
     /// <param name="tip">操作名称及悬停提示。</param>
     /// <param name="action">点击操作。</param>
     /// <returns>统一尺寸的行内图标按钮。</returns>
-    public static Button UiKeyAction(string glyph, string tip, Action action)
+    public static Button UiKeyAction(string icon, string tip, Action action)
     {
-        var button = IconButton(glyph, tip, 28, 13, Theme.TextDimBrush);
+        var button = VectorButton(icon, tip, 28, 14, Theme.TextDimBrush);
         button.Focusable = true; button.Margin = new Thickness(1, 0, 1, 0);
         System.Windows.Automation.AutomationProperties.SetName(button, tip);
         button.Click += (_, _) => action();
