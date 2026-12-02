@@ -15,6 +15,7 @@ public sealed partial class SettingsWindow
     private readonly List<TabButton> _settingsTabChips = new();
     private IReadOnlyList<string> _settingsTabIds = Array.Empty<string>();
     private double _tabStripTarget;
+    private int _tabStripGeneration;
     private DoubleAnimation? _tabSlide;
     private bool TabIndicatorSliding => _tabSlide != null;
     private WrapPanel _settingsTabs = null!;
@@ -139,10 +140,16 @@ public sealed partial class SettingsWindow
     private void AnimateSettingsTabStrip(bool animate)
     {
         var host = _settingsTabHost;
-        int rows = _settingsTabChips.Select(chip => Math.Round(chip.Button.TranslatePoint(new Point(0, 0), _settingsTabs).Y))
-            .Distinct().Count();
-        double target = rows == 0 ? 0 : rows * TabRowPitch + TabStripPadding;
+        double target = 0;
+        if (_settingsTabChips.Count > 0)
+        {
+            double viewport = (host.Parent as FrameworkElement)?.ActualWidth ?? 0;
+            double available = viewport - host.Margin.Left - host.Margin.Right;
+            _settingsTabs.Measure(new Size(available > 0 ? available : double.PositiveInfinity, double.PositiveInfinity));
+            target = _settingsTabs.DesiredSize.Height + TabStripPadding;
+        }
         if (Math.Abs(target - _tabStripTarget) < 0.5) return;
+        int generation = ++_tabStripGeneration;
         _tabStripTarget = target;
         double from = host.Height;
         host.BeginAnimation(HeightProperty, null);
@@ -156,7 +163,7 @@ public sealed partial class SettingsWindow
         var grow = SettingsMotion(from, target, SettingsEnterTime);
         grow.Completed += (_, _) =>
         {
-            if (_tabStripTarget != target) return;
+            if (generation != _tabStripGeneration) return;
             host.BeginAnimation(HeightProperty, null);
             if (target == 0) host.Visibility = Visibility.Collapsed;
         };

@@ -19,11 +19,16 @@ public sealed partial class SettingsWindow : Window
     /// 设置窗的窗口属性：无边框 + WindowChrome 原生拖窗区与缩放边框、固定起始尺寸、不进任务栏、不总在最前。
     /// 必须在 UI 线程调用；此处只取 <c>SettingsService</c> 引用，内容装配在 <see cref="Build"/>。
     /// </summary>
-    public SettingsWindow()
+    public SettingsWindow() : this(AppHost.Current.Settings) { }
+
+    /// <summary>建立使用指定配置的设置窗口。</summary>
+    /// <param name="settings">窗口读写的配置服务。</param>
+    /// <param name="animateEntrance">是否接入普通窗口入场。</param>
+    internal SettingsWindow(SettingsService settings, bool animateEntrance = true)
     {
         // 文本输入控件按需启用输入法。
         InputMethod.SetIsInputMethodEnabled(this, false);
-        _settings = AppHost.Current.Settings;
+        _settings = settings;
         _settings.Changed += OnPresetSettingsChanged;
         Closed += (_, _) => _settings.Changed -= OnPresetSettingsChanged;
         Closed += (_, _) =>
@@ -54,7 +59,7 @@ public sealed partial class SettingsWindow : Window
         Title = "NekoCapture Settings";
         // 拖窗区只有标题条那一条（CaptionHeight = Fluent.TitleBarHeight）：整窗背景不承担拖拽——
         // 整窗拖拽会被 ScrollContentPresenter 吞掉命中（滚动画布里拖不动），还会与标题栏的拖拽双路径叠加出现位移超调。
-        Fluent.PopupEnter(this);
+        if (animateEntrance) Fluent.PopupEnter(this);
     }
 
     /// <summary>
@@ -69,8 +74,7 @@ public sealed partial class SettingsWindow : Window
         // 已经开着一扇窗：只把它激活，并按这次请求切到那一页（提权交接回来说的就是「系统」）
         if (existing != null) { existing.Activate(); existing.GotoPage(page); return; }
         var w = new SettingsWindow();
-        w._restoreSettingsPage = string.IsNullOrWhiteSpace(page) ? null : page;
-        w.Build();
+        w.Build(page);
         w.Show();
         w.Activate();
     }
@@ -121,7 +125,9 @@ public sealed partial class SettingsWindow : Window
         Core.Fluent.ExcludeFromCapture(h);
     }
 
-    void Build()
+    /// <summary>装配设置界面与指定的初始分页。</summary>
+    /// <param name="initialPage">页标识，省略时使用启动配置。</param>
+    internal void Build(string? initialPage = null)
     {
         InitializeSettingsCatalog();
         Content = BuildSettingsShell();
@@ -130,7 +136,8 @@ public sealed partial class SettingsWindow : Window
         Deactivated += (_, _) => ClosePalettePickers();
         Theme.Changed += _repaintHandler;
         Closed += (_, _) => { if (_repaintHandler != null) Theme.Changed -= _repaintHandler; };
-        string initial = _restoreSettingsPage ?? Environment.GetEnvironmentVariable("NC_SETTINGS_PAGE") ?? "overview";
+        string initial = (string.IsNullOrWhiteSpace(initialPage) ? null : initialPage)
+            ?? Environment.GetEnvironmentVariable("NC_SETTINGS_PAGE") ?? "overview";
         NavigateSettings(initial, false);
         Theme.Changed += OnPaletteChanged;
         Theme.Changing += OnPaletteChanging;

@@ -26,6 +26,7 @@ public sealed class ScrollHintWindow : Window
     public Action? OnToggleAutoScroll;
 
     readonly TextBlock _progress;
+    readonly ScaleTransform _progressScale = new();
     readonly TextBlock _hint;
     readonly Button _auto;
     bool _closing;
@@ -99,6 +100,8 @@ public sealed class ScrollHintWindow : Window
             Foreground = new SolidColorBrush(Core.Fluent.AccentText()),
             FontFamily = new FontFamily("Segoe UI"),
             VerticalAlignment = VerticalAlignment.Center,
+            RenderTransform = _progressScale,
+            RenderTransformOrigin = new Point(1, 0.5),
         };
         Grid.SetColumn(_progress, 1);
         head.Children.Add(_progress);
@@ -189,16 +192,18 @@ public sealed class ScrollHintWindow : Window
         _hint.Foreground = Theme.TextDimBrush;
     }
 
-    /// <summary>每成功拼接一段，进度数字弹一下（0.72→1.0 BackEase 过冲，右缘锚定不撞标题）——滚动拼接时的弹性即时反馈，同倒计时数字弹入。</summary>
+    /// <summary>拼接进度从当前比例轻微放大，回到静止比例。</summary>
     void PopProgress()
     {
-        var st = new ScaleTransform(0.72, 0.72);
-        _progress.RenderTransformOrigin = new Point(1, 0.5);
-        _progress.RenderTransform = st;
-        var a = new DoubleAnimation(1.0, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.SpringMs)))
-        { EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } };
-        st.BeginAnimation(ScaleTransform.ScaleXProperty, a);
-        st.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var pulse = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        pulse.KeyFrames.Add(new DiscreteDoubleKeyFrame(_progressScale.ScaleX, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(1.05,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(Fluent.Motion.PressMs)), ease));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(1,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)), ease));
+        _progressScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+        _progressScale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
     }
 
     /// <summary>刷一句反馈（如「滚动太快」），琥珀色提醒；下次成功拼接由 SetProgress 复位。</summary>

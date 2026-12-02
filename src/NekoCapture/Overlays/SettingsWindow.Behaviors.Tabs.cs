@@ -35,9 +35,14 @@ public sealed partial class SettingsWindow
                   <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
                 </Border>
                 <Canvas IsHitTestVisible="False">
-                  <Border x:Name="selectionIndicator" Height="3" Width="0" CornerRadius="1.5"
+                  <Border x:Name="selectionIndicator" Height="3" Width="1"
                       Background="{{Theme.Accent}}" Visibility="Collapsed">
-                    <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                    <Border.RenderTransform>
+                      <TransformGroup>
+                        <ScaleTransform ScaleX="0"/>
+                        <TranslateTransform/>
+                      </TransformGroup>
+                    </Border.RenderTransform>
                   </Border>
                 </Canvas>
               </Grid>
@@ -71,19 +76,26 @@ public sealed partial class SettingsWindow
             || tabs.Template.FindName("selectionIndicator", tabs) is not Border indicator) return;
         var at = selected.TranslatePoint(new Point(10, selected.ActualHeight - 3), tabs);
         double width = Math.Max(20, selected.ActualWidth - 20);
-        var shift = (TranslateTransform)indicator.RenderTransform;
-        if (shift.IsFrozen) { shift = shift.CloneCurrentValue(); indicator.RenderTransform = shift; }
+        var transform = (TransformGroup)indicator.RenderTransform;
+        if (transform.IsFrozen) { transform = transform.CloneCurrentValue(); indicator.RenderTransform = transform; }
+        var scale = (ScaleTransform)transform.Children[0];
+        var shift = (TranslateTransform)transform.Children[1];
         bool animate = indicator.Visibility == Visibility.Visible;
-        double fromWidth = indicator.Width, fromX = shift.X, fromY = shift.Y;
-        indicator.BeginAnimation(WidthProperty, null);
+        if (animate && (double)scale.GetAnimationBaseValue(ScaleTransform.ScaleXProperty) == width
+            && (double)shift.GetAnimationBaseValue(TranslateTransform.XProperty) == at.X
+            && (double)shift.GetAnimationBaseValue(TranslateTransform.YProperty) == at.Y) return;
+        double fromWidth = scale.ScaleX, fromX = shift.X, fromY = shift.Y;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         shift.BeginAnimation(TranslateTransform.XProperty, null); shift.BeginAnimation(TranslateTransform.YProperty, null);
-        indicator.Width = width; shift.X = at.X; shift.Y = at.Y; indicator.Visibility = Visibility.Visible;
+        scale.ScaleX = width; shift.X = at.X; shift.Y = at.Y; indicator.Visibility = Visibility.Visible;
         if (!animate) return;
         var duration = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        indicator.BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, width, duration) { EasingFunction = ease });
-        shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(fromX, at.X, duration) { EasingFunction = ease });
-        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, at.Y, duration) { EasingFunction = ease });
+        DoubleAnimation Slide(double from, double to) => new(from, to, duration)
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, Slide(fromWidth, width));
+        shift.BeginAnimation(TranslateTransform.XProperty, Slide(fromX, at.X));
+        shift.BeginAnimation(TranslateTransform.YProperty, Slide(fromY, at.Y));
     }
 
     static Style BehaviorTabStyle(Color backing)
@@ -103,7 +115,8 @@ public sealed partial class SettingsWindow
                       <Border x:Name="hover" CornerRadius="10,10,0,0" Background="{{Fluent.HoverOn(backing)}}" Opacity="0"/>
                       <Border x:Name="active" CornerRadius="10,10,0,0" Background="{{Fluent.AccentOn(backing, 0.09)}}" Opacity="0"/>
                       <ContentPresenter x:Name="label" ContentSource="Header" Margin="{TemplateBinding Padding}"
-                          HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+                          HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontWeight="SemiBold"
+                          TextElement.Foreground="{TemplateBinding Foreground}"/>
                       <Border x:Name="focus" CornerRadius="10,10,0,0" BorderBrush="{{Theme.StrokeSoft}}" BorderThickness="1" Opacity="0"/>
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -117,7 +130,6 @@ public sealed partial class SettingsWindow
                         </Storyboard></BeginStoryboard></Trigger.ExitActions>
                       </Trigger>
                       <Trigger Property="IsSelected" Value="True">
-                        <Setter TargetName="label" Property="TextElement.FontWeight" Value="SemiBold"/>
                         <Setter TargetName="label" Property="TextElement.Foreground" Value="{{Fluent.AccentTextOn(Fluent.AccentOn(backing, 0.09))}}"/>
                         <Trigger.EnterActions><BeginStoryboard><Storyboard>
                           <DoubleAnimation Storyboard.TargetName="active" Storyboard.TargetProperty="Opacity" To="1" Duration="{{duration}}"/>

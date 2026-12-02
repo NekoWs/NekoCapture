@@ -24,14 +24,13 @@ public sealed partial class SettingsWindow : Window
     void RebuildInPlace()
     {
         var oldw = this;
-        var nw = new SettingsWindow();
-        nw._restoreSettingsPage = oldw._currentSettingsPage;
+        var nw = new SettingsWindow(_settings, animateEntrance: false);
         nw._behaviorFlow = oldw._behaviorFlow;
         nw._behaviorPath.AddRange(oldw._behaviorPath);
         foreach (var pair in oldw._settingsLastTab) nw._settingsLastTab[pair.Key] = pair.Value;
         oldw.SaveSettingsScroll();
         foreach (var pair in oldw._settingsScroll) nw._settingsScroll[pair.Key] = pair.Value;
-        nw.Build();
+        nw.Build(oldw._currentSettingsPage);
         // 构造里是 CenterScreen，Show 时会覆盖下面手设的 Left/Top，窗口会弹回屏幕中心。
         // 重建必须走 Manual，才尊重原位置。
         nw.WindowStartupLocation = WindowStartupLocation.Manual;

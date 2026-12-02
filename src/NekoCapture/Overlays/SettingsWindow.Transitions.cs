@@ -22,7 +22,7 @@ public sealed partial class SettingsWindow
         public SnapshotAdorner? Outgoing;
     }
 
-    static BitmapSource? CaptureSettingsVisual(FrameworkElement source)
+    static BitmapSource? CaptureSettingsVisual(FrameworkElement source, SnapshotAdorner? outgoing = null)
     {
         var dpi = VisualTreeHelper.GetDpi(source);
         int width = (int)Math.Ceiling(source.ActualWidth * dpi.DpiScaleX);
@@ -33,9 +33,12 @@ public sealed partial class SettingsWindow
         var offset = VisualTreeHelper.GetOffset(source);
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen())
+        {
             drawing.DrawRectangle(new VisualBrush(source) { ViewboxUnits = BrushMappingMode.Absolute,
                 Viewbox = new Rect(offset.X, offset.Y, bounds.Width, bounds.Height),
                 Stretch = Stretch.Fill, AutoLayoutContent = false }, null, bounds);
+            outgoing?.DrawCurrentImage(drawing);
+        }
         bitmap.Render(visual); bitmap.Freeze();
         return bitmap;
     }
@@ -62,9 +65,9 @@ public sealed partial class SettingsWindow
         if (!host.IsLoaded || !host.IsVisible || host.ActualWidth <= 0) { render(); return; }
         var state = ContentMotionFor(host);
         int generation = ++state.Generation;
-        state.Outgoing?.Remove(); state.Outgoing = null;
         double oldHeight = host.ActualHeight, width = host.ActualWidth;
-        var previous = CaptureSettingsVisual(host);
+        var previous = CaptureSettingsVisual(host, state.Outgoing);
+        state.Outgoing?.Remove(); state.Outgoing = null;
         double contentTop = host.Children.OfType<FrameworkElement>().Take(stableChildren)
             .Select(child => child.TranslatePoint(new Point(0, child.ActualHeight), host).Y + child.Margin.Bottom)
             .DefaultIfEmpty(0).Max();
@@ -144,6 +147,25 @@ public sealed partial class SettingsWindow
         void OnHostVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (!_host.IsVisible) Remove();
+        }
+
+        /// <summary>把当前退场画面合入下一次状态切换的快照。</summary>
+        /// <param name="drawing">使用布局容器坐标的绘图上下文。</param>
+        public void DrawCurrentImage(DrawingContext drawing)
+        {
+            if (_removed || _image.Source is not ImageSource source || _image.Opacity <= 0) return;
+            var originX = _bounds.X + _bounds.Width * _image.RenderTransformOrigin.X;
+            var originY = _bounds.Y + _bounds.Height * _image.RenderTransformOrigin.Y;
+            var matrix = _image.RenderTransform.Value;
+            matrix.TranslatePrepend(-originX, -originY);
+            matrix.Translate(originX, originY);
+            drawing.PushClip(new RectangleGeometry(new Rect(_host.RenderSize)));
+            drawing.PushOpacity(_image.Opacity);
+            drawing.PushTransform(new MatrixTransform(matrix));
+            drawing.DrawImage(source, _bounds);
+            drawing.Pop();
+            drawing.Pop();
+            drawing.Pop();
         }
 
         /// <summary>移除快照并解除宿主订阅。</summary>

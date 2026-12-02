@@ -15,6 +15,7 @@ public sealed partial class EditorWindow
     bool _maskDark = Theme.IsDark;
     Color _maskFrom = Theme.WindowBgSolid;
     ResourceDictionary? _workspaceMenuResources;
+    int _exportPanelGeneration;
 
     void OnPaletteChanging(bool dark)
     {
@@ -216,11 +217,13 @@ public sealed partial class EditorWindow
         if (_exportLabel != null) _exportLabel.Text = Loc.T(K.Editor.CancelingExport);
     }
 
-    void SetWorkspaceBusy(bool busy)
+    /// <summary>更新导出提示和编辑操作的可用状态。</summary>
+    /// <param name="busy">是否正在导出。</param>
+    internal void SetWorkspaceBusy(bool busy)
     {
         if (busy && _playing) TogglePlay();
         CommitTextInput();
-        if (_busyPanel != null) _busyPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        SetExportPanelVisible(busy);
         if (_exportProgress != null) _exportProgress.IsIndeterminate = busy;
         if (_cancelExportButton != null) _cancelExportButton.IsEnabled = busy;
         if (_editingSurface != null) _editingSurface.IsEnabled = !busy;
@@ -230,5 +233,32 @@ public sealed partial class EditorWindow
             if (command != null && !command.StartsWith("zoom-", StringComparison.Ordinal) && command != "help")
                 button.IsEnabled = !busy;
         if (!busy) { RefreshUndo(); UpdateEditorStatus(); }
+    }
+
+    void SetExportPanelVisible(bool visible)
+    {
+        if (_busyPanel is not { } panel) return;
+        double from = panel.Opacity, target = visible ? 1 : 0;
+        int generation = ++_exportPanelGeneration;
+        panel.IsHitTestVisible = visible;
+        panel.Opacity = target;
+        if (!IsLoaded || Math.Abs(from - target) < 0.001)
+        {
+            panel.BeginAnimation(OpacityProperty, null);
+            panel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        panel.Visibility = Visibility.Visible;
+        var fade = new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
+        {
+            EasingFunction = new CubicEase { EasingMode = visible ? EasingMode.EaseOut : EasingMode.EaseIn },
+            FillBehavior = FillBehavior.Stop,
+        };
+        if (!visible) fade.Completed += (_, _) =>
+        {
+            if (generation == _exportPanelGeneration) panel.Visibility = Visibility.Collapsed;
+        };
+        panel.BeginAnimation(OpacityProperty, fade);
     }
 }

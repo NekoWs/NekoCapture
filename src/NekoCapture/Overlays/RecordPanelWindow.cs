@@ -19,6 +19,7 @@ public sealed partial class RecordPanelWindow : Window
     readonly StackPanel _readyDetails;
     readonly System.Windows.Threading.DispatcherTimer _tick;
     readonly Rect _regionDip, _workDip;
+    readonly double _monitorScaleX, _monitorScaleY;
     System.Diagnostics.Stopwatch? _clock;
     Action? _onStart, _onStop;
     bool _armed, _finished;
@@ -102,6 +103,7 @@ public sealed partial class RecordPanelWindow : Window
         Fluent.BorderlessOverlay(this); SizeToContent = SizeToContent.Manual;
         var monitor = Monitors.ByDevice(monitorDevice) ?? Monitors.Nearest(region.X, region.Y);
         var (sx, sy) = Monitors.DpiScaleOf(monitor);
+        (_monitorScaleX, _monitorScaleY) = (sx, sy);
         var work = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == monitor.DeviceName)?.WorkingArea
             ?? new System.Drawing.Rectangle(monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.W, monitor.Bounds.H);
         _workDip = new Rect(work.X / sx, work.Y / sy, work.Width / sx, work.Height / sy);
@@ -139,7 +141,6 @@ public sealed partial class RecordPanelWindow : Window
         Content = _card;
         _tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _tick.Tick += (_, _) => UpdateTime();
-        SizeChanged += (_, _) => PlacePanel();
         SourceInitialized += (_, _) =>
         {
             var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;

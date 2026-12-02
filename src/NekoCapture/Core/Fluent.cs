@@ -1,4 +1,5 @@
 // Fluent 交互细节：悬停淡入、按下回缩、滑杆/开关动画、窗口淡入、全局样式。
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -26,6 +27,8 @@ public static partial class Fluent
         public const int NumberRollMs = 420;
         /// <summary>相邻数位开始滚动的间隔。</summary>
         public const int NumberStaggerMs = 24;
+        /// <summary>设置标题相邻可见字符的最大滚动间隔。</summary>
+        public const int TitleCharacterStaggerMs = 26;
         public const int EnterMs = 190;      // 弹出层/浮层入场
         public const int EditorEnterMs = 240; // 编辑器入场（大表面稍慢半拍）
         public const int ExitMs = 150;       // 退场（比入场快 = 更干脆）
@@ -135,49 +138,31 @@ public static partial class Fluent
     public static Action PreTransparent(Window w, bool holdPastRender = false)
     {
         bool released = false;
-        void Apply()
+        void Apply(object? sender, EventArgs args)
         {
             if (released) return;
             var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
             if (hwnd == IntPtr.Zero) return;
             SetAlphaZero(hwnd);
         }
-        w.SourceInitialized += (_, _) => Apply();
-        w.LayoutUpdated += (_, _) => Apply(); // 首帧前有多次布局，逐次补回 alpha=0
-        if (!holdPastRender) w.ContentRendered += (_, _) => released = true;
-        return () => released = true;
+        void Release(object? sender, EventArgs args)
+        {
+            released = true;
+            w.SourceInitialized -= Apply;
+            w.LayoutUpdated -= Apply;
+            w.ContentRendered -= Release;
+            w.Closed -= Release;
+        }
+        w.SourceInitialized += Apply;
+        w.LayoutUpdated += Apply;
+        w.Closed += Release;
+        if (!holdPastRender) w.ContentRendered += Release;
+        return () => Release(w, EventArgs.Empty);
     }
 
     /// <summary>紧凑弹窗（设置/帮助）入场：淡入 + 0.96→1 内容放大（WinUI Dialog 范式）。</summary>
     /// <param name="w">待入场的窗口；内容须是 <see cref="FrameworkElement"/> 才有放大动画，否则只淡入。</param>
-    public static void PopupEnter(Window w)
-    {
-        w.Opacity = 0;
-        // 同 FadeIn：分层窗绝不能上手工 LWA_ALPHA=0（DWM 下无人清除=永久隐形），直接靠 WPF 淡入
-        if (w.AllowsTransparency)
-        {
-            w.ContentRendered += (_, _) =>
-                w.BeginAnimation(UIElement.OpacityProperty,
-                    new DoubleAnimation(1, new Duration(TimeSpan.FromMilliseconds(Motion.EnterMs)))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            return;
-        }
-        PreTransparent(w);
-        w.ContentRendered += (_, _) =>
-        {
-            var dur = new Duration(TimeSpan.FromMilliseconds(Motion.EnterMs));
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            w.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, dur) { EasingFunction = ease });
-            if (w.Content is FrameworkElement fe && HasNoTransform(fe))
-            {
-                fe.RenderTransformOrigin = new Point(0.5, 0.5);
-                var st = new ScaleTransform(0.96, 0.96);
-                fe.RenderTransform = st;
-                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, dur) { EasingFunction = ease });
-                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, dur) { EasingFunction = ease });
-            }
-        };
-    }
+    public static void PopupEnter(Window w) => PrepareEntrance(w, Motion.EnterMs, 0, false, 0, scaleContent: true);
 
     /// <summary>元素当前是否还没有自己的有效变换。
     /// <c>UIElement.RenderTransform</c> 的默认值是单位 <c>MatrixTransform</c> 而不是 null，
@@ -188,6 +173,14 @@ public static partial class Fluent
         => el.RenderTransform is null or MatrixTransform { Value: { IsIdentity: true } };
 
     static readonly HashSet<Window> _fadingOut = new();
+    static readonly ConditionalWeakTable<Window, Action> PendingEntrances = new();
+
+    static void CancelPendingEntrance(Window w)
+    {
+        if (!PendingEntrances.TryGetValue(w, out var cancel)) return;
+        PendingEntrances.Remove(w);
+        cancel();
+    }
 
     /// <summary>退场：淡出 + 与入场对称的位移/缩放，再真正 Close（主题切换的交叉淡入不走此路径）。
     /// 大窗（截图编辑器）上纯 150ms 透明度淡出几乎看不出来，故按入场留下的变换类型反向补一点动效：
@@ -197,6 +190,7 @@ public static partial class Fluent
     public static void CloseWithFade(Window w)
     {
         if (!_fadingOut.Add(w)) return; // 动画已在进行中（含按键重复触发的重入）
+        CancelPendingEntrance(w);
         w.Closing += (_, e) => { if (_fadingOut.Contains(w)) e.Cancel = true; }; // 动画期间任何 Close 一律拦下
         var cur = w.Opacity; // 先取当前有效值（PopupEnter 把基础值设成了 0，清动画后会闪没）
         var dur = new Duration(TimeSpan.FromMilliseconds(Motion.ExitMs));
@@ -232,66 +226,83 @@ public static partial class Fluent
     /// <param name="leadMs">淡入起跳前的等待（ms）。多个浮层同刻 Show 时用它排出先后，
     /// 等待期内窗口停在 <c>Opacity = 0</c>，屏幕上什么都看不见。0 = 立即起跳。</param>
     public static void FadeIn(Window w, int ms = 160, double risePx = 0, bool offscreenFirstFrame = false, int leadMs = 0)
+        => PrepareEntrance(w, ms, risePx, offscreenFirstFrame, leadMs, scaleContent: false);
+
+    static void PrepareEntrance(Window w, int ms, double risePx, bool offscreenFirstFrame, int leadMs, bool scaleContent)
     {
+        if (_fadingOut.Contains(w)) return;
+        CancelPendingEntrance(w);
         w.Opacity = 0;
         var lead = TimeSpan.FromMilliseconds(Math.Max(0, leadMs));
-        // 分层窗（AllowsTransparency）自创建即 per-pixel alpha，首帧前没有黑/白闪；
-        // 且 DWM 合成下 WPF 不调 UpdateLayeredWindow——手工 SetLayeredWindowAttributes(alpha=0)
-        // 永远不会被 WPF 清掉，用了就是整窗永久隐形。本分支绝不碰 Win32 分层属性。
-        if (w.AllowsTransparency)
+        bool layered = w.AllowsTransparency;
+        bool park = offscreenFirstFrame && !layered && !w.IsLoaded;
+        Action? releasePre = !layered && !w.IsLoaded ? PreTransparent(w, holdPastRender: park) : null;
+        double homeLeft = double.NaN, homeTop = double.NaN;
+        bool pending = true, waitingFrame = false;
+        void Detach()
         {
-            void StartFade() => w.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(1, new Duration(TimeSpan.FromMilliseconds(ms)))
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, BeginTime = lead });
-            // ContentRendered 只在首次渲染后触发一次：此刻内容已渲染（IsLoaded，例如 PinWindow 在自己的
-            // ContentRendered 回调里才调 FadeIn）时再订阅永不触发，淡入不启动、Opacity 永久卡 0 → 整窗隐形。
-            // 故此刻直接起淡入；Show 前调用的窗口 IsLoaded=false，仍走订阅路径。
-            if (w.IsLoaded) { StartFade(); return; }
-            w.ContentRendered += (_, _) => StartFade();
-            return;
+            pending = false;
+            w.SourceInitialized -= Park;
+            w.ContentRendered -= AfterRender;
+            w.Closed -= Closed;
+            if (waitingFrame) CompositionTarget.Rendering -= NextFrame;
+            releasePre?.Invoke();
         }
-        var releasePre = PreTransparent(w, holdPastRender: offscreenFirstFrame);
+        void Closed(object? sender, EventArgs args) => CancelPendingEntrance(w);
+        void NextFrame(object? sender, EventArgs args) => Start();
+
         void Start()
         {
-            releasePre();
+            if (!pending) return;
+            CancelPendingEntrance(w);
             var dur = new Duration(TimeSpan.FromMilliseconds(ms));
-            var a = new DoubleAnimation(1, dur) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, BeginTime = lead };
-            w.BeginAnimation(UIElement.OpacityProperty, a);
-            if (risePx > 0 && w.Content is FrameworkElement fe && fe.RenderTransform is not TransformGroup)
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            w.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, dur) { EasingFunction = ease, BeginTime = lead });
+            if (layered || w.Content is not FrameworkElement fe) return;
+            if (scaleContent && HasNoTransform(fe))
+            {
+                fe.RenderTransformOrigin = new Point(0.5, 0.5);
+                var transform = new ScaleTransform(0.96, 0.96);
+                fe.RenderTransform = transform;
+                transform.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, dur) { EasingFunction = ease });
+                transform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, dur) { EasingFunction = ease });
+            }
+            else if (risePx > 0 && fe.RenderTransform is not TransformGroup)
             {
                 var tt = new TranslateTransform(0, risePx);
                 fe.RenderTransform = tt;
-                tt.BeginAnimation(TranslateTransform.YProperty,
-                    new DoubleAnimation(0, dur) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, BeginTime = lead });
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, dur) { EasingFunction = ease, BeginTime = lead });
             }
         }
-        if (offscreenFirstFrame)
+
+        void Park(object? sender, EventArgs args)
         {
-            // WPF 首帧渲染前窗口是不透明黑面（且会冲掉手工 alpha）：先在屏外渲染首帧，
-            // ContentRendered 后回到真实位置——黑相永远发生在屏幕外，用户只见淡入。
-            void Park()
-            {
-                double homeL = w.Left, homeT = w.Top;
-                w.WindowStartupLocation = WindowStartupLocation.Manual;
-                w.Left = -32000; w.Top = -32000;
-                w.ContentRendered += (_, _) =>
-                {
-                    w.Left = homeL; w.Top = homeT;
-                    // 移回屏内 DWM 可能闪一帧不透明：同步压回 alpha=0，下一渲染帧再放行淡入
-                    var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
-                    if (hwnd != IntPtr.Zero) SetAlphaZero(hwnd);
-                    EventHandler step = null!;
-                    step = (_, _) =>
-                    {
-                        CompositionTarget.Rendering -= step;
-                        Start();
-                    };
-                    CompositionTarget.Rendering += step;
-                };
-            }
-            if (w.IsInitialized) Park(); else w.SourceInitialized += (_, _) => Park();
+            if (!pending) return;
+            homeLeft = w.Left; homeTop = w.Top;
+            w.WindowStartupLocation = WindowStartupLocation.Manual;
+            w.Left = -32000; w.Top = -32000;
         }
-        else w.ContentRendered += (_, _) => Start();
+
+        void AfterRender(object? sender, EventArgs args)
+        {
+            if (!pending) return;
+            if (!park) { Start(); return; }
+            w.ContentRendered -= AfterRender;
+            w.Left = homeLeft; w.Top = homeTop;
+            // 回到屏内后保持透明，等下一渲染帧接管窗口的不透明度。
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            if (hwnd != IntPtr.Zero) SetAlphaZero(hwnd);
+            waitingFrame = true;
+            CompositionTarget.Rendering += NextFrame;
+        }
+
+        PendingEntrances.Add(w, Detach);
+        if (w.IsLoaded) { Start(); return; }
+        w.ContentRendered += AfterRender;
+        w.Closed += Closed;
+        if (!park) return;
+        if (new System.Windows.Interop.WindowInteropHelper(w).Handle == IntPtr.Zero) w.SourceInitialized += Park;
+        else Park(w, EventArgs.Empty);
     }
     #endregion
 

@@ -24,18 +24,30 @@ public sealed partial class SettingsWindow
 
     private void BuildAbout(StackPanel panel)
     {
-        var product = new StackPanel { Margin = new Thickness(8, 12, 8, 22) };
-        var identity = new StackPanel { Orientation = Orientation.Horizontal };
+        var product = new Grid { Margin = new Thickness(8, 12, 8, 22) };
+        product.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        product.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int row = 0; row < 3; row++) product.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var mark = Fluent.Vector("product-mark", 28, new SolidColorBrush(Color.FromRgb(0x49, 0xC0, 0xF2)));
         mark.Margin = new Thickness(0, 0, 10, 0);
-        identity.Children.Add(mark);
-        identity.Children.Add(new TextBlock { Text = Loc.T(K.About.Product), FontSize = 25, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush });
-        product.Children.Add(identity);
-        product.Children.Add(new TextBlock { Text = Loc.T(K.About.Description), Foreground = Theme.TextBrush, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(38, 6, 0, 0) });
-        product.Children.Add(new TextBlock { Text = Loc.F(K.About.Version, UpdateService.CurrentVersion), Foreground = Theme.TextDimBrush, FontSize = 12, Margin = new Thickness(38, 5, 0, 0) });
+        mark.VerticalAlignment = VerticalAlignment.Center;
+        product.Children.Add(mark);
+        AddProductText(new TextBlock { Text = Loc.T(K.About.Product), FontSize = 25,
+            FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush }, 0);
+        AddProductText(new TextBlock { Text = Loc.T(K.About.Description), Foreground = Theme.TextBrush,
+            FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) }, 1);
+        AddProductText(new TextBlock { Text = Loc.F(K.About.Version, UpdateService.CurrentVersion),
+            Foreground = Theme.TextDimBrush, FontSize = 12, Margin = new Thickness(0, 5, 0, 0) }, 2);
         panel.Children.Add(product);
         panel.Children.Add(SettingsPageEntry("updates"));
         panel.Children.Add(SettingsPageEntry("project"));
+
+        void AddProductText(TextBlock text, int row)
+        {
+            Grid.SetColumn(text, 1);
+            Grid.SetRow(text, row);
+            product.Children.Add(text);
+        }
     }
 
     private void BuildAboutProject(StackPanel panel)

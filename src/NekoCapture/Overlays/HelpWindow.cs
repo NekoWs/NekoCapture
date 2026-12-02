@@ -19,7 +19,7 @@ public sealed class HelpWindow : Window
     static int _lastStep;   // 主题切换重建窗口时停留在原步骤；跨次打开也沿用（学到哪下次从哪继续）
 
     int _step;
-    StackPanel _body = null!;
+    StackPanel _stepIntro = null!, _body = null!;
     TextBlock _bigIcon = null!, _bigTitle = null!, _bigSub = null!, _pager = null!;
     Button _prevBtn = null!, _nextBtn = null!;
     ScrollViewer _bodyScroll = null!;
@@ -107,21 +107,25 @@ public sealed class HelpWindow : Window
         _step = Math.Clamp(_step, 0, _steps.Count - 1);
 
         #region 主体：左大标题 | 右正文（与设置页同款视觉分工）
-        // 主体是 DockPanel 的填充子项（最后加入），不钉固定高度——钉死会让内容少时底部一大片空。
-        // 左栏与正文都垂直居中：短页居中不空，长页仍在右栏内滚。
+        // 左栏标题锚定在主区的相对高度，右栏正文可独立滚动。
         var main = new Grid { Margin = new Thickness(18, 8, 18, 0) };
-        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(184) });
+        const double introWidth = 184;
+        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(introWidth) });
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var left = new StackPanel { Margin = new Thickness(2, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        var introHost = new Grid { Margin = new Thickness(2, 0, 10, 0) };
+        introHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star) });
+        introHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(7, GridUnitType.Star) });
+        _stepIntro = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         _bigIcon = Fluent.Glyph("\uE945", 34, Theme.AccentBrush);
         _bigIcon.HorizontalAlignment = HorizontalAlignment.Left;   // 与下面那两行文字同一条左沿
         _bigIcon.TextAlignment = TextAlignment.Left;
         _bigTitle = new TextBlock { FontSize = 21, FontWeight = FontWeights.Bold, Foreground = Theme.TextBrush, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap };
         _bigSub = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
-        left.Children.Add(_bigIcon); left.Children.Add(_bigTitle); left.Children.Add(_bigSub);
-        Grid.SetColumn(left, 0);
-        main.Children.Add(left);
+        _stepIntro.Children.Add(_bigIcon); _stepIntro.Children.Add(_bigTitle); _stepIntro.Children.Add(_bigSub);
+        Grid.SetRow(_stepIntro, 1);
+        introHost.Children.Add(_stepIntro);
+        main.Children.Add(introHost);
 
         _body = new StackPanel { Margin = new Thickness(6, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         // 内容不足一屏时垂直居中（不留空底），超过一屏时正常滚动：Grid.MinHeight 绑 ScrollViewer.ViewportHeight，
@@ -161,6 +165,7 @@ public sealed class HelpWindow : Window
 
         root.Child = dock;
         Content = root;
+        ReserveStepIconHeight(introWidth);
         ShowStep(animate: false);
 
         Theme.Changed += OnPaletteChanged;
@@ -206,9 +211,7 @@ public sealed class HelpWindow : Window
     void ShowStep(bool animate, int dir = 0)
     {
         var (icon, title, sub, body) = _steps[_step];
-        _bigIcon.Text = icon;
-        _bigTitle.Text = title;
-        _bigSub.Text = sub;
+        SetStepIntro(icon, title, sub);
         _body.Children.Clear();
         body(_body);
         _pager.Text = Loc.F(K.Help.Step, _step + 1, _steps.Count);
@@ -217,14 +220,35 @@ public sealed class HelpWindow : Window
         _nextBtn.Content = Loc.T(_step == _steps.Count - 1 ? K.Common.Done : K.Help.NextArrow);
         if (animate)
         {
-            // 翻页：整块位移比逐行浮现重得多，整块淡入还会盖掉步骤标题的节奏。
-            // 每行淡入 + 顺翻页方向 10px 收拢：方向感留在行上，幅度压在克制区间内。
+            Fluent.CascadeIn([_stepIntro], risePx: 0, itemMs: Fluent.Motion.QuickMs);
             Fluent.CascadeRows(_body, risePx: 6, riseX: dir >= 0 ? 10 : -10);
         }
         else
         {
-            Fluent.ResetCascade(_body);   // 不走动画的重建路径：把可能在飞的行清零，避免停在半透明
+            _stepIntro.BeginAnimation(OpacityProperty, null);
+            _stepIntro.Opacity = 1;
+            Fluent.ResetCascade(_body);
         }
+    }
+
+    void SetStepIntro(string icon, string title, string subtitle)
+    {
+        _bigIcon.Text = icon;
+        _bigTitle.Text = title;
+        _bigSub.Text = subtitle;
+    }
+
+    void ReserveStepIconHeight(double width)
+    {
+        var space = new Size(width, double.PositiveInfinity);
+        double iconHeight = 0;
+        foreach (var (icon, _, _, _) in _steps)
+        {
+            _bigIcon.Text = icon;
+            _bigIcon.Measure(space);
+            iconHeight = Math.Max(iconHeight, _bigIcon.DesiredSize.Height);
+        }
+        _bigIcon.MinHeight = iconHeight;
     }
         #endregion
 
@@ -235,6 +259,7 @@ public sealed class HelpWindow : Window
         {
             Content = text,
             FontSize = 12.5,
+            Height = 34,
             Padding = new Thickness(12, 6, 12, 6),
             Margin = new Thickness(8, 0, 0, 0),
             Background = on ? Theme.AccentBrush : Theme.CardBgBrush,

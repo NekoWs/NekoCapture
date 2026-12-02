@@ -23,7 +23,7 @@ public sealed partial class EditorWindow
     void BuildLayout()
     {
         var root = new Grid();
-        for (int i = 0; i < 6; i++) root.RowDefinitions.Add(new RowDefinition
+        for (int i = 0; i < 5; i++) root.RowDefinitions.Add(new RowDefinition
         { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         _root = root;
         Content = root;
@@ -75,13 +75,19 @@ public sealed partial class EditorWindow
             Grid.SetRow(_playPanel, 3);
             root.Children.Add(_playPanel);
         }
-        _busyPanel = Panel(BuildExportPanel());
-        _busyPanel.Visibility = Visibility.Collapsed;
-        Grid.SetRow(_busyPanel, 4);
+        _busyPanel = new Border
+        {
+            Child = BuildExportPanel(), Width = 360, Margin = new Thickness(14),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Background = Theme.PanelBgSolidBrush, BorderBrush = Theme.StrokeSoftBrush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 5, 10, 5),
+            Opacity = 0, Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+        };
+        Grid.SetRow(_busyPanel, 2);
         root.Children.Add(_busyPanel);
         var status = Panel(BuildStatusBar());
         status.BorderThickness = new Thickness(0);
-        Grid.SetRow(status, 5);
+        Grid.SetRow(status, 4);
         root.Children.Add(status);
         RefreshToolOptions();
     }

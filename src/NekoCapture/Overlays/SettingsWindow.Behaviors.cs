@@ -10,8 +10,7 @@ namespace NekoCapture.Overlays;
 /// <summary>共享行为入口、动作卡片与逐层事件出口的编辑。</summary>
 public sealed partial class SettingsWindow
 {
-    StackPanel? _behaviorPanel, _behaviorDetails;
-    Border? _behaviorDetailsCard;
+    StackPanel? _behaviorPanel, _behaviorDetails, _behaviorDetailsHost;
     StackPanel? _behaviorHeader, _behaviorContent, _behaviorBranchContent;
     string _behaviorFlow = "";
     readonly List<string> _behaviorPath = new();
@@ -83,12 +82,10 @@ public sealed partial class SettingsWindow
     {
         if (_behaviorContent == null) return;
         _behaviorContent.Children.Clear(); _behaviorEditors.Clear();
-        _behaviorRenderedPath = Array.Empty<string>();
-        _behaviorBreadcrumbs = null; _behaviorCrumbs.Clear();
-        _behaviorBranchNode = _behaviorBranchPort = "";
+        ResetBehaviorDetails();
         var cfg = _settings.Current.Gestures;
         var graph = cfg.Graph;
-        if (flow == null) { _behaviorDetails = null; _behaviorDetailsCard = null; return; }
+        if (flow == null) { _behaviorDetailsHost = null; return; }
         if (!graph.IsValid(flow.Id))
             _behaviorContent.Children.Add(new TextBlock { Text = Loc.T(K.Behaviors.Invalid),
                 Foreground = new SolidColorBrush(Theme.Danger), TextWrapping = TextWrapping.Wrap,
@@ -119,10 +116,8 @@ public sealed partial class SettingsWindow
         _behaviorRootEditor = rootEditor;
         body.Children.Add(rootEditor.Root);
         _behaviorContent.Children.Add(AboutCard(body));
-        _behaviorDetails = new StackPanel();
-        _behaviorDetailsCard = AboutCard(_behaviorDetails);
-        _behaviorDetailsCard.Visibility = Visibility.Collapsed;
-        _behaviorContent.Children.Add(_behaviorDetailsCard);
+        _behaviorDetailsHost = new StackPanel();
+        _behaviorContent.Children.Add(_behaviorDetailsHost);
         if (_behaviorPath.Count == 0 && flow.Steps.FirstOrDefault() is { } first) _behaviorPath.Add(first);
         rootEditor.Render();
         RenderBehaviorDetails();
@@ -182,7 +177,7 @@ public sealed partial class SettingsWindow
 
     void RenderBehaviorDetails()
     {
-        if (_behaviorDetails == null || _behaviorDetailsCard == null) return;
+        if (_behaviorDetailsHost is not { } host) return;
         var cfg = _settings.Current.Gestures;
         var graph = cfg.Graph;
         _behaviorPath.RemoveAll(id => graph.Node(id) == null);
@@ -190,25 +185,55 @@ public sealed partial class SettingsWindow
             _behaviorPath.Add(first);
         if (_behaviorPath.Count == 0 || graph.Node(_behaviorPath[^1]) is not { } node)
         {
-            _behaviorDetailsCard.Visibility = Visibility.Collapsed;
-            if (_behaviorDetails.Children.Count == 0) return;
-            TransitionContent(_behaviorDetails, () => _behaviorDetails.Children.Clear());
-            _behaviorBreadcrumbs = null; _behaviorCrumbs.Clear();
-            _behaviorBranchNode = _behaviorBranchPort = "";
-            _behaviorRenderedPath = Array.Empty<string>(); return;
+            if (_behaviorDetails == null) return;
+            TransitionContent(host, () =>
+            {
+                host.Children.Clear();
+                ResetBehaviorDetails();
+                _behaviorEditors.RemoveAll(editor => !ReferenceEquals(editor, _behaviorRootEditor));
+            }, direction: 0);
+            return;
         }
-        _behaviorDetailsCard.Visibility = Visibility.Visible;
         if (_behaviorRenderedPath.SequenceEqual(_behaviorPath) && _behaviorBranchContent != null)
         {
             RenderBehaviorBranch(node); return;
         }
         int direction = _behaviorPath.Count < _behaviorRenderedPath.Length ? -1 : 1;
+        bool sameAncestors = _behaviorPath.Count > 1
+            && _behaviorRenderedPath.SkipLast(1).SequenceEqual(_behaviorPath.SkipLast(1));
         _behaviorRenderedPath = _behaviorPath.ToArray();
-        TransitionContent(_behaviorDetails, () =>
+        void Render()
         {
-            RenderBehaviorBreadcrumbs(direction);
+            RenderBehaviorBreadcrumbs(node);
             RenderBehaviorDetailsBody(node);
-        }, direction, stableChildren: 2);
+        }
+        if (_behaviorDetails is { } details)
+            TransitionContent(details, Render, direction, stableChildren: sameAncestors ? 1 : 0);
+        else
+            TransitionContent(host, () =>
+            {
+                var breadcrumbs = new WrapPanel { Margin = new Thickness(0, 0, 0, 7) };
+                var title = WorkflowHeading("");
+                title.Margin = new Thickness(0, 0, 0, 8);
+                var panel = new StackPanel { Children = { breadcrumbs, title } };
+                _behaviorBreadcrumbs = breadcrumbs;
+                _behaviorActionTitle = title;
+                _behaviorDetails = panel;
+                Render();
+                host.Children.Add(AboutCard(panel));
+            }, direction: 0);
+    }
+
+    void ResetBehaviorDetails()
+    {
+        _behaviorDetails = null;
+        _behaviorBreadcrumbs = null;
+        _behaviorActionTitle = null;
+        _behaviorCrumbs.Clear();
+        _behaviorBranchTabs = null;
+        _behaviorBranchContent = null;
+        _behaviorBranchNode = _behaviorBranchPort = "";
+        _behaviorRenderedPath = Array.Empty<string>();
     }
 
     void RenderBehaviorDetailsBody(BehaviorNode node)

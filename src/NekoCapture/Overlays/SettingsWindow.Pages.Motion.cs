@@ -124,18 +124,13 @@ public sealed partial class SettingsWindow
                 ResetPageModules();
             }
             _displayedSettingsBody = incoming;
-            RefreshSettingsPageTitle();
-            _settingsSummary.Text = IsDetailPage(target.Id) || target.Id is "hotkeys" or "behaviors"
-                ? "" : Loc.T(target.Summary);
-            _settingsSummary.Visibility = _settingsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            UpdateSettingsHeading(target, animate);
             RenderSettingsBreadcrumbs(animate);
             UpdateSettingsTabs(animate);
 
             double opacity = returning ? incoming.Opacity : 0;
             double y = returning ? outgoingShift?.Y ?? 0 : 0;
-            double headingOpacity = returning ? _settingsHeading.Opacity : 0;
             incoming.BeginAnimation(OpacityProperty, null);
-            _settingsHeading.BeginAnimation(OpacityProperty, null);
             incoming.RenderTransform = null;
             if (animate && returning)
             {
@@ -149,8 +144,8 @@ public sealed partial class SettingsWindow
             {
                 var duration = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs);
                 incoming.BeginAnimation(OpacityProperty, SettingsMotion(opacity, 1, duration));
-                _settingsHeading.BeginAnimation(OpacityProperty, SettingsMotion(headingOpacity, 1, duration));
             }
+            FadeSettingsHeadingDetails(animate, entering: true, returning);
             if (!returning && target.Id == "tray") PlayTrayMenuEntrance(animate);
             incoming.IsHitTestVisible = true;
             incoming.Visibility = Visibility.Visible;
@@ -180,9 +175,7 @@ public sealed partial class SettingsWindow
             if (ReferenceEquals(_settingsExit, exit)) _pendingSettingsReveal?.Invoke();
         };
         outgoing.BeginAnimation(OpacityProperty, exit);
-        var fadeHeading = SettingsMotion(_settingsHeading.Opacity, 0, SettingsExitTime);
-        fadeHeading.FillBehavior = FillBehavior.HoldEnd;
-        _settingsHeading.BeginAnimation(OpacityProperty, fadeHeading);
+        FadeSettingsHeadingDetails(animate: true, entering: false);
     }
 
     private void RestoreSettingsScroll(string id, StackPanel body, int generation, Action<StackPanel>? afterLayout)

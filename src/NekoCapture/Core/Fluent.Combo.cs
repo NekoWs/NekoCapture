@@ -19,7 +19,7 @@ public static partial class Fluent
 
     /// <summary>给下拉框套上跟随主题的模板：卡片底 + 描边 + 自绘弹层，明暗主题都可读。
     /// 非编辑区整框可展开，选中文字按项目顺序滚动；宽度适配最长候选内容。
-    /// 每次展开弹层做一次 0.94→1.0 的 BackEase 缩放，条目再逐条淡入。
+    /// 每次展开弹层平滑缩放，候选区域从首帧开始淡入。
     /// 可重复调用：换配色后重新套一遍即可，展开动画只挂一次。</summary>
     /// <param name="c">目标下拉框，就地改其前景、底色、描边、模板与条目样式资源。</param>
     public static void StyleCombo(ComboBox c) => ComboSkin(c, editable: c.IsEditable);
@@ -86,7 +86,7 @@ public static partial class Fluent
       <Border Padding=""16"">
         <Border Background=""{hexPanel}"" BorderBrush=""{hexStroke}"" BorderThickness=""1"" CornerRadius=""6""
             MinWidth=""{{Binding ActualWidth, RelativeSource={{RelativeSource TemplatedParent}}}}"">
-          <ScrollViewer MaxHeight=""260"" Padding=""2""><ItemsPresenter/></ScrollViewer>
+          <ScrollViewer MaxHeight=""260"" Padding=""2""><ItemsPresenter Opacity=""0""/></ScrollViewer>
         </Border>
       </Border>
     </Popup>
@@ -100,6 +100,7 @@ public static partial class Fluent
         c.Template = (ControlTemplate)XamlReader.Parse(xaml);
         // 可编辑区保留文本输入，点击抬起时展开候选列表。
         c.ApplyTemplate();
+        WireComboPopup(c);
         ResetComboSelection(c);
         StopComboNumber(c);
         if (editable && c.Template?.FindName("PART_EditableTextBox", c) is TextBox tbBox)
@@ -152,8 +153,6 @@ public static partial class Fluent
         }
         ((System.Collections.Specialized.INotifyCollectionChanged)c.Items).CollectionChanged += (_, _) => QueueWidth();
         c.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => QueueWidth()));
-        c.DropDownOpened += (_, _) => PopDropDown(c);
-        c.DropDownClosed += (_, _) => ResetItems(c, 1);
         WireComboSelection(c);
         c.Unloaded += (_, _) => StopComboNumber(c);
         c.PreviewTextInput += (_, _) => StopComboNumber(c);
@@ -193,52 +192,35 @@ public static partial class Fluent
         if (c.HorizontalAlignment == HorizontalAlignment.Stretch) c.HorizontalAlignment = HorizontalAlignment.Left;
     }
 
-    /// <summary>弹层入场：卡片从 0.94 弹到 1，一帧之后条目按序淡入。
-    /// 条目容器在弹层开出来的那一帧才生成，当场数常常一个都没有，所以排队到下一渲染节拍再数。</summary>
-    /// <param name="c">正在展开的下拉框。</param>
-    static void PopDropDown(ComboBox c)
+    static void WireComboPopup(ComboBox combo)
     {
-        if (c.Template?.FindName("PART_Popup", c) is Popup pop
-            && pop.Child is Border outer && outer.Child is Border dd)
-        {
-            var st = new ScaleTransform(0.94, 0.94);
-            dd.RenderTransformOrigin = new Point(0, 0);
-            dd.RenderTransform = st;
-            var a = new DoubleAnimation(0.94, 1.0, new Duration(TimeSpan.FromMilliseconds(Motion.EnterMs)))
-            { EasingFunction = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut } };
-            st.BeginAnimation(ScaleTransform.ScaleXProperty, a);
-            st.BeginAnimation(ScaleTransform.ScaleYProperty, a);
-        }
-        c.Dispatcher.BeginInvoke(new Action(() => FadeItems(c)),
-            System.Windows.Threading.DispatcherPriority.Render);
-    }
+        if (combo.Template?.FindName("PART_Popup", combo) is not Popup
+            {
+                Child: Border { Child: Border { Child: ScrollViewer { Content: ItemsPresenter items } } card }
+            } popup) return;
 
-    /// <summary>候选条目逐条淡入：第 i 条比第一条晚 <c>14ms × i</c> 起，整列落下来才读得出先后。
-    /// 只动透明度不动位移——条目离开弹层时位移动画不会有人来收尾，残留的位移会让下次展开的条目整体偏一截。</summary>
-    /// <param name="c">刚展开的下拉框。</param>
-    static void FadeItems(ComboBox c)
-    {
-        for (int i = 0; i < c.Items.Count; i++)
+        var scale = new ScaleTransform(0.94, 0.94);
+        card.RenderTransformOrigin = new Point(0, 0);
+        card.RenderTransform = scale;
+        void Enter()
         {
-            if (c.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement fe) continue;
-            fe.BeginAnimation(UIElement.OpacityProperty, null);
-            fe.Opacity = 0;
-            fe.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1,
-                new Duration(TimeSpan.FromMilliseconds(Motion.QuickMs)))
-            { BeginTime = TimeSpan.FromMilliseconds(14 * i) });
+            if (!popup.IsOpen) return;
+            var duration = TimeSpan.FromMilliseconds(Motion.EnterMs);
+            var ease = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(scale.ScaleX, 1, duration) { EasingFunction = ease });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(scale.ScaleY, 1, duration) { EasingFunction = ease });
+            items.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(items.Opacity, 1, TimeSpan.FromMilliseconds(Motion.QuickMs))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
-    }
-
-    /// <summary>清除候选项淡入动画并恢复指定透明度。</summary>
-    /// <param name="c">刚收起或刚重套模板的下拉框。</param>
-    /// <param name="to">要落回的透明度。</param>
-    static void ResetItems(ComboBox c, double to)
-    {
-        for (int i = 0; i < c.Items.Count; i++)
+        popup.Opened += (_, _) => Enter();
+        popup.Closed += (_, _) =>
         {
-            if (c.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement fe) continue;
-            fe.BeginAnimation(UIElement.OpacityProperty, null);
-            fe.Opacity = to;
-        }
+            if (popup.IsOpen) return;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            items.BeginAnimation(UIElement.OpacityProperty, null);
+        };
+        Enter();
     }
 }

@@ -77,16 +77,17 @@ public sealed partial class SettingsWindow
         return true;
     }
 
-    private void RefreshSettingsPageTitle()
+    private void RefreshSettingsPageTitle(bool animate = false)
     {
         if (_displayedSettingsBody?.Tag is not string id || !_settingsPages.TryGetValue(id, out var page)) return;
-        _settingsHeader.Text = page.Label;
-        _settingsHeader.ToolTip = IsDetailPage(id) ? page.Label : null;
+        string title = page.Label;
+        if (!string.Equals(_settingsHeader.Text, title, StringComparison.Ordinal))
+            _settingsTitleVisual.SetTitle(title, animate);
+        _settingsHeader.ToolTip = IsDetailPage(id) ? title : null;
     }
 
     private void RenderSettingsBreadcrumbs(bool animate = false)
     {
-        _settingsAddBehavior.Visibility = _currentSettingsPage == "behaviors" && !SettingsSearchActive ? Visibility.Visible : Visibility.Collapsed;
         double fromHeight = _settingsCrumbHost.Visibility == Visibility.Visible ? _settingsCrumbHost.ActualHeight : 0;
         _settingsCrumbs.Children.Clear();
         bool visible = _settingsTrail.Count > 1 && !SettingsSearchActive;

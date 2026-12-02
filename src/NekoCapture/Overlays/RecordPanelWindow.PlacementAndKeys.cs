@@ -10,6 +10,7 @@ public sealed partial class RecordPanelWindow
 {
     readonly string _confirmChord, _cancelChord;
     readonly (uint Vk, GC.ModifierKeys Mods) _confirmKey, _cancelKey;
+    bool _panelBelow;
 
     static string ValidPanelChord(string? chord, string fallback) => EditorChord.Parse(chord) != null ? chord! : fallback;
 
@@ -45,36 +46,29 @@ public sealed partial class RecordPanelWindow
         if (_card.Child is FrameworkElement content) content.InvalidateMeasure();
         _card.InvalidateMeasure();
         _card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var target = _card.DesiredSize;
-        BeginAnimation(WidthProperty, null); BeginAnimation(HeightProperty, null);
+        var bounds = SeparatePanel(PanelBounds(_regionDip, _workDip, _card.DesiredSize, _panelBelow));
+        if (bounds.Top >= _regionDip.Bottom) _panelBelow = true;
+        else if (bounds.Bottom <= _regionDip.Top) _panelBelow = false;
         if (IsLoaded)
         {
-            // HWND 尺寸一次提交，避免宽高分别更新时呈现中间布局。
-            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+            // 同时提交位置和尺寸，保持靠选区的边界。
             var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            Native.Win32.SetWindowPos(hwnd, IntPtr.Zero, 0, 0,
-                (int)Math.Ceiling(target.Width * dpi.DpiScaleX), (int)Math.Ceiling(target.Height * dpi.DpiScaleY),
-                Native.Win32.SWP_NOMOVE | Native.Win32.SWP_NOZORDER | Native.Win32.SWP_NOACTIVATE);
+            Native.Win32.SetWindowPos(hwnd, IntPtr.Zero,
+                (int)Math.Round(bounds.Left * _monitorScaleX), (int)Math.Round(bounds.Top * _monitorScaleY),
+                (int)Math.Ceiling(bounds.Width * _monitorScaleX), (int)Math.Ceiling(bounds.Height * _monitorScaleY),
+                Native.Win32.SWP_NOZORDER | Native.Win32.SWP_NOACTIVATE);
         }
-        Height = target.Height; Width = target.Width;
+        Height = bounds.Height; Width = bounds.Width; Left = bounds.Left; Top = bounds.Top;
         if (IsLoaded) UpdateLayout();
-        PlacePanel();
     }
 
-    void PlacePanel()
-    {
-        double width = double.IsNaN(Width) ? 324 : Width;
-        double height = double.IsNaN(Height) ? 140 : Height;
-        var bounds = SeparatePanel(PanelBounds(_regionDip, _workDip, new Size(width, height)));
-        Left = bounds.X; Top = bounds.Y;
-    }
-
-    static Rect PanelBounds(Rect region, Rect work, Size size)
+    static Rect PanelBounds(Rect region, Rect work, Size size, bool preferBelow)
     {
         const double gap = 10;
         double x = region.X + (region.Width - size.Width) / 2;
-        double y = region.Y - size.Height - gap;
-        if (y < work.Top + 8) y = region.Bottom + gap;
+        double above = region.Top - size.Height - gap;
+        double below = region.Bottom + gap;
+        double y = above < work.Top + 8 || (preferBelow && below + size.Height <= work.Bottom - 8) ? below : above;
         return new Rect(Math.Clamp(x, work.Left + 8, Math.Max(work.Left + 8, work.Right - size.Width - 8)),
             Math.Clamp(y, work.Top + 8, Math.Max(work.Top + 8, work.Bottom - size.Height - 8)), size.Width, size.Height);
     }

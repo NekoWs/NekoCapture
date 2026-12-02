@@ -85,6 +85,23 @@ static partial class Program
                 encoder.Frames.Add(BitmapFrame.Create(image));
                 using var file = File.Create(Path.Combine(_output, $"guide-{language}.png"));
                 encoder.Save(file);
+                var title = VisualChildren(root).OfType<TextBlock>().Single(text => text.FontSize == 21);
+                var initialTitle = title.TranslatePoint(new Point(), root);
+                var previous = buttons.Single(button => Equals(button.Content, Loc.T(K.Help.PrevArrow)));
+                var next = buttons.Single(button => Equals(button.Content, Loc.T(K.Help.NextArrow)));
+                for (int step = 0; step < 20 && Equals(next.Content, Loc.T(K.Help.NextArrow)); step++)
+                {
+                    Click(next);
+                    root.Measure(size);
+                    root.Arrange(new Rect(size));
+                    root.UpdateLayout();
+                    var currentTitle = title.TranslatePoint(new Point(), root);
+                    Require(Math.Abs(currentTitle.Y - initialTitle.Y) < 0.5 && currentTitle.X == initialTitle.X,
+                        $"Changing guide pages must keep the introduction anchored ({language}): {initialTitle} to {currentTitle}.");
+                }
+                Require(Equals(next.Content, Loc.T(K.Common.Done)), "The guide must reach the final step.");
+                for (int step = 0; step < 20 && previous.IsEnabled; step++) Click(previous);
+                Require(!previous.IsEnabled, "The guide must return to the opening step.");
                 Require(new WindowInteropHelper(guide).Handle == IntPtr.Zero && !guide.IsVisible,
                     "The offscreen guide must not create a native window.");
             }

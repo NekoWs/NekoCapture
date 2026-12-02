@@ -47,8 +47,9 @@ public sealed partial class EditorWindow : Window
     private Border? _snack;
     private TextBlock? _snackText;
     private System.Windows.Threading.DispatcherTimer? _snackTimer;
-    private int _snackGen;   // 轻提示世代：淡出回调只收自己那一次，期间新提示不受牵连
-    private System.Windows.Media.TranslateTransform? _snackShift;   // 轻提示入场位移，收起时摘掉
+    private int _snackGen;
+    private bool _snackLeaving;
+    private System.Windows.Media.TranslateTransform? _snackShift;
 
     private int _index;
     private bool _playing;
@@ -162,6 +163,8 @@ public sealed partial class EditorWindow : Window
         PreviewKeyDown += OnKeyDown;
         Closed += (_, _) =>
         {
+            _snackTimer?.Stop();
+            _snackGen++;
             if (_workspaceMenu != null) _workspaceMenu.IsOpen = false;
             if (_colorPop != null) _colorPop.IsOpen = false;
             if (_widthPop != null) _widthPop.IsOpen = false;

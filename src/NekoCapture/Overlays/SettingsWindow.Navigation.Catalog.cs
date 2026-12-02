@@ -21,7 +21,6 @@ public sealed partial class SettingsWindow
     private readonly Dictionary<string, string> _settingsLastTab = new();
     private readonly List<string> _settingsTrail = new();
     private string _currentSettingsPage = "";
-    private string? _restoreSettingsPage;
     private string _flowReturnPage = "behaviors";
 
     /// <summary>根 → 点进来落在哪一页；子页不单独出现在导航里。</summary>

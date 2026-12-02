@@ -1,6 +1,9 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using NekoCapture.Capture;
 using NekoCapture.Core;
 using NekoCapture.Encoding;
@@ -71,43 +74,52 @@ public sealed partial class EditorWindow : Window
         }
     }
 
-    /// <summary>预览底部轻提示：从下方 6px 抬起淡入，约 1.8s 后淡出并收起。OCR/复制等即时反馈用。
-    /// 提示条已在显示中时只换文字并续期，不重播入场——重播会把刚看清的一行字压回全透明再抬一次。</summary>
+    /// <summary>在画布底部显示反馈，退场中的提示从当前透明度恢复。</summary>
+    /// <param name="msg">提示文案。</param>
     void ShowSnack(string msg)
     {
-        if (_snack == null || _snackText == null) return;
+        if (_snack is not { } snack || _snackText == null) return;
         _snackText.Text = msg;
-        if (!(_snack.Visibility == Visibility.Visible && _snack.Opacity > 0.5))
+        bool visible = snack.Visibility == Visibility.Visible;
+        if (!visible || _snackLeaving)
         {
-            var dur = new System.Windows.Duration(TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs));
-            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
-            _snack.Visibility = Visibility.Visible;
-            _snackShift = new System.Windows.Media.TranslateTransform(0, 6);
-            _snack.RenderTransform = _snackShift;
-            _snack.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, dur) { EasingFunction = ease });
-            _snackShift.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty,
-                new System.Windows.Media.Animation.DoubleAnimation(0, dur) { EasingFunction = ease });
+            double opacity = visible ? snack.Opacity : 0;
+            var shift = _snackShift ??= new TranslateTransform(0, 6);
+            double y = shift.Y;
+            var duration = TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            _snackLeaving = false;
+            snack.RenderTransform = shift;
+            snack.Opacity = 1;
+            shift.Y = 0;
+            snack.BeginAnimation(OpacityProperty, new DoubleAnimation(opacity, 1, duration)
+                { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(y, 0, duration)
+                { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            snack.Visibility = Visibility.Visible;
         }
-        int gen = ++_snackGen;   // 本次显示的世代，淡出回调只收自己那一代
+        _snackGen++;
         if (_snackTimer == null)
         {
-            _snackTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+            _snackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
             _snackTimer.Tick += (_, _) =>
             {
                 _snackTimer!.Stop();
                 int closing = _snackGen;
-                var fade = new System.Windows.Media.Animation.DoubleAnimation(
-                    0.0, TimeSpan.FromMilliseconds(Fluent.Motion.DissolveMs))
-                { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseIn } };
-                // 淡出走完才收起：留着 Visible 的透明浮层会让下一次显示被当成「仍在显示中」而只换文字不动画
-                fade.Completed += (_, __) =>
+                _snackLeaving = true;
+                var fade = new DoubleAnimation(snack.Opacity, 0, TimeSpan.FromMilliseconds(Fluent.Motion.DissolveMs))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }, FillBehavior = FillBehavior.Stop };
+                fade.Completed += (_, _) =>
                 {
-                    if (_snack == null || closing != _snackGen) return;   // 期间又提示过一次，交给那一次收尾
-                    _snack.RenderTransform = null;
+                    if (closing != _snackGen) return;
+                    snack.Visibility = Visibility.Collapsed;
+                    snack.BeginAnimation(OpacityProperty, null);
+                    snack.RenderTransform = null;
                     _snackShift = null;
-                    _snack.Visibility = Visibility.Collapsed;
+                    _snackLeaving = false;
                 };
-                _snack!.BeginAnimation(OpacityProperty, fade);
+                snack.Opacity = 0;
+                snack.BeginAnimation(OpacityProperty, fade);
             };
         }
         _snackTimer.Stop();
