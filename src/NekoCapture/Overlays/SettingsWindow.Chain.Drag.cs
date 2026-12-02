@@ -22,38 +22,43 @@ public sealed partial class SettingsWindow
         /// <param name="at">光标在 Root 里的坐标。</param>
         void DragMove(Point at)
         {
-            if (_drag == null) return;
+            if (_drag is not { } chip) return;
             double far = Math.Abs(at.X - _pressAt.X) + Math.Abs(at.Y - _pressAt.Y);
-            if (!_dragging)
-            {
-                if (far < SystemParameters.MinimumHorizontalDragDistance * 2) return;
-                BeginDrag();
-            }
-            _cursor = at;
+            if (!_dragging && (far < SystemParameters.MinimumHorizontalDragDistance * 2 || !BeginDrag(chip))) return;
             Lift(at);
             int want = SlotAt(at);
             if (want != _target) ShiftTo(want);
         }
 
-        /// <summary>起拖：把芯片从这一行里摘出去挂上装饰层，再在原位摆出占位框。</summary>
-        void BeginDrag()
+        /// <summary>把动作卡片放到装饰层并在原位留下同尺寸的占位框。</summary>
+        /// <param name="chip">动作行中已完成布局的卡片。</param>
+        /// <returns>成功放入装饰层时为真。</returns>
+        internal bool BeginDrag(Border chip)
         {
-            var chip = _drag;
-            if (chip == null) return;
+            int index = _chips.Children.IndexOf(chip);
+            var size = chip.RenderSize;
+            if (index < 0 || ReferenceEquals(chip, _add) || size.Width <= 0 || size.Height <= 0
+                || AdornerLayer.GetAdornerLayer(_chips) is not { } layer) return false;
+            var margin = chip.Margin;
+            var footprint = LayoutInformation.GetLayoutSlot(chip).Size;
+            bool layoutRounding = chip.UseLayoutRounding, snapToPixels = chip.SnapsToDevicePixels;
+            _drag = chip;
+            _dragFrom = index;
             _dragging = true;
             Snapshot();
-            // 芯片要跟着光标走，又不能继续替自己占位，就只能离开这一行。
-            // 留在行里靠负外边距抵槽位是错的：负 margin 连排版带绘制一起改，
-            // WrapPanel 那边槽位确实塌成 0，Arrange 这边却把负 margin 加回渲染矩形——
-            // 芯片被摆到左上角外一格、尺寸涨成两倍，看着就是一张跟在手上的、大小不对的卡。
-            // 装饰层不参与排版，芯片按自己的尺寸画，左上角就是光标按住的那个点。
+            // WrapPanel 的行高计入实际卡片高度，装饰层也用脱离布局前的尺寸。
             _chips.Children.Remove(chip);
-            var layer = AdornerLayer.GetAdornerLayer(_chips);
-            if (layer != null)
+            var (shift, scale) = RowTransforms(chip);
+            shift.BeginAnimation(TranslateTransform.XProperty, null); shift.X = 0;
+            shift.BeginAnimation(TranslateTransform.YProperty, null); shift.Y = 0;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null); scale.ScaleX = 1;
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null); scale.ScaleY = 1;
+            _lift = new DragAdorner(_chips, chip, footprint)
             {
-                _lift = new DragAdorner(_chips, chip);
-                layer.Add(_lift);
-            }
+                UseLayoutRounding = layoutRounding,
+                SnapsToDevicePixels = snapToPixels,
+            };
+            layer.Add(_lift);
             chip.Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.45 };
             _chips.UpdateLayout();
             MeasureSlots();
@@ -61,11 +66,9 @@ public sealed partial class SettingsWindow
             var ac = Theme.Accent;
             _ghost = new Border
             {
-                Width = Math.Max(40, chip.ActualWidth - 4),
-                Height = Math.Max(20, chip.ActualHeight - 4),
-                Margin = new Thickness(2),
-                VerticalAlignment = VerticalAlignment.Center,
-                CornerRadius = new CornerRadius(6),
+                Width = size.Width, Height = size.Height, Margin = margin,
+                VerticalAlignment = chip.VerticalAlignment, HorizontalAlignment = chip.HorizontalAlignment,
+                CornerRadius = chip.CornerRadius,
                 BorderBrush = Theme.AccentBrush,
                 BorderThickness = new Thickness(1),
                 Background = new SolidColorBrush(Color.FromArgb(0x2E, ac.R, ac.G, ac.B)),
@@ -73,10 +76,8 @@ public sealed partial class SettingsWindow
             _target = Math.Clamp(_dragFrom, 0, _slots.Count);
             _chips.Children.Insert(_target, _ghost);
             _chips.UpdateLayout();
+            return true;
         }
-
-        /// <summary>抬起时芯片放大的倍率，缩放动画的目标值。</summary>
-        const double LiftScale = 1.06;
 
         /// <summary>把拖起的芯片按光标摆好：按住的那一点落在光标上，芯片不会在手里跳。</summary>
         /// <param name="at">光标在 Root 里的坐标。</param>
@@ -84,29 +85,10 @@ public sealed partial class SettingsWindow
         {
             var chip = _drag;
             if (chip == null) return;
-            var tt = RowTransforms(chip);
-            var sz = chip.RenderSize;
-            // 放大绕着按住的那一点，不绕中心：绕中心时按住点会被缩放推出去，手指不动、卡片在手里滑。
-            if (sz.Width > 0 && sz.Height > 0)
-                chip.RenderTransformOrigin = new Point(_grab.X / sz.Width, _grab.Y / sz.Height);
-            // 位移按「现在画在哪」闭环修正，不按装饰层的排版基准推算：装饰层把这层摆在哪儿、
-            // 变换原点怎么参与渲染，都不由这一行决定。量出来的差一步补平，卡片就锁在光标上。
-            // 扣的是放大到位之后的按住点——卡片长开之后一直停在那儿，长开的这一百来毫秒才是过渡。
-            // 让位与落入的动画可能还攥着这颗芯片的位移属性：动画的持有值压过本地值，
-            // 本地值怎么写都不上屏，抬起的卡片就钉在装饰层原点不动。
-            // 先把此刻生效的值落回本地再交还属性，芯片不会在手里跳一下。
-            tt.Item1.X = (double)tt.Item1.GetValue(TranslateTransform.XProperty);
-            tt.Item1.Y = (double)tt.Item1.GetValue(TranslateTransform.YProperty);
-            tt.Item1.BeginAnimation(TranslateTransform.XProperty, null);
-            tt.Item1.BeginAnimation(TranslateTransform.YProperty, null);
-            var now = chip.TranslatePoint(new Point(0, 0), Root);
-            tt.Item1.X += at.X - _grab.X * LiftScale - now.X;
-            tt.Item1.Y += at.Y - _grab.Y * LiftScale - now.Y;
-            if (tt.Item2.ScaleX < 1.01)
-            {
-                tt.Item2.BeginAnimation(ScaleTransform.ScaleXProperty, ScaleTo(LiftScale));
-                tt.Item2.BeginAnimation(ScaleTransform.ScaleYProperty, ScaleTo(LiftScale));
-            }
+            var (shift, _) = RowTransforms(chip);
+            var anchor = chip.TranslatePoint(_grab, Root);
+            shift.X += at.X - anchor.X;
+            shift.Y += at.Y - anchor.Y;
         }
 
         /// <summary>落点换格：占位框移到新位置，其余芯片把排版差值动画回 0，看起来就是它们让开了。</summary>
@@ -209,14 +191,17 @@ public sealed partial class SettingsWindow
         sealed class DragAdorner : Adorner
         {
             readonly UIElement _child;
+            readonly Size _footprint;
 
             /// <summary>装配一层。</summary>
             /// <param name="adorned">被装饰的元素，也就是芯片行——这一层跟着它走，也随它一起滚。</param>
             /// <param name="child">拖起的那枚芯片，已从芯片行里摘出来交到这里。</param>
-            public DragAdorner(UIElement adorned, UIElement child) : base(adorned)
+            /// <param name="footprint">卡片原有的布局尺寸，包含外边距。</param>
+            public DragAdorner(UIElement adorned, UIElement child, Size footprint) : base(adorned)
             {
                 IsHitTestVisible = false;   // 卡片压在谁身上都不抢点击
                 _child = child;
+                _footprint = footprint;
                 AddVisualChild(child);
                 AddLogicalChild(child);
             }
@@ -230,16 +215,16 @@ public sealed partial class SettingsWindow
             /// <returns>手上那枚芯片。</returns>
             protected override Visual GetVisualChild(int index) => _child;
 
-            /// <summary>按芯片自己的期望尺寸量，不接受来自行的任何约束。</summary>
+            /// <summary>按卡片起拖时的尺寸测量。</summary>
             /// <param name="constraint">装饰层给的约束，不参与。</param>
             /// <returns>恒为 0×0：这一层不为芯片向行要地方。</returns>
             protected override Size MeasureOverride(Size constraint)
             {
-                _child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                _child.Measure(_footprint);
                 return new Size(0, 0);
             }
 
-            /// <summary>把芯片摆在芯片行的原点，尺寸就是它自己量出来的那样。</summary>
+            /// <summary>以卡片行原点为基准，保留卡片起拖时的占位尺寸。</summary>
             /// <param name="finalSize">装饰层给的矩形，不参与。</param>
             /// <returns>原样返回。</returns>
             protected override Size ArrangeOverride(Size finalSize)
@@ -247,7 +232,7 @@ public sealed partial class SettingsWindow
                 // 装饰层把这层摆在哪儿由装饰层自己定，芯片的基准必须以芯片行的原点为准：
                 // 否则编辑器给的位移是相对装饰层算的，芯片整层偏掉一截，看着就不在光标底下。
                 var origin = AdornedElement?.TranslatePoint(new Point(0, 0), this) ?? new Point(0, 0);
-                _child.Arrange(new Rect(origin, _child.DesiredSize));
+                _child.Arrange(new Rect(origin, _footprint));
                 return finalSize;
             }
         }

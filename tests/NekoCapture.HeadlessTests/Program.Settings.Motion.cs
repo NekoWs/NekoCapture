@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -38,7 +39,7 @@ static partial class Program
                 var label = VisualChildren(root).OfType<TextBlock>().Single(text =>
                     AutomationProperties.GetHeadingLevel(text) == AutomationHeadingLevel.Level1);
                 var titleLayer = (Grid)label.Parent;
-                var rolling = VisualChildren(titleLayer).OfType<DrawingVisual>().Single();
+                var titleDrawing = VisualChildren(titleLayer).OfType<DrawingVisual>().Single();
                 var headingHost = (Border)((FrameworkElement)((FrameworkElement)titleLayer.Parent).Parent).Parent;
                 var scroller = VisualChildren(root).OfType<ScrollViewer>()
                     .Single(viewer => AutomationProperties.GetAutomationId(viewer) == "SettingsContent");
@@ -46,7 +47,7 @@ static partial class Program
 
                 var overview = Body("overview");
                 Click(Nav("about"));
-                Require(ExitTarget(overview) < 0, "Moving to a lower sidebar item must take the current page upwards.");
+                Require(overview.RenderTransform.Value.IsIdentity, "Leaving a page must keep its body in place.");
                 AwaitFrame(() => label.Text == Loc.T(K.About.Title) && label.Opacity == 0);
                 Arrange();
                 var body = Body("about");
@@ -56,12 +57,11 @@ static partial class Program
                 Require(product.HasAnimatedProperties && !description.HasAnimatedProperties && ReferenceEquals(description.Parent, product),
                     "The product name, subtitle and version must enter as a single layout unit.");
                 var layers = GlyphLayers();
-                Require(layers.Length >= 2, "The title should expose distinct rolling glyphs.");
+                Require(layers.Length >= 2, "The title should expose distinct fading glyphs.");
                 var glyphs = layers.Skip(layers.Length - Loc.T(K.About.Title).Length).ToArray();
-                AwaitFrame(() => GlyphY(layers[0]) < -0.1 && GlyphY(glyphs[0]) > 0.1 && glyphs[0].Opacity > 0.1
-                    && GlyphY(glyphs[0]) + 0.1 < GlyphY(glyphs[^1]));
-                Require(product.RenderTransform is TranslateTransform { Y: > 0 },
-                    "Moving to a lower sidebar item must bring the new content in from below.");
+                AwaitFrame(() => glyphs[0].Opacity > 0.1 && glyphs[0].Opacity > glyphs[^1].Opacity + 0.05);
+                Require(layers.All(glyph => glyph.Transform?.Value.IsIdentity != false) && product.RenderTransform.Value.IsIdentity,
+                    "The title and content must fade in place.");
                 CaptureSettingsMotionFrame(root, scroller, language);
                 AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
                 Arrange();
@@ -79,28 +79,23 @@ static partial class Program
 
                 Click(Tab(K.About.Title));
                 AwaitFrame(() => label.Text == Loc.T(K.About.Title) && label.Opacity == 0);
-                var reversing = GlyphLayers();
-                AwaitFrame(() => GlyphY(reversing[0]) > 0.1 && GlyphY(reversing[^1]) < -0.1);
                 Click(Tab(K.SettingsNavigation.Project));
                 AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Project) && label.Opacity == 0);
-                var continued = GlyphLayers();
-                AwaitFrame(() => GlyphY(continued[^1]) > 0.1);
                 AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
 
                 Click(Nav("overview"));
-                Require(ExitTarget(Body("project")) > 0, "Moving to a higher sidebar item must take the current page downwards.");
+                Require(Body("project").RenderTransform.Value.IsIdentity, "Returning upward must keep the body in place.");
                 AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 0);
-                var back = GlyphLayers();
-                AwaitFrame(() => GlyphY(back[0]) > 0.1 && GlyphY(back[^1]) < -0.1);
+                Require(GlyphLayers().All(glyph => glyph.Transform?.Value.IsIdentity != false),
+                    "Returning upward must keep the title in place.");
                 AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
 
                 Click(Nav("capture"));
                 AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Selection) && label.Opacity == 1);
                 var selection = Body("selection");
                 Click(Nav("about"));
-                Require(ExitTarget(selection) < 0, "The first request should slide the current page upwards.");
                 Click(Nav("overview"));
-                Require(ExitTarget(selection) > 0, "A queued reversal must retarget the visible page downwards.");
+                Require(selection.RenderTransform.Value.IsIdentity, "Changing the pending target must keep the current page in place.");
                 AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 1);
                 Require(new WindowInteropHelper(window).Handle == IntPtr.Zero && !window.IsVisible
                     && !Win32.IsWindowVisible(source.Handle), "Settings motion checks must stay off the desktop.");
@@ -112,12 +107,7 @@ static partial class Program
 
                 StackPanel Body(string id) => VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, id));
 
-                DrawingGroup[] GlyphLayers() => rolling.Drawing.Children.OfType<DrawingGroup>().ToArray();
-
-                static double GlyphY(DrawingGroup glyph) => ((TranslateTransform)glyph.Transform).Y;
-
-                static double ExitTarget(StackPanel body) => body.RenderTransform is TranslateTransform shift
-                    ? (double)shift.GetAnimationBaseValue(TranslateTransform.YProperty) : 0;
+                DrawingGroup[] GlyphLayers() => titleDrawing.Drawing.Children.OfType<DrawingGroup>().ToArray();
 
                 void Arrange()
                 {
@@ -131,6 +121,57 @@ static partial class Program
             {
                 source.RootVisual = null;
                 window.Close();
+            }
+        }
+    }
+
+    static void TestChainDragLayout()
+    {
+        foreach (int width in new[] { 190, 470 })
+        {
+            string[] cards = ["Select a region", "Take a screenshot", "Show the notification"];
+            var editor = new SettingsWindow.ChainEditor(() => cards, _ => [], _ => { }, nodeLabel: name => name);
+            var host = new AdornerDecorator { Child = editor.Root, UseLayoutRounding = true };
+            using var source = new HwndSource(new HwndSourceParameters("Action drag layout test", width, 260)
+            {
+                WindowStyle = unchecked((int)0x80000000),
+                ExtendedWindowStyle = (int)(Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW),
+            });
+            try
+            {
+                source.RootVisual = host;
+                Arrange();
+                var row = (WrapPanel)editor.Root.Children[0];
+                var chip = (Border)row.Children[1];
+                var neighbor = (Border)row.Children[2];
+                var dpi = VisualTreeHelper.GetDpi(chip);
+                var size = chip.RenderSize;
+                var at = chip.TranslatePoint(new Point(), host);
+                var nextAt = neighbor.TranslatePoint(new Point(), host);
+
+                Require(editor.BeginDrag(chip), "The measured card must lift into the adorner layer.");
+                Arrange();
+                var highlight = (Border)row.Children[1];
+                Require(SizeInPixels(chip.RenderSize) == SizeInPixels(size) && SizeInPixels(highlight.RenderSize) == SizeInPixels(size)
+                    && chip.RenderTransform.Value.IsIdentity,
+                    $"Expected {size} at {width} DIP, got card {chip.RenderSize} with {chip.RenderTransform.Value} and highlight {highlight.RenderSize}.");
+                Require(highlight.Margin == chip.Margin && highlight.CornerRadius == chip.CornerRadius
+                    && PointInPixels(highlight.TranslatePoint(new Point(), host)) == PointInPixels(at)
+                    && PointInPixels(neighbor.TranslatePoint(new Point(), host)) == PointInPixels(nextAt),
+                    "The drag highlight must replace the exact layout footprint, including in wrapped rows.");
+                Require(!Win32.IsWindowVisible(source.Handle), "The drag layout check must stay off the desktop.");
+
+                Size SizeInPixels(Size value) => new(Math.Round(value.Width * dpi.DpiScaleX), Math.Round(value.Height * dpi.DpiScaleY));
+                Point PointInPixels(Point value) => new(Math.Round(value.X * dpi.DpiScaleX), Math.Round(value.Y * dpi.DpiScaleY));
+            }
+            finally { source.RootVisual = null; }
+
+            void Arrange()
+            {
+                var size = new Size(width, 260);
+                host.Measure(size);
+                host.Arrange(new Rect(size));
+                host.UpdateLayout();
             }
         }
     }
@@ -189,7 +230,7 @@ static partial class Program
         var header = new CroppedBitmap(bitmap, new Int32Rect(x, 42, bitmap.PixelWidth - x, 245));
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(header));
-        using var stream = System.IO.File.Create(System.IO.Path.Combine(_output, $"settings-title-roll-{language}.png"));
+        using var stream = System.IO.File.Create(System.IO.Path.Combine(_output, $"settings-title-fade-{language}.png"));
         encoder.Save(stream);
     }
 

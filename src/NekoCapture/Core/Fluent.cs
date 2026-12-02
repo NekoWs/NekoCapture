@@ -27,7 +27,7 @@ public static partial class Fluent
         public const int NumberRollMs = 420;
         /// <summary>相邻数位开始滚动的间隔。</summary>
         public const int NumberStaggerMs = 24;
-        /// <summary>设置标题相邻可见字符的最大滚动间隔。</summary>
+        /// <summary>设置标题相邻可见字符的最大淡入淡出间隔。</summary>
         public const int TitleCharacterStaggerMs = 16;
         public const int EnterMs = 190;      // 弹出层/浮层入场
         public const int EditorEnterMs = 240; // 编辑器入场（大表面稍慢半拍）

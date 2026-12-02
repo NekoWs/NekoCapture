@@ -1,40 +1,21 @@
 using System.Windows;
-using System.Windows.Media;
 using System.Windows.Media.Animation;
 using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>设置页的切换方向及标题、详情路径栏的过渡。</summary>
+/// <summary>标题与详情路径栏的高度和透明度过渡。</summary>
 public sealed partial class SettingsWindow
 {
     private int _settingsCrumbGeneration;
     private int _settingsHeadingGeneration;
 
-    private int SettingsPageDirection(string? visiblePage, SettingsPage target)
-    {
-        if (visiblePage == null || visiblePage == target.Id || !_settingsPages.TryGetValue(visiblePage, out var previous))
-            return 0;
-        int from = Array.FindIndex(SettingsNavRoots, item => item.Id == previous.Root);
-        int to = Array.FindIndex(SettingsNavRoots, item => item.Id == target.Root);
-        if (from < 0 || to < 0) return 0;
-        if (from != to) return to.CompareTo(from);
-        if (_settingsTabsOf.TryGetValue(target.Root, out var tabs))
-        {
-            int fromTab = tabs.IndexOf(visiblePage), toTab = tabs.IndexOf(target.Id);
-            if (fromTab >= 0 && toTab >= 0) return toTab.CompareTo(fromTab);
-        }
-        if (CanonicalSettingsPath(target.Id).Contains(visiblePage)) return 1;
-        if (CanonicalSettingsPath(visiblePage).Contains(target.Id)) return -1;
-        return 0;
-    }
-
-    private void UpdateSettingsHeading(SettingsPage target, bool animate, int direction)
+    private void UpdateSettingsHeading(SettingsPage target, bool animate)
     {
         int generation = ++_settingsHeadingGeneration;
         var host = _settingsHeadingHost;
         double from = double.IsFinite(host.Height) ? host.Height : host.ActualHeight;
-        RefreshSettingsPageTitle(animate, direction);
+        RefreshSettingsPageTitle(animate);
         _settingsSummary.Text = IsDetailPage(target.Id) || target.Id is "hotkeys" or "behaviors"
             ? "" : Loc.T(target.Summary);
         _settingsSummary.Visibility = _settingsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -81,7 +62,6 @@ public sealed partial class SettingsWindow
         int generation = ++_settingsCrumbGeneration;
         _settingsCrumbHost.BeginAnimation(HeightProperty, null);
         _settingsCrumbs.BeginAnimation(OpacityProperty, null);
-        _settingsCrumbs.RenderTransform = null;
         _settingsCrumbs.Opacity = 1;
         _settingsCrumbs.MinHeight = 0;
         _settingsCrumbHost.IsHitTestVisible = visible;
@@ -109,9 +89,7 @@ public sealed partial class SettingsWindow
         };
         _settingsCrumbHost.BeginAnimation(HeightProperty, height);
         if (!visible) { _settingsCrumbs.Opacity = 0; return; }
-        var shift = new TranslateTransform(0, -4); _settingsCrumbs.RenderTransform = shift;
         _settingsCrumbs.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1,
             TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
-        shift.BeginAnimation(TranslateTransform.YProperty, SettingsMotion(-4, 0, SettingsEnterTime));
     }
 }

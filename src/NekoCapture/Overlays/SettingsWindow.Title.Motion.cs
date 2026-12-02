@@ -7,18 +7,18 @@ using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>设置页标题用原始文本排版和逐字滚动的临时绘制层。</summary>
+/// <summary>设置页标题用原始文本排版和逐字淡入淡出的临时绘制层。</summary>
 public sealed partial class SettingsWindow
 {
     private sealed class SettingsTitleVisual : FrameworkElement
     {
-        private sealed record Glyph(int Index, DrawingGroup Drawing, TranslateTransform Shift);
+        private sealed record Glyph(int Index, DrawingGroup Drawing);
 
         private readonly TextBlock _label;
         private readonly DrawingVisual _visual = new();
         private List<Glyph> _glyphs = new();
         private int _generation;
-        private static readonly TimeSpan RollTime = TimeSpan.FromMilliseconds(Fluent.Motion.StateMs);
+        private static readonly TimeSpan TitleFadeTime = TimeSpan.FromMilliseconds(Fluent.Motion.StateMs);
 
         /// <summary>建立与标题文本共享布局的绘制层。</summary>
         /// <param name="label">负责排版和辅助技术的标题。</param>
@@ -37,11 +37,10 @@ public sealed partial class SettingsWindow
         /// <inheritdoc/>
         protected override Visual GetVisualChild(int index) => _visual;
 
-        /// <summary>切换标题，接续正在显示的字形位置。</summary>
+        /// <summary>切换标题，从当前字形透明度接续过渡。</summary>
         /// <param name="title">目标标题。</param>
         /// <param name="animate">是否使用逐字过渡。</param>
-        /// <param name="direction">目标位于当前项下方时为正，上方时为负，无顺序时为零。</param>
-        public void SetTitle(string title, bool animate, int direction)
+        public void SetTitle(string title, bool animate)
         {
             string previous = _label.Text;
             _label.Text = title;
@@ -54,7 +53,7 @@ public sealed partial class SettingsWindow
             }
 
             var outgoing = _glyphs.Count == 0 ? Shape(previous, width, height)
-                : _glyphs.Where(glyph => glyph.Drawing.Opacity > 0.01 && Math.Abs(glyph.Shift.Y) < height).ToList();
+                : _glyphs.Where(glyph => glyph.Drawing.Opacity > 0.01).ToList();
             var incoming = Shape(title, width, height);
             _glyphs = [.. outgoing, .. incoming];
             if (_glyphs.Count == 0) { Finish(); return; }
@@ -65,36 +64,26 @@ public sealed partial class SettingsWindow
             int lastIndex = _glyphs.Max(glyph => glyph.Index);
             double step = Math.Min(Fluent.Motion.TitleCharacterStaggerMs,
                 Fluent.CascadeStepMs(lastIndex + 1, Fluent.Motion.StateMs, Fluent.Motion.StateMs + Fluent.Motion.PressMs));
-            double travel = direction * Math.Min(height * 0.7, 22);
-            var outgoingFadeTime = RollTime * 0.6;
-            var incomingFadeDelay = direction == 0 ? outgoingFadeTime : RollTime * 0.2;
+            var outgoingFadeTime = TitleFadeTime * 0.6;
             int generation = _generation;
-            var last = _glyphs.Last(glyph => glyph.Index == lastIndex);
-            foreach (var glyph in outgoing) Move(glyph, entering: false);
-            foreach (var glyph in incoming) Move(glyph, entering: true);
+            var last = outgoing.Select(glyph => (Glyph: glyph, End: step * glyph.Index + outgoingFadeTime.TotalMilliseconds))
+                .Concat(incoming.Select(glyph => (Glyph: glyph, End: step * glyph.Index + TitleFadeTime.TotalMilliseconds)))
+                .MaxBy(item => item.End).Glyph;
+            foreach (var glyph in outgoing) Fade(glyph, entering: false);
+            foreach (var glyph in incoming) Fade(glyph, entering: true);
 
-            void Move(Glyph glyph, bool entering)
+            void Fade(Glyph glyph, bool entering)
             {
                 double opacity = entering ? 0 : glyph.Drawing.Opacity;
                 double toOpacity = entering ? 1 : 0;
-                double fromY = entering ? travel : glyph.Shift.Y;
-                double toY = entering ? 0 : direction switch
-                {
-                    > 0 => Math.Min(fromY, -travel),
-                    < 0 => Math.Max(fromY, -travel),
-                    _ => fromY,
-                };
                 var delay = TimeSpan.FromMilliseconds(step * glyph.Index);
-                var fadeOffset = entering ? incomingFadeDelay : TimeSpan.Zero;
-                var fadeTime = entering ? RollTime - incomingFadeDelay : outgoingFadeTime;
+                var fadeOffset = entering ? outgoingFadeTime : TimeSpan.Zero;
+                var fadeTime = entering ? TitleFadeTime - outgoingFadeTime : outgoingFadeTime;
                 glyph.Drawing.Opacity = toOpacity;
-                glyph.Shift.Y = toY;
                 var fade = DelayedMotion(opacity, toOpacity, delay + fadeOffset,
                     new CubicEase { EasingMode = EasingMode.EaseOut }, fadeTime);
-                var move = DelayedMotion(fromY, toY, delay, new CubicEase { EasingMode = EasingMode.EaseInOut }, RollTime);
-                if (ReferenceEquals(glyph, last)) move.Completed += (_, _) => { if (generation == _generation) Finish(); };
+                if (ReferenceEquals(glyph, last)) fade.Completed += (_, _) => { if (generation == _generation) Finish(); };
                 glyph.Drawing.BeginAnimation(DrawingGroup.OpacityProperty, fade);
-                glyph.Shift.BeginAnimation(TranslateTransform.YProperty, move);
             }
         }
 
@@ -121,9 +110,8 @@ public sealed partial class SettingsWindow
                 var bounds = text.BuildHighlightGeometry(origin, start, end - start)?.Bounds ?? Rect.Empty;
                 if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Left >= width) continue;
                 var clip = new RectangleGeometry(new Rect(bounds.Left, 0, Math.Min(bounds.Right, width) - bounds.Left, height));
-                var shift = new TranslateTransform();
-                var drawing = new DrawingGroup { Transform = shift, ClipGeometry = clip, Children = { line } };
-                glyphs.Add(new Glyph(glyphs.Count, drawing, shift));
+                var drawing = new DrawingGroup { ClipGeometry = clip, Children = { line } };
+                glyphs.Add(new Glyph(glyphs.Count, drawing));
             }
             return glyphs;
         }
@@ -132,10 +120,7 @@ public sealed partial class SettingsWindow
         {
             _generation++;
             foreach (var glyph in _glyphs)
-            {
                 glyph.Drawing.BeginAnimation(DrawingGroup.OpacityProperty, null);
-                glyph.Shift.BeginAnimation(TranslateTransform.YProperty, null);
-            }
             _glyphs.Clear();
             using (_visual.RenderOpen()) { }
             _label.Opacity = 1;

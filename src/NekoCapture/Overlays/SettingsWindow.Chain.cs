@@ -24,7 +24,7 @@ public sealed partial class SettingsWindow : Window
     /// <summary>
     /// 一条动作序列的芯片编辑器：横向芯片，末尾一枚加号。
     /// </summary>
-    sealed partial class ChainEditor
+    internal sealed partial class ChainEditor
     {
         readonly Func<string[]> _get;
         readonly Func<int, IEnumerable<GestureAction>> _candidates;
@@ -58,7 +58,7 @@ public sealed partial class SettingsWindow : Window
         readonly List<Slot> _slots = new();
 
         int _dragFrom = -1, _target = -1;
-        Point _pressAt, _grab, _cursor;
+        Point _pressAt, _grab;
 
         /// <summary>候选卡开着时盯着的宿主窗：切到别的应用是窗口级的事，卡在自己的视觉树里收不到。</summary>
         Window? _hostWin;
