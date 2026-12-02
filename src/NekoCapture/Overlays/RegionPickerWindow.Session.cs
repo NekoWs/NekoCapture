@@ -68,6 +68,7 @@ public sealed partial class RegionPickerWindow
         _dragging = false;
         _grab = GrabKind.None;
         _sel = null;
+        _hoverOutline = null;
         _clickedControlBounds = null;
         _selHwnd = IntPtr.Zero;
         _selHwndBounds = default;

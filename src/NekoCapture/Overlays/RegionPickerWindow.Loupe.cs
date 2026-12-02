@@ -138,7 +138,7 @@ public sealed partial class RegionPickerWindow : Window
             _curElem = up;
             _drillLock = true;
             _drillAnchor = Mouse.GetPosition(this);
-            ShowSpot(up.Rect);
+            ShowHoverOutline(_drillAnchor, WindowPosToPhys(_drillAnchor), up.Rect);
         }
     }
 

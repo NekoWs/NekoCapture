@@ -28,6 +28,7 @@ static partial class Program
             ("update-card-layout", TestUpdateCardLayout),
             ("guide-layout", TestGuideLayout),
             ("picker-startup", TestPickerStartup),
+            ("picker-border-drag", TestPickerBorderDrag),
         };
         if (args is ["--list"])
         {

@@ -27,10 +27,7 @@ public enum GrabKind
     BottomRight,
 }
 
-/// <summary>
-/// 可调整选区的纯几何：按坐标判断抓住了哪条边/角，按位移算出新矩形，按目标矩形的边吸附。
-/// 抽成纯函数是为了能直接断言——拾取与缩放的分支最容易左右写反，靠人手试拖几百次靠不住。
-/// </summary>
+/// <summary>选区边缘命中及显示器内的缩放和平移。</summary>
 public static class AdjustGeometry
 {
     /// <summary>最小选区边长（物理像素）：再小就抓不住边，也没法继续缩。</summary>
@@ -45,26 +42,24 @@ public static class AdjustGeometry
     public static GrabKind Hit(RectI sel, int x, int y, int tol)
     {
         int t = Math.Max(1, tol);
-        bool nearL = Math.Abs(x - sel.X) <= t;
-        bool nearR = Math.Abs(x - (sel.X + sel.W)) <= t;
-        bool nearT = Math.Abs(y - sel.Y) <= t;
-        bool nearB = Math.Abs(y - (sel.Y + sel.H)) <= t;
-        bool withinX = x >= sel.X - t && x <= sel.X + sel.W + t;
-        bool withinY = y >= sel.Y - t && y <= sel.Y + sel.H + t;
-        if (withinX && withinY)
+        if (x < sel.X - t || x > sel.Right + t || y < sel.Y - t || y > sel.Bottom + t)
+            return GrabKind.None;
+        int left = Math.Abs(x - sel.X), right = Math.Abs(x - sel.Right);
+        int top = Math.Abs(y - sel.Y), bottom = Math.Abs(y - sel.Bottom);
+        var horizontal = Math.Min(left, right) > t ? GrabKind.None
+            : left <= right ? GrabKind.Left : GrabKind.Right;
+        var vertical = Math.Min(top, bottom) > t ? GrabKind.None
+            : top <= bottom ? GrabKind.Top : GrabKind.Bottom;
+        return (horizontal, vertical) switch
         {
-            // 角优先：角落同时满足两条边，先判角才不会永远只判到一条边
-            if (nearL && nearT) return GrabKind.TopLeft;
-            if (nearR && nearT) return GrabKind.TopRight;
-            if (nearL && nearB) return GrabKind.BottomLeft;
-            if (nearR && nearB) return GrabKind.BottomRight;
-            if (nearL) return GrabKind.Left;
-            if (nearR) return GrabKind.Right;
-            if (nearT) return GrabKind.Top;
-            if (nearB) return GrabKind.Bottom;
-        }
-        if (x > sel.X && x < sel.X + sel.W && y > sel.Y && y < sel.Y + sel.H) return GrabKind.Move;
-        return GrabKind.None;
+            (GrabKind.Left, GrabKind.Top) => GrabKind.TopLeft,
+            (GrabKind.Right, GrabKind.Top) => GrabKind.TopRight,
+            (GrabKind.Left, GrabKind.Bottom) => GrabKind.BottomLeft,
+            (GrabKind.Right, GrabKind.Bottom) => GrabKind.BottomRight,
+            (GrabKind.None, GrabKind.None) => GrabKind.Move,
+            (_, GrabKind.None) => horizontal,
+            _ => vertical,
+        };
     }
 
     /// <summary>抓取部位对应的光标形状名。</summary>
@@ -91,22 +86,29 @@ public static class AdjustGeometry
     {
         if (kind == GrabKind.None) return sel;
         if (kind == GrabKind.Move) return Move(sel, dx, dy, bounds);
-        int l = sel.X, t = sel.Y, r = sel.X + sel.W, b = sel.Y + sel.H;
+        int minW = Math.Min(MinSide, bounds.W), minH = Math.Min(MinSide, bounds.H);
+        int l = Math.Clamp(sel.X, bounds.X, bounds.Right - minW);
+        int r = Math.Clamp(sel.Right, l + minW, bounds.Right);
+        int t = Math.Clamp(sel.Y, bounds.Y, bounds.Bottom - minH);
+        int b = Math.Clamp(sel.Bottom, t + minH, bounds.Bottom);
         switch (kind)
         {
-            case GrabKind.Left: l += dx; break;
-            case GrabKind.Right: r += dx; break;
-            case GrabKind.Top: t += dy; break;
-            case GrabKind.Bottom: b += dy; break;
-            case GrabKind.TopLeft: l += dx; t += dy; break;
-            case GrabKind.TopRight: r += dx; t += dy; break;
-            case GrabKind.BottomLeft: l += dx; b += dy; break;
-            case GrabKind.BottomRight: r += dx; b += dy; break;
+            case GrabKind.Left or GrabKind.TopLeft or GrabKind.BottomLeft:
+                l = Math.Clamp(l + dx, bounds.X, r - minW);
+                break;
+            case GrabKind.Right or GrabKind.TopRight or GrabKind.BottomRight:
+                r = Math.Clamp(r + dx, l + minW, bounds.Right);
+                break;
         }
-        l = Math.Clamp(l, bounds.X, bounds.X + bounds.W - MinSide);
-        r = Math.Clamp(r, l + MinSide, bounds.X + bounds.W);
-        t = Math.Clamp(t, bounds.Y, bounds.Y + bounds.H - MinSide);
-        b = Math.Clamp(b, t + MinSide, bounds.Y + bounds.H);
+        switch (kind)
+        {
+            case GrabKind.Top or GrabKind.TopLeft or GrabKind.TopRight:
+                t = Math.Clamp(t + dy, bounds.Y, b - minH);
+                break;
+            case GrabKind.Bottom or GrabKind.BottomLeft or GrabKind.BottomRight:
+                b = Math.Clamp(b + dy, t + minH, bounds.Bottom);
+                break;
+        }
         return new RectI(l, t, r - l, b - t);
     }
 

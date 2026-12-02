@@ -19,13 +19,12 @@ public static partial class K
         public static readonly Str RecordActive = new("capture.recordActive", "正在录制", "Recording in progress");
         public static readonly Str RecordStartKey = new("capture.recordStartKey", "开始录制 · {0}", "Start recording · {0}");
         public static readonly Str RecordCancelKey = new("capture.recordCancelKey", "取消录制 · {0}", "Cancel recording · {0}");
-        public static readonly Str RecordSelectHint = new("capture.recordSelectHint", "拖框选择录制范围 · {0} 取消", "Drag to select the recording region · {0} to cancel");
-        public static readonly Str RecordAdjustHint = new("capture.recordAdjustHint", "拖边角调整录制范围 · {0} 确认 · {1} 取消", "Adjust the recording region · {0} to confirm · {1} to cancel");
+        /// <summary>开始选择录制范围时的操作提示。</summary>
+        public static readonly Str RecordSelectHint = new("capture.recordSelectHint", "拖框选择录制范围 · 拖边框调整 · {0} 取消", "Draw a recording region · drag a border to resize · {0} to cancel");
+        /// <summary>调整录制范围时的操作提示。</summary>
+        public static readonly Str RecordAdjustHint = new("capture.recordAdjustHint", "拖边框调整录制范围 · {0} 确认 · {1} 取消", "Drag a border to resize the recording region · {0} to confirm · {1} to cancel");
         /// <summary>调整选区期间的提示条：怎么改、怎么确认。</summary>
-    public static readonly Str AdjustHint = new(
-        "capture.adjustHint",
-        "拖边角改大小 · 拖动中间移动 · Enter 确认 · Esc 取消",
-        "Drag an edge or corner to resize, drag inside to move, Enter to confirm, Esc to cancel");
+        public static readonly Str AdjustHint = new("capture.adjustHint", "拖边框改大小 · 拖框内移动 · {0} 确认 · {1} 取消", "Drag a border to resize · drag inside to move · {0} to confirm · {1} to cancel");
 
     /// <summary>勾按钮的悬停提示。</summary>
     public static readonly Str ConfirmSelection = new(
@@ -50,14 +49,10 @@ public static partial class K
         public static readonly Str Copied = new("capture.copied", "已复制 ", "Copied ");
 
         public static readonly Str CopyAll = new("capture.copyAll", "复制全部", "Copy all");
-        public static readonly Str DragToSelectHover = new(
-            "capture.dragToSelectHover",
-            "拖框选择 · 悬停点击吸附窗口 · Enter 确认上次选区 · Esc 取消",
-            "Drag to select · hover and click to snap to a window · Enter reuses the last region · Esc cancels");
-        public static readonly Str DragToSelectHover2 = new(
-            "capture.dragToSelectHover2",
-            "拖框选择 · 悬停点击吸附窗口 · Esc 取消",
-            "Drag to select · hover and click to snap to a window · Esc cancels");
+        /// <summary>存在上次选区时的选择操作提示。</summary>
+        public static readonly Str DragToSelectHover = new("capture.dragToSelectHover", "拖框选择 · 点击吸附目标 · 拖边框调整 · {0} 复用上次选区 · {1} 取消", "Draw a region · click to select a target · drag a border to resize · {0} to reuse last region · {1} to cancel");
+        /// <summary>尚无上次选区时的选择操作提示。</summary>
+        public static readonly Str DragToSelectHover2 = new("capture.dragToSelectHover2", "拖框选择 · 点击吸附目标 · 拖边框调整 · {0} 取消", "Draw a region · click to select a target · drag a border to resize · {0} to cancel");
         public static readonly Str NekoCaptureIsReady = new(
             "capture.framecaptureIsReady",
             "NekoCapture 已就绪",

@@ -9,6 +9,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class RegionPickerWindow
 {
     private RectI? _clickedControlBounds;
+    private RectI? _hoverOutline;
 
     /// <summary>本次未调整的选区是否由点按控件产生。</summary>
     /// <param name="region">确认的选区，单位为物理像素。</param>
@@ -16,33 +17,73 @@ public sealed partial class RegionPickerWindow
     internal bool IsControlClick(RectI region) => _clickedControlBounds is { } clicked && clicked.Equals(region);
 
     private void OnDown(object sender, MouseButtonEventArgs e)
+        => BeginPointer(e.GetPosition(this));
+
+    /// <summary>开始选区、按下边框或执行选区上的按钮。</summary>
+    /// <param name="dip">相对本窗的指针位置，单位为 DIP。</param>
+    internal void BeginPointer(Point dip)
     {
+        if (_finished) return;
         CancelProbe();
-        var dipDown = e.GetPosition(this);
-        if (HitModeSwitch(dipDown)) return;   // 先判模式开关：不依赖选区在不在
-        // 调整态：先看勾/叉按钮，再看是抓边角还是整块移动；点到框外就重开一个选区
-        if (_sel != null)
+        if (HitModeSwitch(dip)) return;
+        var point = WindowPosToPhys(dip);
+        if (_sel is { } selection)
         {
-            if (OverButton(dipDown, _okButton)) { ConfirmSelection(); return; }
-            if (OverButton(dipDown, _cancelButton)) { Finish(null); return; }
-            var kindDown = ProbeAt(dipDown);
+            if (OverButton(dip, _okButton)) { ConfirmSelection(); return; }
+            if (OverButton(dip, _cancelButton)) { Finish(null); return; }
+            var kindDown = ProbeAt(dip);
             if (kindDown != GrabKind.None)
             {
-                var gp = WindowPosToPhys(dipDown);
-                
-                _grab = kindDown; _grabX = gp.X; _grabY = gp.Y; _selAtGrab = _sel.Value;
-                CaptureMouse();
+                BeginGrab(selection, kindDown, point);
                 return;
             }
             HideSelection();
         }
         _clickedControlBounds = null;
-        _dragRawStart = WindowPosToPhys(e.GetPosition(this));
-        var p = SnapPreviousPoint(_dragRawStart);
+        _selHwnd = IntPtr.Zero;
+        _drillLock = false;
+        if (PreviewBorderAt(point) is { } border)
+        {
+            BeginGrab(border.Region, border.Kind, point);
+            return;
+        }
+        _hoverOutline = null;
+        _dragRawStart = point;
+        var p = SnapPreviousPoint(point);
         _dragX1 = p.X; _dragY1 = p.Y;
         _dragging = true;
-        _drillLock = false;   // 起手拖拽即解除 Tab 钻取锁定
+        Cursor = Cursors.Cross;
         CaptureMouse();
+    }
+
+    private void BeginGrab(RectI region, GrabKind kind, (int X, int Y) point)
+    {
+        _selAtGrab = region;
+        _grab = kind;
+        (_grabX, _grabY) = point;
+        SetGrabCursor(kind);
+        CaptureMouse();
+    }
+
+    private (RectI Region, GrabKind Kind)? PreviewBorderAt((int X, int Y) point)
+    {
+        RectI? previous = _snapLastRegion ? _existing : null;
+        return HitPreview(_hoverOutline) ?? HitPreview(previous);
+
+        (RectI, GrabKind)? HitPreview(RectI? region)
+        {
+            if (region is not { W: >= AdjustGeometry.MinSide, H: >= AdjustGeometry.MinSide } outline) return null;
+            var kind = AdjustGeometry.Hit(outline, point.X, point.Y, PreviewBorderTolerance);
+            return kind is GrabKind.None or GrabKind.Move ? null : (outline, kind);
+        }
+    }
+
+    private void ShowHoverOutline(Point dip, (int X, int Y) point, RectI? region)
+    {
+        _hoverOutline = region;
+        ShowSpot(region);
+        SetGrabCursor(PreviewBorderAt(point)?.Kind ?? GrabKind.None);
+        UpdateLoupe(dip, point, region ?? _existing);
     }
 
     private void OnMove(object sender, MouseEventArgs e)
@@ -54,79 +95,101 @@ public sealed partial class RegionPickerWindow
 
     private void UpdatePointer(Point dipMove)
     {
+        if (_clickPending) return;
         // 模式开关常显在屏幕上方：指针停在它上面给手型，但拖框与抓边角期间不打断
         if (_grab == GrabKind.None && !_dragging
             && (OverButton(dipMove, _modeCapture) || OverButton(dipMove, _modeRecord)))
         { Cursor = Cursors.Hand; return; }
-        if (_grab != GrabKind.None) { DragAdjust(dipMove); return; }
+        var p = WindowPosToPhys(dipMove);
+        if (_grab != GrabKind.None) { DragAdjust(p); return; }
         if (_sel != null) { ProbeAt(dipMove); return; }
-        var dip = dipMove;
-        var p = WindowPosToPhys(dip);
         if (_dragging)
         {
             p = SnapPreviousPoint(p);
             var rect = RectI.FromCorners(_dragX1, _dragY1, p.X, p.Y);
             ShowSpot(rect);
-            UpdateLoupe(dip, p, rect);
+            UpdateLoupe(dipMove, p, rect);
         }
         else
         {
+            if (PreviewBorderAt(p) is { } border)
+            {
+                CancelProbe();
+                if (!_hoverOutline.Equals(border.Region)) ShowSpot(border.Region);
+                _hoverOutline = border.Region;
+                SetGrabCursor(border.Kind);
+                UpdateLoupe(dipMove, p, border.Region);
+                return;
+            }
             if (PreferredPreviousRegionAt(p) is { } previous)
             {
-                CancelProbe(); _curElem = null; ShowSpot(previous); UpdateLoupe(dip, p, previous); return;
+                CancelProbe(); _curElem = null; ShowHoverOutline(dipMove, p, previous); return;
             }
             // Tab 上钻锁定：光标未明显移动就保持锁定的父容器，否则鼠标一抖就被 hover 吸附回子控件。
             if (_drillLock)
             {
-                if ((dip - _drillAnchor).Length <= 6)
+                if ((dipMove - _drillAnchor).Length <= 6)
                 {
-                    if (_curElem != null) { ShowSpot(_curElem.Rect); UpdateLoupe(dip, p, _curElem.Rect); }
+                    if (_curElem != null) ShowHoverOutline(dipMove, p, _curElem.Rect);
                     return;
                 }
                 _drillLock = false;   // 明显移动→解锁，恢复常规吸附
             }
             if (_snapContent)
             {
-                ScheduleProbe(dip);
+                ScheduleProbe(dipMove);
                 var eh = _curElem;
                 if (eh != null && eh.Rect.Contains(p.X, p.Y))
                 {
-                    _curElem = eh;
-                    ShowSpot(eh.Rect);
-                    UpdateLoupe(dip, p, eh.Rect);
+                    ShowHoverOutline(dipMove, p, eh.Rect);
                     return;
                 }
             }
             _curElem = null;
             var hit = SnapWindowAt(p);
-            hit = PreviousRegionAt(p) ?? hit;
-            if (hit != null) { ShowSpot(hit.Value); UpdateLoupe(dip, p, hit); }
-            else if (_existing == null) { ShowSpot(null); UpdateLoupe(dip, p, null); }
-            else UpdateLoupe(dip, p, _existing);
+            ShowHoverOutline(dipMove, p, PreviousRegionAt(p) ?? hit);
         }
     }
 
     private void OnUp(object sender, MouseButtonEventArgs e)
+        => EndPointer(e.GetPosition(this));
+
+    /// <summary>提交抬手位置，完成选区拖拽或点按。</summary>
+    /// <param name="dip">相对本窗的指针位置，单位为 DIP。</param>
+    internal void EndPointer(Point dip)
     {
-        if (_grab != GrabKind.None) { _grab = GrabKind.None;  ReleaseMouseCapture(); return; }
-        if (!_dragging) return;
+        if (_finished || (!_dragging && _grab == GrabKind.None)) return;
+        var p = WindowPosToPhys(dip);
+        if (_grab != GrabKind.None)
+        {
+            DragAdjust(p);
+            _grab = GrabKind.None;
+            _pointerPending = null;
+            ReleaseMouseCapture();
+            if (_sel != null) ProbeAt(dip);
+            else if (Math.Abs(p.X - _grabX) < PreviewBorderTolerance && Math.Abs(p.Y - _grabY) < PreviewBorderTolerance)
+                ClickAt(p);
+            return;
+        }
         _dragging = false;
         ReleaseMouseCapture();
-        var p = WindowPosToPhys(e.GetPosition(this));
-        var rect = RectI.FromCorners(_dragX1, _dragY1, p.X, p.Y);
         if (Math.Abs(p.X - _dragRawStart.X) < 8 || Math.Abs(p.Y - _dragRawStart.Y) < 8)
         {
-            if (PreferredPreviousRegionAt(p) != null) CompleteClick(p, null);
-            else if (_snapContent) SelectClickedElement(p);
-            else CompleteClick(p, null);
+            ClickAt(p);
             return;
         }
         p = SnapPreviousPoint(p);
-        rect = RectI.FromCorners(_dragX1, _dragY1, p.X, p.Y);
+        var rect = RectI.FromCorners(_dragX1, _dragY1, p.X, p.Y);
         CancelProbe();
         _selHwnd = IntPtr.Zero;
         if (!Editable) { Finish(rect); return; }
         ShowSelection(rect);
+    }
+
+    private void ClickAt((int X, int Y) p)
+    {
+        if (_snapContent && PreferredPreviousRegionAt(p) == null) SelectClickedElement(p);
+        else CompleteClick(p, null);
     }
 
     private void CompleteClick((int X, int Y) p, ElementHit? element)

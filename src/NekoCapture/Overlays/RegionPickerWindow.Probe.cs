@@ -109,11 +109,12 @@ public sealed partial class RegionPickerWindow
 
     private bool ApplyHoveredControl((int X, int Y) point, ElementHit? hit)
     {
-        if (hit is not { Rect.W: >= 8, Rect.H: >= 8 } || !hit.Rect.Contains(point.X, point.Y)) return false;
+        if (hit is not { Rect.W: >= AdjustGeometry.MinSide, Rect.H: >= AdjustGeometry.MinSide }
+            || !hit.Rect.Contains(point.X, point.Y) || PreviewBorderAt(point) != null) return false;
         if (PreviousRegionAt(point) != null && SnapPick.PickWindow(_hoverTargets, point.X, point.Y) is { } window
             && IsWholeWindowElement(hit.Rect, window.Hwnd, window.Bounds)) return false;
         _curElem = hit;
-        ShowSpot(hit.Rect); UpdateLoupe(_pointerDip, point, hit.Rect);
+        ShowHoverOutline(_pointerDip, point, hit.Rect);
         return true;
     }
 

@@ -8,11 +8,7 @@ using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>
-/// 选区的可调整态：拖完一次之后不立刻出图，先给出一个可拖边角改大小、可整块移动的框，
-/// 右下角摆一个勾一个叉确认/取消。拖边角时会吸到附近的控件边界——吸附到子控件之后想把
-/// 周围兄弟控件一起框进来，靠这个拖着吸一下就够。
-/// </summary>
+/// <summary>选区的边框调整、位置移动和确认。</summary>
 public sealed partial class RegionPickerWindow
 {
     static System.Windows.Media.Animation.DoubleAnimation MaskAnim(double to, int ms, int delay)
@@ -22,7 +18,7 @@ public sealed partial class RegionPickerWindow
             EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut },
         };
 
-    /// <summary>当前调整中的选区（物理像素）；null 表示还在拖框新建阶段。</summary>
+    /// <summary>已进入调整态的选区，单位为物理像素。</summary>
     private RectI? _sel;
 
     /// <summary>这次按下抓的是哪条边/角，或整块移动。</summary>
@@ -60,6 +56,9 @@ public sealed partial class RegionPickerWindow
 
     /// <summary>边角判定半径（DIP）：太小抓不住，太大会把整块移动吃掉。</summary>
     private const double GrabTol = 7;
+
+    private int PreviewBorderTolerance => Math.Max(1, (int)Math.Round(4 * DpiScale));
+    private static readonly CursorConverter GrabCursorConverter = new();
 
     /// <summary>两个按钮当前是否处于悬停态：只在状态变化时改画刷，避免每帧重建。</summary>
     private bool _hoverOk, _hoverCancel;
@@ -179,10 +178,13 @@ public sealed partial class RegionPickerWindow
         // 调整态收掉放大镜：这时光标是在改框，不是取色；留着它挡在选区边上也碍事
         if (_loupe != null) _loupe.Visibility = Visibility.Collapsed;
         if (_loupeHex != null) _loupeHexText = "";
+        bool entering = _sel == null;
         _sel = sel;
+        _hoverOutline = null;
+        _prev.Visibility = Visibility.Collapsed;
         ShowSpot(sel);
         LayoutAdjustChrome(sel);
-        UpdateRecordingHint();
+        if (entering) UpdateRecordingHint();
     }
 
     /// <summary>退出调整态：藏起控制点与按钮，提示条回到拖框文案。</summary>
@@ -193,6 +195,7 @@ public sealed partial class RegionPickerWindow
         foreach (var h in _handles) h.Visibility = Visibility.Collapsed;
         if (_okButton != null) _okButton.Visibility = Visibility.Collapsed;
         if (_cancelButton != null) _cancelButton.Visibility = Visibility.Collapsed;
+        _prev.Visibility = _existing != null ? Visibility.Visible : Visibility.Collapsed;
         UpdateRecordingHint();
         ShowSpot(null);
     }
@@ -239,11 +242,16 @@ public sealed partial class RegionPickerWindow
         if (OverButton(dip, _cancelButton)) { SetButtonHover(false, true); Cursor = Cursors.Hand; return GrabKind.None; }
         if (OverButton(dip, _modeCapture) || OverButton(dip, _modeRecord)) { SetButtonHover(false, false); Cursor = Cursors.Hand; return GrabKind.None; }
         SetButtonHover(false, false);
+        SetGrabCursor(kind);
+        return kind;
+    }
+
+    private void SetGrabCursor(GrabKind kind)
+    {
         var name = AdjustGeometry.CursorFor(kind);
         Cursor = name.Length == 0
             ? Cursors.Cross
-            : (Cursor)new CursorConverter().ConvertFromString(name)!;
-        return kind;
+            : (Cursor)GrabCursorConverter.ConvertFromString(name)!;
     }
 
     /// <summary>点是否落在某个按钮上（按钮不吃鼠标事件，这里自己判）。</summary>
@@ -353,9 +361,14 @@ public sealed partial class RegionPickerWindow
         if (_hintLabel == null) return;
         var settings = Services.AppHost.Current.Settings?.Current;
         string confirm = settings?.PickerConfirmChord ?? "Enter", cancel = settings?.PickerCancelChord ?? "Esc";
-        _hintLabel.Text = RecordMode
-            ? _sel != null ? Loc.F(K.Capture.RecordAdjustHint, confirm, cancel) : Loc.F(K.Capture.RecordSelectHint, cancel)
-            : _sel != null ? Loc.T(K.Capture.AdjustHint) : Loc.T(K.Capture.DragToSelectHover);
+        if (_sel != null)
+            _hintLabel.Text = Loc.F(RecordMode ? K.Capture.RecordAdjustHint : K.Capture.AdjustHint, confirm, cancel);
+        else if (RecordMode)
+            _hintLabel.Text = Loc.F(K.Capture.RecordSelectHint, cancel);
+        else
+            _hintLabel.Text = _existing != null
+                ? Loc.F(K.Capture.DragToSelectHover, confirm, cancel)
+                : Loc.F(K.Capture.DragToSelectHover2, cancel);
     }
 
     /// <summary>点模式开关的某一段，或由调用方在开窗之后摆正初值：改的是这一次选区的去向，不落盘。</summary>
@@ -377,18 +390,27 @@ public sealed partial class RegionPickerWindow
         return false;
     }
 
-    /// <summary>拖边角时的吸附：按住 Alt 或设置里关掉就直接返回。</summary>
-    /// <param name="sel">按位移算出的选区。</param>
-    /// <param name="kind">抓住的部位。</param>
-    /// <param name="physX">光标物理横坐标。</param>
-    /// <param name="physY">光标物理纵坐标。</param>
-    /// <summary>调整态下拖动：按抓住的部位改选区。</summary>
-    /// <param name="dip">当前 DIP 坐标。</param>
-    private void DragAdjust(Point dip)
+    private void DragAdjust((int X, int Y) point)
     {
-        var p = WindowPosToPhys(dip);
-        var moved = AdjustGeometry.Resize(_selAtGrab, _grab, p.X - _grabX, p.Y - _grabY, _monitorPhys);
-        if (!moved.Equals(_selAtGrab)) _clickedControlBounds = null;
+        int dx = point.X - _grabX, dy = point.Y - _grabY;
+        if (_sel == null)
+        {
+            // 预览边框也能点按，沿可调整的方向越过起拖阈值才进入调整态。
+            int distance = _grab switch
+            {
+                GrabKind.Left or GrabKind.Right => Math.Abs(dx),
+                GrabKind.Top or GrabKind.Bottom => Math.Abs(dy),
+                _ => Math.Max(Math.Abs(dx), Math.Abs(dy)),
+            };
+            if (distance < PreviewBorderTolerance) return;
+        }
+        var moved = AdjustGeometry.Resize(_selAtGrab, _grab, dx, dy, _monitorPhys);
+        if (_sel is { } current && moved.Equals(current)) return;
+        if (!moved.Equals(_selAtGrab))
+        {
+            _clickedControlBounds = null;
+            _selHwnd = IntPtr.Zero;
+        }
         ShowSelection(moved);
     }
     /// <summary>确认当前选区。</summary>

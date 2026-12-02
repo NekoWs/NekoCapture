@@ -338,9 +338,6 @@ public sealed partial class RegionPickerWindow : Window
         // 提示条只有一行：操作口径本身，不带教学副行
         _hintLabel = new TextBlock
         {
-            Text = _existing != null
-                ? Loc.T(K.Capture.DragToSelectHover2)
-                : Loc.T(K.Capture.DragToSelectHover),
             FontSize = 13,
             Foreground = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)),
         };
@@ -536,9 +533,11 @@ public sealed partial class RegionPickerWindow : Window
         MouseLeftButtonDown += OnDown;
         MouseMove += OnMove;
         MouseLeftButtonUp += OnUp;
-        MouseDoubleClick += (_, _) =>
+        MouseDoubleClick += (_, e) =>
         {
+            if (_finished || e.ChangedButton != MouseButton.Left || _sel != null || _grab != GrabKind.None) return;
             var p = WindowPosToPhys(Mouse.GetPosition(this));
+            if (PreviewBorderAt(p) != null) return;
             if (_windowCapture)
             {
                 var wc = WindowHitForCapture(p);
@@ -561,7 +560,7 @@ public sealed partial class RegionPickerWindow : Window
     private Point _drillAnchor;   // 锁定时的光标 DIP 位置，移动超过阈值才解锁恢复常规吸附
     private Border _hint = null!;
 
-    /// <summary>提示条里的那行字：调整态要把文案换成「拖边角改大小 · Enter 确认」。</summary>
+    /// <summary>选择和调整阶段各自的操作提示。</summary>
     private TextBlock? _hintLabel;
 
     /// <summary>首帧是否已画完：窗口预抓取等它之后再开始。</summary>
