@@ -10,7 +10,23 @@ public static partial class K
         public static readonly Str CaptureFlow = new("behaviors.captureFlow", "捕获", "Capture");
         public static readonly Str EditStill = new("behaviors.editStill", "编辑截图", "Edit screenshot");
         public static readonly Str Add = new("behaviors.add", "新建行为", "New behavior");
+        /// <summary>尚无动作且未命名的行为。</summary>
+        public static readonly Str NewName = new("behaviors.newName", "新行为", "New behavior");
         public static readonly Str Delete = new("behaviors.delete", "删除行为", "Delete behavior");
+        /// <summary>动作列表为空时的状态。</summary>
+        public static readonly Str NoActions = new("behaviors.noActions", "尚未添加动作", "No actions yet");
+        /// <summary>新增动作的按钮。</summary>
+        public static readonly Str AddAction = new("behaviors.addAction", "添加动作", "Add action");
+        /// <summary>动作选择器的搜索框。</summary>
+        public static readonly Str SearchActions = new("behaviors.searchActions", "搜索动作", "Search actions");
+        /// <summary>动作搜索没有匹配时的状态。</summary>
+        public static readonly Str NoMatchingActions = new("behaviors.noMatchingActions", "找不到匹配的动作", "No matching actions");
+        /// <summary>设置哪些动作参数可以由触发覆盖。</summary>
+        public static readonly Str ExposeToTriggers = new("behaviors.exposeToTriggers", "允许触发调整参数", "Allow triggers to override settings");
+        /// <summary>选中动作的事件分支标题。</summary>
+        public static readonly Str Events = new("behaviors.events", "后续动作", "Follow-up actions");
+        /// <summary>编辑行为名称的按钮。</summary>
+        public static readonly Str Rename = new("behaviors.rename", "重命名行为", "Rename behavior");
         public static readonly Str Entry = new("behaviors.entry", "进入行为", "Enter behavior");
         public static readonly Str InitialMode = new("behaviors.initialMode", "初始模式", "Initial mode");
         public static readonly Str NodeDefault = new("behaviors.nodeDefault", "使用行为设置", "Use behavior setting");

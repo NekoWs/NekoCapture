@@ -125,7 +125,8 @@ public sealed partial class SettingsWindow
             }
             _displayedSettingsBody = incoming;
             RefreshSettingsPageTitle();
-            _settingsSummary.Text = IsDetailPage(target.Id) ? "" : Loc.T(target.Summary);
+            _settingsSummary.Text = IsDetailPage(target.Id) || target.Id is "hotkeys" or "behaviors"
+                ? "" : Loc.T(target.Summary);
             _settingsSummary.Visibility = _settingsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             RenderSettingsBreadcrumbs(animate);
             UpdateSettingsTabs(animate);

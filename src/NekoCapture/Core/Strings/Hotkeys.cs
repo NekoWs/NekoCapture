@@ -61,6 +61,10 @@ public static partial class K
         public static readonly Str ConnectedBehavior = new("hotkeys.connectedBehavior", "执行 {0}", "Runs {0}");
         /// <summary>触发详情中编辑已连接行为的入口。</summary>
         public static readonly Str EditSharedBehavior = new("hotkeys.editSharedBehavior", "编辑共享行为", "Edit shared behavior");
+        /// <summary>创建共享行为并连接当前触发的操作。</summary>
+        public static readonly Str CreateAndLinkBehavior = new("hotkeys.createAndLinkBehavior", "新建并连接", "Create and connect");
+        /// <summary>选择当前触发要执行的共享行为。</summary>
+        public static readonly Str ChooseBehavior = new("hotkeys.chooseBehavior", "选择行为", "Choose behavior");
         /// <summary>触发详情中打开行为列表的入口。</summary>
         public static readonly Str BrowseBehaviors = new("hotkeys.browseBehaviors", "查看行为列表", "Browse behaviors");
         /// <summary>单条触发开关的辅助功能名称。</summary>
@@ -74,7 +78,8 @@ public static partial class K
         public static readonly Str Comma = new("hotkeys.comma", "，", ", ");
         public static readonly Str DefaultNothing = new("hotkeys.defaultNothing", "默认 · 什么都不做", "Default · nothing");
         public static readonly Str EnableHotkeys = new("hotkeys.enableHotkeys", "启用触发", "Enable triggers");
-        public static readonly Str NewPresetName = new("hotkeys.newPresetName", "新配置", "New preset");
+        /// <summary>未命名触发的显示名。</summary>
+        public static readonly Str NewTriggerName = new("hotkeys.newPresetName", "新触发", "New trigger");
         public static readonly Str RenameThisHotkey = new("hotkeys.renameThisHotkey", "改名", "Rename");
         public static readonly Str OffStepsTheWholeHotkey = new("hotkeys.offStepsTheWholeHotkey", "关闭后保留配置，暂停按键与托盘触发", "Keep settings and pause key and tray triggers when disabled.");
         public static readonly Str OneKeyCombinationCanCarry = new("hotkeys.oneKeyCombinationCanCarry", "同一按键可配置轻点、长按等手势", "Assign tap, hold, and other gestures to the same key.");

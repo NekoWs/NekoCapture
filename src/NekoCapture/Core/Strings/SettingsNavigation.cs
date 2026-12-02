@@ -23,7 +23,10 @@ public static partial class K
         public static readonly Str ClearSearch = new("settingsnavigation.clearSearch", "清空搜索", "Clear search");
         public static readonly Str NoResults = new("settingsnavigation.noResults", "没有找到相关设置", "No matching settings");
         public static readonly Str TryAnother = new("settingsnavigation.tryAnother", "试试功能名称或换一个说法", "Try a feature name or another term");
-        public static readonly Str MyHotkeys = new("settingsnavigation.myHotkeys", "我的触发", "My triggers");
+        /// <summary>键盘触发列表的标题。</summary>
+        public static readonly Str KeyboardTriggers = new("settingsnavigation.myHotkeys", "键盘触发", "Keyboard triggers");
+        /// <summary>打开当前触发或行为的编辑页。</summary>
+        public static readonly Str EditEntry = new("settingsnavigation.editEntry", "编辑此项", "Edit");
         public static readonly Str BindingName = new("settingsnavigation.bindingName", "名称", "Name");
         public static readonly Str KeysAndTrigger = new("settingsnavigation.keysAndTrigger", "触发设置", "Trigger settings");
         public static readonly Str Presets = new("settingsnavigation.presets", "预设方案", "Presets");

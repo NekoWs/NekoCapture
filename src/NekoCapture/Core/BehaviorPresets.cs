@@ -44,7 +44,7 @@ public static class BehaviorPresets
         "preset.separate.hold" => K.Hotkeys.PresetHoldRecord,
         "preset.separate.release" => K.Hotkeys.PresetReleaseStop,
         "preset.single.capture" => K.Behaviors.CaptureFlow,
-        _ => K.Hotkeys.NewPresetName,
+        _ => K.Hotkeys.NewTriggerName,
     };
 
     /// <summary>以已存区域开始的预设入口名称。</summary>

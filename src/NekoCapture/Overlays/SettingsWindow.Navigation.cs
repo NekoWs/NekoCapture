@@ -134,9 +134,12 @@ public sealed partial class SettingsWindow
             panel.Children.Add(BuildBehaviorOverviewEntry(flow));
     }
 
-    private void AddSettingsBehavior()
+    private void AddSettingsBehavior() => CreateSettingsBehavior(null);
+
+    private void CreateSettingsBehavior(GestureBindingDto? binding)
     {
         var flow = new BehaviorFlow(); _settings.Current.Gestures.Graph.Flows.Add(flow);
+        if (binding != null) SetBindingBehavior(binding, flow.Id);
         CommitBehaviorGraph();
         if (_displayedSettingsBody is { Tag: "behaviors" } list)
             list.Children.Add(BuildBehaviorOverviewEntry(flow));

@@ -11,6 +11,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class SettingsWindow
 {
     StackPanel? _behaviorPanel, _behaviorDetails;
+    Border? _behaviorDetailsCard;
     StackPanel? _behaviorHeader, _behaviorContent, _behaviorBranchContent;
     string _behaviorFlow = "";
     readonly List<string> _behaviorPath = new();
@@ -87,14 +88,24 @@ public sealed partial class SettingsWindow
         _behaviorBranchNode = _behaviorBranchPort = "";
         var cfg = _settings.Current.Gestures;
         var graph = cfg.Graph;
-        if (flow == null) { _behaviorDetails = null; return; }
+        if (flow == null) { _behaviorDetails = null; _behaviorDetailsCard = null; return; }
         if (!graph.IsValid(flow.Id))
             _behaviorContent.Children.Add(new TextBlock { Text = Loc.T(K.Behaviors.Invalid),
                 Foreground = new SolidColorBrush(Theme.Danger), TextWrapping = TextWrapping.Wrap,
-                FontSize = 11.5, Margin = new Thickness(2, 0, 2, 10) });
+                FontSize = 13, Margin = new Thickness(2, 0, 2, 10) });
         var body = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(2, 0, 2, 10), LastChildFill = true };
         var right = new WrapPanel { MaxWidth = 230, VerticalAlignment = VerticalAlignment.Center };
+        var chainTitle = WorkflowHeading(Loc.T(K.Hotkeys.ChainTitle));
+        var nameHost = new ContentControl { Content = chainTitle, VerticalAlignment = VerticalAlignment.Center };
+        right.Children.Add(SettingsListAction("edit", K.Behaviors.Rename, () =>
+            nameHost.Content = RenameBox(cfg.FlowName(flow), text =>
+            {
+                flow.Name = text.Trim();
+                CommitBehaviorGraph();
+                RefreshSettingsPageTitle();
+                nameHost.Content = chainTitle;
+            }, () => nameHost.Content = chainTitle)));
         right.Children.Add(BehaviorIcon("trash", K.Behaviors.Delete, () =>
         {
             graph.Flows.Remove(flow);
@@ -103,29 +114,15 @@ public sealed partial class SettingsWindow
             NavigateSettings(_settingsPages.ContainsKey(_flowReturnPage) ? _flowReturnPage : "behaviors", true);
         }));
         DockPanel.SetDock(right, Dock.Right); header.Children.Add(right);
-        var title = new StackPanel { Orientation = Orientation.Horizontal };
-        var name = new TextBlock { Text = cfg.FlowName(flow), Foreground = Theme.TextBrush, FontSize = 13,
-            FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-            MaxWidth = 180, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = cfg.FlowName(flow) };
-        title.Children.Add(name);
-        var nameHost = new ContentControl { Content = title };
-        var rename = SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () => nameHost.Content = RenameBox(cfg.FlowName(flow), text =>
-        {
-            flow.Name = text.Trim(); CommitBehaviorGraph(); RenderBehaviors();
-        }, RenderBehaviors));
-        rename.Width = 28; rename.Height = 28;
-        title.Children.Add(rename);
         header.Children.Add(nameHost); body.Children.Add(header);
         var rootEditor = BehaviorChain(() => flow.Steps, list => flow.Steps = list, null);
         _behaviorRootEditor = rootEditor;
-        body.Children.Add(LabeledRow(Loc.T(K.Hotkeys.ChainTitle), rootEditor.Root, Loc.T(K.Behaviors.Description)));
-        _behaviorDetails = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
-        body.Children.Add(_behaviorDetails);
-        var card = new Border { CornerRadius = new CornerRadius(10), Background = Theme.CardBgBrush,
-            BorderBrush = Theme.StrokeSoftBrush, BorderThickness = new Thickness(1), Padding = new Thickness(12), Child = body };
-        StyleSettingsCard(card); _behaviorContent.Children.Add(card);
-        _behaviorContent.Children.Add(new TextBlock { Text = Loc.T(K.Behaviors.Description), Foreground = Theme.TextDimBrush,
-            FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0) });
+        body.Children.Add(rootEditor.Root);
+        _behaviorContent.Children.Add(AboutCard(body));
+        _behaviorDetails = new StackPanel();
+        _behaviorDetailsCard = AboutCard(_behaviorDetails);
+        _behaviorDetailsCard.Visibility = Visibility.Collapsed;
+        _behaviorContent.Children.Add(_behaviorDetailsCard);
         if (_behaviorPath.Count == 0 && flow.Steps.FirstOrDefault() is { } first) _behaviorPath.Add(first);
         rootEditor.Render();
         RenderBehaviorDetails();
@@ -136,9 +133,18 @@ public sealed partial class SettingsWindow
         var graph = _settings.Current.Gestures.Graph;
         var editor = new ChainEditor(() => get().ToArray(), _ => ActionCatalog(), values =>
         {
-            set(values.Select(id => graph.Node(id)?.Id ?? AddBehaviorNode(id).Id).ToList());
+            bool added = owner == null && values.Length > get().Count;
+            var steps = values.Select(id => graph.Node(id)?.Id ?? AddBehaviorNode(id).Id).ToList();
+            set(steps);
             CommitBehaviorGraph();
-            if (_behaviorPath.Any(id => graph.Node(id) == null))
+            RefreshSettingsPageTitle();
+            if (added)
+            {
+                _behaviorPath.Clear();
+                _behaviorPath.Add(steps[^1]);
+                RenderBehaviorDetails();
+            }
+            else if (_behaviorPath.Any(id => graph.Node(id) == null))
             {
                 _behaviorPath.RemoveAll(id => graph.Node(id) == null);
                 RenderBehaviorDetails();
@@ -176,7 +182,7 @@ public sealed partial class SettingsWindow
 
     void RenderBehaviorDetails()
     {
-        if (_behaviorDetails == null) return;
+        if (_behaviorDetails == null || _behaviorDetailsCard == null) return;
         var cfg = _settings.Current.Gestures;
         var graph = cfg.Graph;
         _behaviorPath.RemoveAll(id => graph.Node(id) == null);
@@ -184,12 +190,14 @@ public sealed partial class SettingsWindow
             _behaviorPath.Add(first);
         if (_behaviorPath.Count == 0 || graph.Node(_behaviorPath[^1]) is not { } node)
         {
+            _behaviorDetailsCard.Visibility = Visibility.Collapsed;
             if (_behaviorDetails.Children.Count == 0) return;
             TransitionContent(_behaviorDetails, () => _behaviorDetails.Children.Clear());
             _behaviorBreadcrumbs = null; _behaviorCrumbs.Clear();
             _behaviorBranchNode = _behaviorBranchPort = "";
             _behaviorRenderedPath = Array.Empty<string>(); return;
         }
+        _behaviorDetailsCard.Visibility = Visibility.Visible;
         if (_behaviorRenderedPath.SequenceEqual(_behaviorPath) && _behaviorBranchContent != null)
         {
             RenderBehaviorBranch(node); return;
@@ -220,6 +228,9 @@ public sealed partial class SettingsWindow
             _behaviorDetails.Children.Add(BehaviorEntryRow(node.TargetId, id => { node.TargetId = id; CommitBehaviorGraph(); }));
         _behaviorDetails.Children.Add(BehaviorExposureSettings(node));
         var ports = GestureActions.PortsOf(node.Action);
+        var events = WorkflowHeading(Loc.T(K.Behaviors.Events));
+        events.Margin = new Thickness(0, 14, 0, 5);
+        _behaviorDetails.Children.Add(events);
         string selected = _behaviorPorts.TryGetValue(node.Id, out string? value) && ports.Contains(value) ? value : ports[0];
         var tabs = BehaviorTabs(ports.Select(port => (GestureActions.PortLabel(node.Action, port), (Action)(() =>
             { _behaviorPorts[node.Id] = port; RenderBehaviorDetails(); }))), Array.IndexOf(ports, selected), Theme.CardBg);
@@ -275,7 +286,10 @@ public sealed partial class SettingsWindow
         if (!cfg.Graph.IsValid()) NoticeToast.Show(Loc.T(K.Behaviors.Invalid));
     }
 
-    FrameworkElement BehaviorEntryRow(string selected, Action<string> save)
+    FrameworkElement BehaviorEntryRow(string selected, Action<string> save) =>
+        LabeledRow(Loc.T(K.Behaviors.Entry), BehaviorEntryPicker(selected, save), Loc.T(K.Behaviors.Description));
+
+    ComboBox BehaviorEntryPicker(string selected, Action<string> save)
     {
         var cfg = _settings.Current.Gestures;
         var combo = Fluent.Ui(new ComboBox { MaxWidth = 260, HorizontalAlignment = HorizontalAlignment.Left });
@@ -284,7 +298,7 @@ public sealed partial class SettingsWindow
             combo.Items.Add(new ComboBoxItem { Content = cfg.FlowName(flow), Tag = flow.Id });
         combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == selected) ?? combo.Items[0];
         combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is ComboBoxItem { Tag: string id }) save(id); };
-        return LabeledRow(Loc.T(K.Behaviors.Entry), combo, Loc.T(K.Behaviors.Description));
+        return combo;
     }
 
     FrameworkElement BehaviorModeRow(BehaviorNode node)

@@ -118,7 +118,7 @@ public sealed partial class GestureConfig
         : BehaviorPresets.FlowLabel(flow.Id) is { } label && label != Str.Empty ? Loc.T(label)
         : flow.Steps.Count > 0 && Graph.Node(flow.Steps[0]) is { } first
             ? first.Action == GestureActions.Select ? Loc.T(K.Behaviors.CaptureFlow) : GestureActions.LabelOf(first.Action)
-        : Loc.T(K.Hotkeys.NewPresetName);
+        : Loc.T(K.Behaviors.NewName);
 
     /// <summary>入口及其事件分支包含的动作。</summary>
     /// <param name="entryId">入口标识。</param>

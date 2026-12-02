@@ -7,7 +7,7 @@ namespace NekoCapture.Overlays;
 /// <summary>按行为中的动作直接呈现开放项，调用目标变化时保留未变的设置行。</summary>
 public sealed partial class SettingsWindow
 {
-    private FrameworkElement BindingParameterOverrides(GestureBindingDto binding)
+    private StackPanel BindingParameterOverrides(GestureBindingDto binding)
     {
         var root = new StackPanel();
         var cfg = _settings.Current.Gestures;
@@ -25,7 +25,7 @@ public sealed partial class SettingsWindow
             {
                 if (!groups.TryGetValue(node.Id, out var group))
                 {
-                    var title = SectionHeader(""); title.Margin = new Thickness(0, 14, 0, 2);
+                    var title = WorkflowHeading(""); title.Margin = new Thickness(0, 10, 0, 2);
                     group = (new StackPanel(), title); groups[node.Id] = group;
                 }
                 string label = GestureActions.LabelOf(node.Action);

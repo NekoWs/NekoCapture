@@ -10,7 +10,9 @@ public sealed partial class SettingsWindow
     private FrameworkElement BehaviorExposureSettings(BehaviorNode node)
     {
         var root = new StackPanel { Margin = new Thickness(0, 8, 0, 8) };
-        var open = Fluent.RoundButton(Loc.T(K.Triggers.Parameters), Theme.CardBg, Theme.TextDim, 12, false);
+        var parameters = BehaviorParameters.For(node).ToArray();
+        if (parameters.Length == 0) { root.Visibility = Visibility.Collapsed; return root; }
+        var open = AboutButton(K.Behaviors.ExposeToTriggers);
         open.HorizontalAlignment = HorizontalAlignment.Left; open.Tag = "settings-action-exposure";
         var content = new StackPanel();
         bool expanded = false;
@@ -22,9 +24,8 @@ public sealed partial class SettingsWindow
                 content.Children.Clear();
                 if (!expanded) return;
                 var cfg = _settings.Current.Gestures;
-                content.Children.Add(UiNote(Loc.T(K.Triggers.ParametersHint)));
                 var exposed = BehaviorParameters.Exposed(node, cfg.Bindings).Select(parameter => parameter.Id).ToHashSet();
-                foreach (var parameter in BehaviorParameters.For(node))
+                foreach (var parameter in parameters)
                 {
                     var check = Fluent.Ui(new CheckBox { Content = Loc.T(parameter.Label), IsChecked = exposed.Contains(parameter.Id),
                         ToolTip = Loc.T(parameter.Hint), Foreground = Theme.TextBrush, FontSize = 13,

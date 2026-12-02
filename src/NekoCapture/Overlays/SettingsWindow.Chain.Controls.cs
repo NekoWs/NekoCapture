@@ -12,22 +12,6 @@ public sealed partial class SettingsWindow
 {
     sealed partial class ChainEditor
     {
-        TextBlock? _emptyHint;
-
-        void PaintEmptyHint(bool empty)
-        {
-            if (_emptyHint == null)
-            {
-                _emptyHint = new TextBlock
-                {
-                    Text = Loc.T(K.Hotkeys.ChainEmptyHint), Foreground = Theme.TextDimBrush,
-                    FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 3, 0, 0),
-                };
-                Root.Children.Add(_emptyHint);
-            }
-            _emptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        }
-
         void DecorateChip(Border chip, IReadOnlyList<string> list, int index)
         {
             var body = (StackPanel)chip.Child;

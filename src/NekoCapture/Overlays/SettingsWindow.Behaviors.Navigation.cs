@@ -9,6 +9,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class SettingsWindow
 {
     private WrapPanel? _behaviorBreadcrumbs;
+    private TextBlock? _behaviorActionTitle;
     private readonly List<(string Key, Button Button, bool Selected)> _behaviorCrumbs = new();
 
     private void RenderBehaviorBreadcrumbs(int direction)
@@ -17,20 +18,21 @@ public sealed partial class SettingsWindow
         if (_behaviorBreadcrumbs == null)
         {
             _behaviorDetails.Children.Clear();
-            _behaviorDetails.Children.Add(new Border { Height = 1, Background = Theme.StrokeSoftBrush,
-                Margin = new Thickness(2, 0, 2, 8) });
             _behaviorBreadcrumbs = new WrapPanel { Margin = new Thickness(0, 0, 0, 7) };
             _behaviorDetails.Children.Add(_behaviorBreadcrumbs);
+            _behaviorActionTitle = WorkflowHeading("");
+            _behaviorActionTitle.Margin = new Thickness(0, 0, 0, 8);
+            _behaviorDetails.Children.Add(_behaviorActionTitle);
             _behaviorCrumbs.Clear();
         }
         var cfg = _settings.Current.Gestures;
         var graph = cfg.Graph;
         var wanted = new List<(string Key, string Text, int Depth, bool Selected)>();
-        if (graph.Flow(_behaviorFlow) is { } flow)
-            wanted.Add(("flow:" + flow.Id, cfg.FlowName(flow), 1, false));
-        for (int i = 0; i < _behaviorPath.Count; i++)
+        _behaviorActionTitle!.Text = GestureActions.LabelOf(graph.Node(_behaviorPath[^1])!.Action);
+        for (int i = 0; i < _behaviorPath.Count - 1; i++)
             wanted.Add(("node:" + _behaviorPath[i], GestureActions.LabelOf(graph.Node(_behaviorPath[i])!.Action),
-                i + 1, i + 1 == _behaviorPath.Count));
+                i + 1, false));
+        _behaviorBreadcrumbs.Visibility = wanted.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         int common = 0;
         while (common < _behaviorCrumbs.Count && common < wanted.Count && _behaviorCrumbs[common].Key == wanted[common].Key)
         {

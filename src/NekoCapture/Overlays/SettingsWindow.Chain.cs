@@ -133,17 +133,22 @@ public sealed partial class SettingsWindow : Window
                 {
                     chip.ToolTip = Loc.T(K.Behaviors.Description);
                     var body = (StackPanel)chip.Child;
-                    var arrow = Fluent.Vector("chevron-right", 10, Theme.TextDimBrush);
+                    var order = new TextBlock { Text = (i + 1).ToString(), Foreground = Theme.TextBrush,
+                        FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 8, 0) };
+                    body.Children.Insert(0, order);
+                    var arrow = Fluent.Vector("chevron-right", 11, Theme.TextBrush);
                     arrow.Margin = new Thickness(7, 0, 0, 0);
-                    body.Children.Insert(1, arrow);
+                    body.Children.Insert(2, arrow);
                     chip.BorderThickness = new Thickness(1);
-                    chip.BorderBrush = _isSelected?.Invoke(list[i]) == true ? Theme.AccentBrush : Brushes.Transparent;
+                    bool selected = _isSelected?.Invoke(list[i]) == true;
+                    chip.BorderBrush = selected ? Theme.AccentBrush : Theme.StrokeSoftBrush;
+                    if (selected) chip.Background = new SolidColorBrush(Fluent.AccentOn(Theme.CardBg, 0.16));
                 }
                 _chips.Children.Add(chip);
             }
-            _add = AddChip();
+            _add = AddChip(list.Count == 0);
             _chips.Children.Add(_add);
-            PaintEmptyHint(list.Count == 0);
             PlayChipChanges(previous, list, oldHeight);
             _paintedIds = list.ToArray();
         }
@@ -164,7 +169,7 @@ public sealed partial class SettingsWindow : Window
                     new TextBlock
                     {
                         Text = text,
-                        FontSize = 12.5,
+                        FontSize = 13,
                         Foreground = Theme.TextBrush,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
@@ -174,13 +179,21 @@ public sealed partial class SettingsWindow : Window
             var chip = new Border
             {
                 CornerRadius = new CornerRadius(6),
-                MinHeight = ChipHeight,   // 与加号芯片同高：行里空了也不塌
+                MinHeight = ChipHeight,
                 Padding = new Thickness(10, 1.5, 8, 1.5),
                 Margin = new Thickness(2),
                 Background = Theme.RowBgBrush,
                 Cursor = Cursors.Hand,
                 Child = body,
                 ToolTip = Loc.T(K.Hotkeys.RunsInOrderDragToReorder),
+                Focusable = _openNode != null,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(chip, text);
+            chip.KeyDown += (_, e) =>
+            {
+                if (_openNode == null || e.Key is not (Key.Enter or Key.Space)) return;
+                e.Handled = true;
+                _openNode(index);
             };
             Fluent.ChipHover(chip);
             chip.MouseLeftButtonDown += (_, e) =>
@@ -215,25 +228,15 @@ public sealed partial class SettingsWindow : Window
             return x;
         }
 
-        /// <summary>序列末尾的加号芯片：在右侧点开候选卡，往末尾追加一步。</summary>
-        /// <returns>已接事件的加号。</returns>
-        Border AddChip()
+        /// <summary>序列末尾打开动作选择器的按钮。</summary>
+        /// <param name="empty">是否为当前层的首个动作。</param>
+        /// <returns>按钮与弹层定位容器。</returns>
+        Border AddChip(bool empty)
         {
-            var add = new Border
-            {
-                CornerRadius = new CornerRadius(6),
-                MinHeight = ChipHeight,   // 没有步骤时也占满一行的高度：加号矮一档，卡片跟着一缩一伸
-                Padding = new Thickness(9, 5, 9, 5),
-                Margin = new Thickness(2),
-                Background = Theme.RowBgBrush,
-                Cursor = Cursors.Hand,
-                Child = Fluent.Vector("plus", 13, Theme.TextDimBrush),
-                ToolTip = Loc.T(K.Hotkeys.AddStep),
-            };
-            Fluent.ChipHover(add);
-            add.MouseLeftButtonUp += (_, e) =>
-            { if (_pop.IsOpen && !_pickerClosing) ClosePicker(); else OpenPicker(); e.Handled = true; };
-            return add;
+            var button = TriggerAddButton(K.Behaviors.AddAction, "settings-add-action", () =>
+            { if (_pop.IsOpen && !_pickerClosing) ClosePicker(); else OpenPicker(); }, primary: empty);
+            button.Margin = new Thickness(0);
+            return new Border { Child = button, Margin = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
         }
 
         /// <summary>在加号右侧点开候选卡：卡片先就位，条目再从右逐条滑进来。</summary>
@@ -241,18 +244,57 @@ public sealed partial class SettingsWindow : Window
         {
             int generation = ++_pickerGeneration; _pickerClosing = false;
             var list = new StackPanel { Margin = new Thickness(4) };
-            foreach (var a in _candidates(_get().Length))
+            var actions = _candidates(_get().Length).ToArray();
+            var filter = Fluent.Ui(new TextBox { FontSize = 13, Padding = new Thickness(9, 7, 9, 7),
+                Background = Theme.CardBgBrush, Foreground = Theme.TextBrush, BorderThickness = new Thickness(1),
+                BorderBrush = Theme.StrokeFieldBrush, MinWidth = 204 });
+            System.Windows.Automation.AutomationProperties.SetName(filter, Loc.T(K.Behaviors.SearchActions));
+            var placeholder = new TextBlock { Text = Loc.T(K.Behaviors.SearchActions), Foreground = Theme.TextBrush,
+                FontSize = 13, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false };
+            var field = new Grid { Margin = new Thickness(6, 6, 6, 1) };
+            field.Children.Add(filter);
+            field.Children.Add(placeholder);
+            void Pick(GestureAction action)
             {
-                var name = a.Name;
-                list.Children.Add(PickerItem(a, () =>
-                {
-                    var now = _get().ToList();
-                    now.Add(name);
-                    ClosePicker();
-                    _set(now.ToArray());
-                    Render();
-                }));
+                var now = _get().ToList();
+                now.Add(action.Name);
+                ClosePicker();
+                _set(now.ToArray());
+                Render();
             }
+            var scroll = new ScrollViewer { MaxHeight = 260, Padding = new Thickness(2),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
+            Fluent.OverlayScroll(scroll);
+            GestureAction[] matches = actions;
+            void RenderChoices()
+            {
+                string query = filter.Text.Trim();
+                matches = actions.Where(action => action.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToArray();
+                list.Children.Clear();
+                foreach (var action in matches) list.Children.Add(PickerItem(action, () => Pick(action)));
+                if (matches.Length == 0)
+                {
+                    var empty = WorkflowHeading(Loc.T(K.Behaviors.NoMatchingActions));
+                    empty.Margin = new Thickness(8);
+                    list.Children.Add(empty);
+                }
+                placeholder.Visibility = filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                scroll.ScrollToTop();
+            }
+            filter.TextChanged += (_, _) => RenderChoices();
+            filter.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter && filter.Text.Length > 0 && matches.Length > 0)
+                { e.Handled = true; Pick(matches[0]); }
+                else if (e.Key == Key.Down && list.Children.OfType<Button>().FirstOrDefault() is { } first)
+                { e.Handled = true; first.Focus(); }
+            };
+            RenderChoices();
+            var body = new DockPanel();
+            DockPanel.SetDock(field, Dock.Top);
+            body.Children.Add(field);
+            body.Children.Add(scroll);
             var card = new Border
             {
                 Focusable = true,
@@ -260,13 +302,7 @@ public sealed partial class SettingsWindow : Window
                 BorderBrush = Theme.StrokeBrush,
                 BorderThickness = new Thickness(1),
                 Background = Theme.PanelBgBrush,
-                Child = new ScrollViewer
-                {
-                    MaxHeight = 280,
-                    Padding = new Thickness(2),
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Content = list,
-                },
+                Child = body,
             };
             StyleSettingsCard(card, outerSpacing: false);
             // 焦点离开这张卡就是「不挑了」：卡是独立视觉树，Esc 与点击都先落在卡里，
@@ -277,6 +313,13 @@ public sealed partial class SettingsWindow : Window
                     || IsInside(card, e.NewFocus as DependencyObject)) return;
                 ClosePicker();
             };
+            card.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Escape) return;
+                e.Handled = true;
+                ClosePicker();
+                (_add.Child as Button)?.Focus();
+            };
             _pop.Child = card;
             _pop.PlacementTarget = _add;
             _pop.HorizontalOffset = 6;
@@ -285,7 +328,7 @@ public sealed partial class SettingsWindow : Window
             card.Width = Math.Ceiling(card.DesiredSize.Width);
             card.Height = Math.Ceiling(card.DesiredSize.Height);
             PlayPopIn(card, list);
-            card.Focus();
+            filter.Focus();
             // 切到别的应用不是「挑好了」，是用户已经不在这一窗了。候选卡在自己的视觉树里，
             // 设置窗那道失焦收不到这一记，只能由宿主窗盯着去激活与窗外的点击。
             _hostWin = Window.GetWindow(Root);
@@ -394,42 +437,19 @@ public sealed partial class SettingsWindow : Window
         /// <param name="a">这个动作。</param>
         /// <param name="apply">选中要跑的动作。</param>
         /// <returns>已接事件的条目。</returns>
-        static Border PickerItem(GestureAction a, Action apply)
+        static Button PickerItem(GestureAction a, Action apply)
         {
-            var bd = new Border
+            var button = Fluent.Ui(new Button
             {
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(9, 6, 9, 6),
+                Content = new TextBlock { Text = a.Label, TextWrapping = TextWrapping.Wrap, MaxWidth = 250 },
+                FontSize = 13, Padding = new Thickness(9, 6, 9, 6),
                 Margin = new Thickness(1),
-                // 底色取卡片同色而不是全透明：悬停是在底色上叠一层半透明强调，
-                // 基色自己 alpha 为 0 时叠完还是全透明，指针进来什么也不会亮。
-                Background = Theme.PanelBgBrush,
-                Cursor = Cursors.Hand,
-                Child = new StackPanel
-                {
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = a.Label,
-                            FontSize = 12.5,
-                            Foreground = Theme.TextBrush,
-                        },
-                        new TextBlock
-                        {
-                            Text = a.Description,
-                            FontSize = 11.5,
-                            Foreground = Theme.TextDimBrush,
-                            TextWrapping = TextWrapping.Wrap,
-                            MaxWidth = 260,
-                            Margin = new Thickness(0, 2, 0, 0),
-                        },
-                    },
-                },
-            };
-            Fluent.ChipHover(bd);
-            bd.MouseLeftButtonUp += (_, e) => { apply(); e.Handled = true; };
-            return bd;
+                Background = Theme.PanelBgBrush, BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Left, ToolTip = a.Description,
+            });
+            System.Windows.Automation.AutomationProperties.SetName(button, a.Label);
+            button.Click += (_, _) => apply();
+            return button;
         }
     }
 }

@@ -86,12 +86,11 @@ public sealed partial class SettingsWindow
         _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition());
         _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _settingsHeading.Children.Add(headingText);
-        _settingsAddBehavior = AboutButton(K.Behaviors.Add);
+        _settingsAddBehavior = TriggerAddButton(K.Behaviors.Add, "settings-new-behavior", AddSettingsBehavior, primary: true);
         _settingsAddBehavior.HorizontalAlignment = HorizontalAlignment.Right;
         _settingsAddBehavior.VerticalAlignment = VerticalAlignment.Center;
         _settingsAddBehavior.Margin = new Thickness(12, 0, 0, 0);
         _settingsAddBehavior.Visibility = Visibility.Collapsed;
-        _settingsAddBehavior.Click += (_, _) => AddSettingsBehavior();
         Grid.SetColumn(_settingsAddBehavior, 1);
         _settingsHeading.Children.Add(_settingsAddBehavior);
         DockPanel.SetDock(_settingsHeading, Dock.Top); right.Children.Add(_settingsHeading);

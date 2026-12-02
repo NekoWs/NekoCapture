@@ -17,30 +17,29 @@ public sealed partial class SettingsWindow
         void PaintEnabled() => input.Opacity = binding.Enabled ? 1 : 0.60;
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         controls.Children.Add(EnableSwitch(binding, PaintEnabled));
-        controls.Children.Add(SettingsListAction("trash", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding)));
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
         DockPanel.SetDock(controls, Dock.Right);
         header.Children.Add(controls);
-        var title = SectionHeader(Loc.T(K.SettingsNavigation.KeysAndTrigger));
+        var title = WorkflowHeading(Loc.T(K.SettingsNavigation.KeysAndTrigger));
         title.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(title);
         rows.Children.Add(header);
         var nameHost = new ContentControl { HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 240 };
-        void ShowName()
+        var nameRow = LabeledRow(Loc.T(K.SettingsNavigation.BindingName), nameHost, Loc.T(K.Hotkeys.RenameThisHotkey));
+        nameRow.Visibility = Visibility.Collapsed;
+        void CloseName()
         {
-            var name = new TextBlock { Text = HotkeyDisplayName(binding), Foreground = Theme.TextBrush, FontSize = 13,
-                MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
-            line.Children.Add(name);
-            line.Children.Add(SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () =>
-            {
-                nameHost.Content = RenameBox(HotkeyDisplayName(binding), value =>
-                { binding.Name = value.Trim(); CommitHotkeys(); ShowName(); }, ShowName);
-            }));
-            nameHost.Content = line;
+            nameRow.Visibility = Visibility.Collapsed;
+            nameHost.Content = null;
         }
-        ShowName();
-        rows.Children.Add(LabeledRow(Loc.T(K.SettingsNavigation.BindingName), nameHost, Loc.T(K.Hotkeys.RenameThisHotkey)));
+        controls.Children.Add(SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () =>
+        {
+            nameRow.Visibility = Visibility.Visible;
+            nameHost.Content = RenameBox(HotkeyDisplayName(binding), value =>
+            { binding.Name = value.Trim(); CommitHotkeys(); CloseName(); }, CloseName);
+        }));
+        controls.Children.Add(SettingsListAction("trash", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding)));
+        rows.Children.Add(nameRow);
         void RenderInput()
         {
             input.Children.Clear(); _hotBoxes.Remove(binding.Id);
@@ -78,32 +77,43 @@ public sealed partial class SettingsWindow
     private Border BuildBindingBehaviorCard(GestureBindingDto binding)
     {
         var rows = new StackPanel();
-        rows.Children.Add(SectionHeader(Loc.T(K.SettingsNavigation.Execute)));
+        var title = WorkflowHeading(Loc.T(K.SettingsNavigation.Execute));
+        title.Margin = new Thickness(0, 0, 0, 10);
+        rows.Children.Add(title);
+        var action = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0) };
+        var open = AboutButton(K.Hotkeys.EditSharedBehavior);
+        open.Click += (_, _) => OpenSettingsFlow(binding.EntryId);
+        var create = TriggerAddButton(K.Hotkeys.CreateAndLinkBehavior, "settings-create-linked-behavior",
+            () => CreateSettingsBehavior(binding), primary: true);
+        create.Margin = new Thickness(0);
+        action.Children.Add(open);
+        action.Children.Add(create);
         var details = new StackPanel();
         void RenderDetails()
         {
             bool connected = _settings.Current.Gestures.Graph.Flow(binding.EntryId) != null;
-            var open = SettingsEntry(Loc.T(connected ? K.Hotkeys.EditSharedBehavior : K.Hotkeys.BrowseBehaviors), "", "workflow", () =>
-            {
-                if (connected) OpenSettingsFlow(binding.EntryId);
-                else NavigateSettings("behaviors", true);
-            });
-            open.Background = Brushes.Transparent;
-            open.BorderThickness = new Thickness(0);
-            open.Effect = null;
-            open.Padding = new Thickness(2, 8, 2, 8);
-            open.Margin = new Thickness(0, 4, 0, 0);
+            open.Visibility = connected ? Visibility.Visible : Visibility.Hidden;
+            create.Visibility = connected ? Visibility.Hidden : Visibility.Visible;
             details.Children.Clear();
-            details.Children.Add(open);
-            details.Children.Add(BindingParameterOverrides(binding));
+            var parameters = BindingParameterOverrides(binding);
+            if (parameters.Children.Count == 0) return;
+            var heading = WorkflowHeading(Loc.T(K.Triggers.Parameters));
+            heading.Margin = new Thickness(0, 14, 0, 0);
+            details.Children.Add(heading);
+            details.Children.Add(parameters);
         }
-        var entry = BehaviorEntryRow(binding.EntryId, id =>
+        var picker = BehaviorEntryPicker(binding.EntryId, id =>
         {
-            binding.EntryId = id; binding.Overrides.Clear();
-            if (id.Length == 0) { binding.Actions = binding.OnFail = Array.Empty<string>(); binding.OnComplete = null; }
+            SetBindingBehavior(binding, id);
             CommitHotkeys(); TransitionContent(details, RenderDetails);
         });
-        if (entry is Grid entryRow) AlignBindingValue(entryRow);
+        picker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        AutomationProperties.SetName(picker, Loc.T(K.Hotkeys.ChooseBehavior));
+        var entry = new DockPanel();
+        DockPanel.SetDock(action, Dock.Right);
+        entry.Children.Add(action);
+        entry.Children.Add(picker);
         rows.Children.Add(entry);
         RenderDetails(); rows.Children.Add(details);
         var card = AboutCard(rows); card.Tag = "settings-binding-behavior"; card.Padding = new Thickness(20);
@@ -114,5 +124,14 @@ public sealed partial class SettingsWindow
     {
         foreach (var element in row.Children.OfType<FrameworkElement>().Where(element => Grid.GetColumn(element) == 1))
             element.HorizontalAlignment = HorizontalAlignment.Right;
+    }
+
+    private static void SetBindingBehavior(GestureBindingDto binding, string id)
+    {
+        binding.EntryId = id;
+        binding.Overrides.Clear();
+        if (id.Length != 0) return;
+        binding.Actions = binding.OnFail = Array.Empty<string>();
+        binding.OnComplete = null;
     }
 }

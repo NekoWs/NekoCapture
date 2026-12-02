@@ -38,11 +38,11 @@ public sealed partial class SettingsWindow : Window
             }));
         Cardify(enabled); panel.Children.Add(enabled);
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, SettingsCardGap) };
-        var add = TriggerAddButton(K.Hotkeys.AddAHotkey, "settings-add-trigger", AddHotkey);
+        var add = TriggerAddButton(K.Hotkeys.AddAHotkey, "settings-add-trigger", AddHotkey, primary: true);
         add.Margin = new Thickness(12, 0, 0, 0);
         DockPanel.SetDock(add, Dock.Right);
         bar.Children.Add(add);
-        var title = SectionHeader(Loc.T(K.SettingsNavigation.MyHotkeys));
+        var title = WorkflowHeading(Loc.T(K.SettingsNavigation.KeyboardTriggers));
         title.VerticalAlignment = VerticalAlignment.Center;
         bar.Children.Add(title);
         panel.Children.Add(bar);
@@ -68,10 +68,10 @@ public sealed partial class SettingsWindow : Window
 
     void ShowEmptyHotkeyList()
     {
-        if (_hotList is { Children.Count: 0 }) _hotList.Children.Add(UiNote(Loc.T(K.Hotkeys.NoKeyboardTriggers)));
+        if (_hotList is { Children.Count: 0 }) _hotList.Children.Add(WorkflowHeading(Loc.T(K.Hotkeys.NoKeyboardTriggers)));
     }
 
-    /// <summary>追加一条快捷键，连接首个行为入口并在详情布局完成后进入录键态。</summary>
+    /// <summary>追加一条待连接行为的快捷键，详情就绪后进入录键态。</summary>
     void AddHotkey()
     {
         var b = new GestureBindingDto
@@ -79,7 +79,6 @@ public sealed partial class SettingsWindow : Window
             Id = "user." + Guid.NewGuid().ToString("N")[..8],
             Chord = "",
             Trigger = "Chord",
-            EntryId = _settings.Current.Gestures.Graph.Flows.FirstOrDefault()?.Id ?? "",
         };
         _settings.Mutate(s => s.Gestures.Bindings.Add(b));
         AppHost.Current.InstallHotkeys();
