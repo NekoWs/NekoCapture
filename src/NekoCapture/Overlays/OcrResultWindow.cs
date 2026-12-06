@@ -116,6 +116,7 @@ public sealed class OcrResultWindow : Window
             FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         footer.Children.Add(status); DockPanel.SetDock(footer, Dock.Bottom); dock.Children.Add(footer);
         dock.Children.Add(panes);
+        ContentRendered += (_, _) => Fluent.CascadeIn([scroll, textPane, footer], risePx: 0);
         int statusGeneration = 0;
         bool textActive = false;
         string SelectedText() => textActive ? fullText.SelectedText : view.SelectedText;

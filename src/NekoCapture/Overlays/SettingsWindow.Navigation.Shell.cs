@@ -122,10 +122,24 @@ public sealed partial class SettingsWindow
         System.Windows.Automation.AutomationProperties.SetAutomationId(_settingsScroller, "SettingsContent");
         Fluent.OverlayScroll(_settingsScroller); right.Children.Add(_settingsScroller);
         Grid.SetColumn(right, 2); layout.Children.Add(right); dock.Children.Add(layout);
+        if (_animateEntrance) _settingsHost.Loaded += PlayInitialEntrance;
         _repaint.Add(() => PaintSettingsNavigation(false));
         _repaint.Add(() => PaintSettingsTabs(false));
         return new Border { Background = Theme.WindowBgSolidBrush, BorderBrush = Theme.StrokeBrush, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Child = dock };
+
+        void PlayInitialEntrance(object sender, RoutedEventArgs args)
+        {
+            _settingsHost.Loaded -= PlayInitialEntrance;
+            if (!SystemParameters.ClientAreaAnimation || _displayedSettingsBody is not { } initial) return;
+            _settingsTitleVisual.Enter();
+            AnimateSettingsHeadingEntrance();
+            if (_settingsTabHost.Visibility == Visibility.Visible)
+                Fluent.FadeTabContent(_settingsTabRail, true, delayMs: Fluent.Motion.TitleEntranceDelayMs, initialOpacity: 0);
+            Fluent.CascadeIn([search, navFrame], risePx: 4, itemMs: Fluent.Motion.PageRowEntranceMs);
+            Fluent.CascadeRows(nav, risePx: 0, itemMs: Fluent.Motion.PageRowEntranceMs, leadMs: Fluent.Motion.TitleEntranceDelayMs);
+            AnimatePageEntrance(initial, Fluent.Motion.PageEntranceDelayMs);
+        }
     }
 
     /// <summary>左侧导航的一行：图标 + 页名，选中态由 <see cref="PaintSettingsNavigation"/> 统一刷。</summary>

@@ -27,7 +27,8 @@ public sealed partial class EditorWindow
         { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         _root = root;
         Content = root;
-        root.Children.Add(BuildHeader());
+        var header = BuildHeader();
+        root.Children.Add(header);
         _toolsBar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         _activeToolLabel = WorkspaceLabel(Loc.T(K.Editor.Browse), 13);
         _activeToolLabel.FontWeight = FontWeights.SemiBold;
@@ -90,6 +91,28 @@ public sealed partial class EditorWindow
         Grid.SetRow(status, 4);
         root.Children.Add(status);
         RefreshToolOptions();
+        ContentRendered += AnimateWorkspaceEntrance;
+
+        void AnimateWorkspaceEntrance(object? sender, EventArgs args)
+        {
+            ContentRendered -= AnimateWorkspaceEntrance;
+            _workspaceEntered = true;
+            var items = new List<FrameworkElement?>();
+            AddItems(header.Child as Panel);
+            items.Add(rail.Child as FrameworkElement);
+            AddItems(_toolsBar);
+            AddItems(_playPanel?.Child as Panel);
+            AddItems(status.Child as Panel);
+            Fluent.CascadeIn(items, risePx: 6, itemMs: Fluent.Motion.QuickMs,
+                budgetMs: Fluent.Motion.EditorEnterMs + Fluent.Motion.QuickMs);
+
+            void AddItems(Panel? panel)
+            {
+                if (panel == null) return;
+                foreach (var child in panel.Children.OfType<FrameworkElement>())
+                    if (child.Visibility == Visibility.Visible) items.Add(child);
+            }
+        }
     }
 
     Border BuildHeader()

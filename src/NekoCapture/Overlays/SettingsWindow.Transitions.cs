@@ -96,7 +96,7 @@ public sealed partial class SettingsWindow
         };
         host.BeginAnimation(HeightProperty, height);
         Fluent.CascadeIn(host.Children.OfType<FrameworkElement>().Skip(stableChildren).Where(child => child is not TabControl).ToArray(),
-            risePx: 0, riseX: direction * 12, budgetMs: Fluent.Motion.EnterMs);
+            risePx: 0, riseX: direction * 12, itemMs: Fluent.Motion.PageRowEntranceMs);
     }
 
     static void CancelContentTransitions(DependencyObject root)

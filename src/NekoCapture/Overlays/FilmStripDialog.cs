@@ -87,6 +87,7 @@ public sealed class FilmStripDialog : Window
         _debounce.Tick += (_, _) => { _debounce.Stop(); RequestPreview(take = (int)slider.Value); };
         slider.ValueChanged += (_, e) => { Refresh((int)e.NewValue, now: false); };
 
+        var content = Build(slider);
         var card = new Border
         {
             Background = Theme.PanelBgSolidBrush,
@@ -94,7 +95,7 @@ public sealed class FilmStripDialog : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(20, 16, 20, 16),
-            Child = Build(slider),
+            Child = content,
         };
         Fluent.Elevate(card, blur: 26, depth: 7);
         Content = card;
@@ -108,7 +109,11 @@ public sealed class FilmStripDialog : Window
             else if (e.Key == Key.Escape) { DialogResult = false; }
         };
         Refresh(take, now: true);
-        Loaded += (_, _) => slider.Focus();
+        Loaded += (_, _) =>
+        {
+            Fluent.CascadeRows(content, risePx: 6);
+            slider.Focus();
+        };
         Closed += (_, _) =>
         {
             _previewClosed = true; _pendingPreview = null; _previewSeq++;
@@ -116,7 +121,7 @@ public sealed class FilmStripDialog : Window
         };
     }
 
-    UIElement Build(Slider slider)
+    StackPanel Build(Slider slider)
     {
         var root = new StackPanel();
         root.Children.Add(new TextBlock

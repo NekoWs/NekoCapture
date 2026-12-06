@@ -178,7 +178,12 @@ public sealed class HelpWindow : Window
             else if (e.Key == Key.Right && _step < _steps.Count - 1) { Go(+1); e.Handled = true; }
         };
         Fluent.PopupEnter(this);
-        // 载入不逐项错位：整窗一次淡入，首帧就是完整的一页。翻页的逐行落定见 Go。
+        ContentRendered += (_, _) =>
+        {
+            Fluent.CascadeIn([_stepIntro], risePx: 0, itemMs: Fluent.Motion.QuickMs);
+            Fluent.CascadeIn([.. _body.Children.OfType<FrameworkElement>(), foot], risePx: 6,
+                leadMs: Fluent.Motion.TitleEntranceDelayMs);
+        };
         Fluent.InstallCaptionDrag(this, closeBtn);
         SourceInitialized += (_, _) =>
         {
@@ -218,10 +223,11 @@ public sealed class HelpWindow : Window
         _prevBtn.IsEnabled = _step > 0;
         _prevBtn.Opacity = _prevBtn.IsEnabled ? 1 : 0.45;
         _nextBtn.Content = Loc.T(_step == _steps.Count - 1 ? K.Common.Done : K.Help.NextArrow);
-        if (animate)
+        if (animate && SystemParameters.ClientAreaAnimation)
         {
             Fluent.CascadeIn([_stepIntro], risePx: 0, itemMs: Fluent.Motion.QuickMs);
-            Fluent.CascadeRows(_body, risePx: 6, riseX: dir >= 0 ? 10 : -10);
+            Fluent.CascadeRows(_body, risePx: 6, riseX: dir >= 0 ? 10 : -10,
+                leadMs: Fluent.Motion.TitleEntranceDelayMs);
         }
         else
         {

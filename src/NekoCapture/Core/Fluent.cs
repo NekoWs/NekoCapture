@@ -33,8 +33,14 @@ public static partial class Fluent
         public const int PageEntranceMs = 300;
         /// <summary>卡片内部单行的入场时长。</summary>
         public const int PageRowEntranceMs = 235;
-        /// <summary>页面首末内容层开始淡入的最大间隔。</summary>
-        public const int PageStaggerMs = 60;
+        /// <summary>标题接续入场前为退场留出的时间。</summary>
+        internal const int TitleEntranceDelayMs = 52;
+        /// <summary>页面内容在标题之后开始入场的时间。</summary>
+        internal const int PageEntranceDelayMs = 96;
+        /// <summary>逐项入场时相邻元素的最大起播间隔。</summary>
+        public const int CascadeIntervalMs = 42;
+        /// <summary>默认逐项入场的首末起播间隔上限。</summary>
+        public const int CascadeSpreadMs = CascadeIntervalMs * 5;
         /// <summary>弹出层与浮层的入场时长。</summary>
         public const int EnterMs = 270;
         /// <summary>编辑器等大型表面的入场时长。</summary>
@@ -73,6 +79,23 @@ public static partial class Fluent
         /// <summary>创建与优雅入场缓动相同的关键帧曲线。</summary>
         /// <returns>新的 WPF 贝塞尔曲线。</returns>
         internal static KeySpline ElegantSpline() => new(0.28, 0.50, 0.37, 1);
+    }
+
+    /// <summary>建立首帧即生效、可延迟起步的优雅入场动画。</summary>
+    /// <param name="from">初始值。</param>
+    /// <param name="to">目标值。</param>
+    /// <param name="durationMs">数值变化时长，单位为毫秒。</param>
+    /// <param name="delayMs">开始变化前保留初值的时长，单位为毫秒。</param>
+    /// <returns>带非线性缓动的数值动画。</returns>
+    internal static DoubleAnimationUsingKeyFrames NavigationMotion(double from, double to, int durationMs, double delayMs = 0)
+    {
+        var motion = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        if (delayMs > 0)
+            motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs))));
+        motion.KeyFrames.Add(new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs + durationMs)),
+            Motion.ElegantSpline()));
+        return motion;
     }
 
     /// <summary>真无框窗口：WindowStyle=None 的 WPF 窗口仍保留 DWM 非客户区（顶部白条）。
@@ -410,7 +433,7 @@ public static partial class Fluent
     }
 
     /// <summary>逐项错位入场：每项淡入 + 自下方 risePx 抬起，第 i 项延后 i*step 起，用于列表/设置项的载入。
-    /// step 取 <c>Motion.StaggerMs</c> 与整段预算算出的间隔中较小者：项数少时错位明显，
+    /// step 取 <c>Motion.CascadeIntervalMs</c> 与整段预算算出的间隔中较小者：项数少时错位明显，
     /// 项数多时自动收窄，整段压在 budgetMs 内——几十行的列表不会拖成秒级。</summary>
     /// <param name="items">按期望出现顺序排列的元素，null 项跳过且不占时序；
     /// 每项的 Opacity 与 RenderTransform 被接管，已有变换的项被包进 TransformGroup 只加位移子变换，
@@ -419,17 +442,18 @@ public static partial class Fluent
     /// <param name="riseX">单项入场的横向位移（逻辑像素），给翻页这类有方向的切换留方向感；
     /// 与 <paramref name="risePx"/> 同时为 0 表示只淡入。</param>
     /// <param name="itemMs">单项时长（ms）；≤0 表示用 <c>Motion.EnterMs</c>。</param>
-    /// <param name="budgetMs">整段入场预算（ms）；≤0 表示用 <c>Motion.StaggerMs × 3</c>。</param>
+    /// <param name="budgetMs">整段入场预算（ms）；≤0 时在单项时长上加 <see cref="Motion.CascadeSpreadMs"/>。</param>
     /// <param name="leadMs">整段起跳前的等待（ms）。用于让逐项入场排在窗口入场之后：
     /// 元素在等待期内即被动画顶住为全透明，不会出现「先整块可见再瞬间清空」的帧。</param>
     public static void CascadeIn(IReadOnlyList<FrameworkElement?> items, double risePx = 8, double riseX = 0,
         int itemMs = -1, int budgetMs = -1, int leadMs = 0)
     {
+        if (!SystemParameters.ClientAreaAnimation) return;
         int n = 0;
-        for (int i = 0; i < items.Count; i++) if (items[i] is not null) n++;
+        for (int i = 0; i < items.Count; i++) if (items[i]?.Visibility == Visibility.Visible) n++;
         if (n == 0) return;
         itemMs = itemMs > 0 ? itemMs : Motion.EnterMs;
-        budgetMs = budgetMs > 0 ? budgetMs : Motion.StaggerMs * 3;
+        budgetMs = budgetMs > 0 ? budgetMs : itemMs + Motion.CascadeSpreadMs;
         // 预算比单项还短时无空间错位：退化成整段同时淡入，不产生负延迟
         double step = CascadeStepMs(n, itemMs, budgetMs);
         var dur = new Duration(TimeSpan.FromMilliseconds(itemMs));
@@ -438,17 +462,15 @@ public static partial class Fluent
         for (int i = 0; i < items.Count; i++)
         {
             var el = items[i];
-            if (el is null) continue;
+            if (el is null || el.Visibility != Visibility.Visible) continue;
             var begin = TimeSpan.FromMilliseconds(lead + step * k);
             k++;
-            el.BeginAnimation(UIElement.OpacityProperty, null);
-            el.Opacity = 0;
-            // From 显式给 0：leadMs 期间动画尚未进入活动期，默认 FillBehavior 会把起始值顶住，
-            // 属性从第一帧起就归动画所有——期间任何对 Opacity 的本地赋值都盖不过它。
-            var fade = new DoubleAnimation(0, 1, dur)
-            { EasingFunction = Motion.ElegantEase(), BeginTime = begin };
-            fade.Freeze();
-            el.BeginAnimation(UIElement.OpacityProperty, fade);
+            ResetCascadeOpacity(el);
+            double opacity = (double)el.GetAnimationBaseValue(UIElement.OpacityProperty);
+            var fade = NavigationMotion(0, opacity, itemMs, begin.TotalMilliseconds).CreateClock();
+            CascadeFades.Add(el, fade);
+            el.ApplyAnimationClock(UIElement.OpacityProperty, fade);
+            fade.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
             if (risePx <= 0 && riseX == 0) continue;
             // 已有 RenderTransform 的元素不能覆盖：图标按钮自带 ScaleTransform 供 hover 缩放，
             // 缩放动画遇到非 ScaleTransform 会静默 return，覆盖期间悬停没反应，收束置 null 则永久没反应。
@@ -500,8 +522,7 @@ public static partial class Fluent
     /// <param name="risePx">每项纵向位移（逻辑像素）。</param>
     /// <param name="riseX">每项横向位移（逻辑像素）。</param>
     /// <param name="itemMs">单项时长，&lt;=0 取 <see cref="Motion.EnterMs"/>。</param>
-    /// <param name="budgetMs">整段错位预算，&lt;=0 取 <see cref="Motion.StaggerMs"/> 的三倍。
-    /// 项数越多，预算越决定错位的疏密：预算不足会退化成整段同时淡入。</param>
+    /// <param name="budgetMs">整段错位预算，&lt;=0 时在单项时长上加 <see cref="Motion.CascadeSpreadMs"/>。</param>
     /// <param name="leadMs">整段起跳前的等待，见 <see cref="CascadeIn"/>。</param>
     public static void CascadeRows(Panel body, double risePx = 8, double riseX = 0,
         int itemMs = -1, int budgetMs = -1, int leadMs = 0)
@@ -518,13 +539,22 @@ public static partial class Fluent
     /// <param name="budgetMs">整段入场预算（ms）。</param>
     /// <returns>间隔；只有一项、或预算装不下「单项 + 错位」时给 0，即整段同时淡入，绝不给负数。</returns>
     public static double CascadeStepMs(int n, int itemMs, int budgetMs)
-        => n > 1 ? Math.Max(0, Math.Min(Motion.StaggerMs, (double)(budgetMs - itemMs) / (n - 1))) : 0;
+        => n > 1 ? Math.Max(0, Math.Min(Motion.CascadeIntervalMs, (double)(budgetMs - itemMs) / (n - 1))) : 0;
+
+    static readonly ConditionalWeakTable<FrameworkElement, AnimationClock> CascadeFades = new();
+
+    static void ResetCascadeOpacity(FrameworkElement element)
+    {
+        if (!CascadeFades.TryGetValue(element, out var clock)) return;
+        clock.Controller?.Remove();
+        CascadeFades.Remove(element);
+    }
 
     /// <summary>本类创建的位移动画对象登记表。清零时只摘自己造的那个，
     /// 不动调用方挂在行上的合法位移；随对象回收自动失效，不构成引用泄漏。</summary>
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TranslateTransform, object> CascadeShifts = new();
 
-    /// <summary>逐项入场的清零出口：撤掉 <see cref="CascadeIn"/> 挂上的动画与位移，恢复完全可见。
+    /// <summary>逐项入场的清零出口：撤掉 <see cref="CascadeIn"/> 挂上的动画与位移，恢复常态透明度。
     /// 不走动画的重建路径（主题重建、翻页不带动画）必须调它，否则可能在飞的行会停在半透明。
     /// 包在 <see cref="TransformGroup"/> 里的位移也会被摘掉，原变换放回原位——
     /// 残留的 TransformGroup 会让只认 ScaleTransform 的缩放动画永久失效。</summary>
@@ -534,8 +564,7 @@ public static partial class Fluent
         foreach (var c in body.Children)
         {
             if (c is not FrameworkElement fe) continue;
-            fe.BeginAnimation(UIElement.OpacityProperty, null);
-            fe.Opacity = 1;
+            ResetCascadeOpacity(fe);
             if (fe.RenderTransform is TranslateTransform bare)
             {
                 if (CascadeShifts.TryGetValue(bare, out _)) fe.RenderTransform = null;

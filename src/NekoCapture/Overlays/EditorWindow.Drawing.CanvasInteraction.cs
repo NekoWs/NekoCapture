@@ -343,14 +343,9 @@ public sealed partial class EditorWindow
 
     void UpdateFontStepper()
     {
-        if (_fontGroup == null || _fontLabel == null) return;
-        bool show = TextRelevant;
-        _fontGroup.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show)
-        {
-            float t = SelIsText ? _sel!.Thickness : CurWidth;
-            _fontLabel.Text = $"{(int)NekoCapture.Core.AnnFont.FramePx(t)}px";
-        }
+        if (_fontLabel == null || !TextRelevant) return;
+        float t = SelIsText ? _sel!.Thickness : CurWidth;
+        _fontLabel.Text = $"{(int)NekoCapture.Core.AnnFont.FramePx(t)}px";
     }
     #endregion
 

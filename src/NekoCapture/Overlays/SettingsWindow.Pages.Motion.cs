@@ -37,25 +37,27 @@ public sealed partial class SettingsWindow
         RenderSettingsBreadcrumbs(transition);
         UpdateSettingsTabs(transition);
         incoming.Visibility = Visibility.Visible;
-        if (changed)
+        if (transition)
         {
-            Fluent.FadeTabContent(_settingsSummary, transition, delayMs: Fluent.Motion.PageStaggerMs / 3.0, initialOpacity: 0.24);
-            Fluent.FadeTabContent(_settingsAddBehavior, transition, delayMs: Fluent.Motion.PageStaggerMs / 3.0, initialOpacity: 0.24);
-            if (transition) AnimatePageEntrance(incoming);
+            AnimateSettingsHeadingEntrance();
+            AnimatePageEntrance(incoming, Fluent.Motion.PageEntranceDelayMs);
         }
         RestoreSettingsScroll(target.Id, incoming, generation, afterLayout);
     }
 
-    private void AnimatePageEntrance(Panel page)
+    private void AnimateSettingsHeadingEntrance() => Fluent.CascadeIn([_settingsSummary, _settingsAddBehavior],
+        risePx: 0, itemMs: Fluent.Motion.PageRowEntranceMs, leadMs: Fluent.Motion.TitleEntranceDelayMs + Fluent.Motion.CascadeIntervalMs / 2);
+
+    private void AnimatePageEntrance(Panel page, double leadMs = 0)
     {
+        ClearPageEntrance(page);
+        var modules = PageEntranceItems(page).ToArray();
+        if (modules.Length == 0) return;
         var clocks = _pageEntranceClocks.GetValue(page, panel =>
         {
             panel.Unloaded += (_, _) => ClearPageEntrance(panel);
             return new();
         });
-        var modules = new List<FrameworkElement>();
-        foreach (var child in page.Children.OfType<FrameworkElement>()) Add(child);
-        if (modules.Count == 0) return;
 
         var offset = page.RenderTransform as TranslateTransform;
         if (offset == null && Fluent.HasNoTransform(page))
@@ -64,22 +66,23 @@ public sealed partial class SettingsWindow
         }
         if (offset != null && offset.X == 0 && (double)offset.GetAnimationBaseValue(TranslateTransform.YProperty) == 0)
         {
-            var lift = Fluent.NavigationMotion(6, 0, Fluent.Motion.PageEntranceMs).CreateClock();
+            var lift = Fluent.NavigationMotion(6, 0, Fluent.Motion.PageEntranceMs, leadMs).CreateClock();
             offset.ApplyAnimationClock(TranslateTransform.YProperty, lift);
             Start(lift);
         }
 
-        double step = Math.Min(Fluent.Motion.PageStaggerMs * 0.45, Fluent.Motion.PageStaggerMs / (double)Math.Max(1, modules.Count - 1));
-        for (int i = 0; i < modules.Count; i++)
+        for (int i = 0; i < modules.Length; i++)
         {
             var module = modules[i];
-            double delay = step * i;
+            double delay = leadMs + Math.Min(Fluent.Motion.CascadeIntervalMs * i, Fluent.Motion.CascadeSpreadMs);
             Fade(module, Fluent.Motion.PageEntranceMs, delay);
             if (module is not Border { Child: StackPanel content }) continue;
-            var rows = content.Children.OfType<FrameworkElement>().Where(EntersWithPage).ToArray();
-            double rowStep = Math.Min(Fluent.Motion.PageStaggerMs * 0.28, Fluent.Motion.PageStaggerMs * 0.83 / Math.Max(1, rows.Length - 1));
-            for (int row = 0; row < rows.Length; row++)
-                Fade(rows[row], Fluent.Motion.PageRowEntranceMs, delay + Fluent.Motion.PageStaggerMs / 2.0 + rowStep * row);
+            int row = 0;
+            foreach (var item in PageEntranceItems(content))
+            {
+                double rowDelay = Math.Min(Fluent.Motion.CascadeIntervalMs * ++row, Fluent.Motion.CascadeSpreadMs);
+                Fade(item, Fluent.Motion.PageRowEntranceMs, delay + rowDelay);
+            }
         }
 
         void Fade(FrameworkElement element, int duration, double delay)
@@ -95,20 +98,27 @@ public sealed partial class SettingsWindow
             clocks.Add(clock);
             clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
         }
-
-        void Add(FrameworkElement element)
-        {
-            if (!EntersWithPage(element)) return;
-            if (element is StackPanel or UniformGrid || element is Grid { Tag: "settings-preset-grid" })
-            {
-                foreach (var child in ((Panel)element).Children.OfType<FrameworkElement>()) Add(child);
-            }
-            else modules.Add(element);
-        }
     }
 
-    private static bool EntersWithPage(FrameworkElement element) =>
-        element.Visibility == Visibility.Visible && !Fluent.HasRevealMotion(element);
+    private static IEnumerable<FrameworkElement> PageEntranceItems(Panel container)
+    {
+        foreach (var child in container.Children.OfType<FrameworkElement>())
+        {
+            if (child.Visibility != Visibility.Visible) continue;
+            // 折叠容器管理自己的透明度，页面时钟只作用于内部已展开的内容。
+            FrameworkElement element = child;
+            if (Fluent.HasRevealMotion(child))
+            {
+                if (child is not Border { Child: FrameworkElement content }) continue;
+                element = content;
+            }
+            if (element is StackPanel or UniformGrid || element is Grid { Tag: "settings-preset-grid" })
+            {
+                foreach (var nested in PageEntranceItems((Panel)element)) yield return nested;
+            }
+            else yield return element;
+        }
+    }
 
     private void ClearPageEntrance(Panel? page)
     {

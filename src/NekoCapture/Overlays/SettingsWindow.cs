@@ -13,6 +13,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class SettingsWindow : Window
 {
     readonly SettingsService _settings;
+    readonly bool _animateEntrance;
     int _cat;
 
     /// <summary>
@@ -57,7 +58,8 @@ public sealed partial class SettingsWindow : Window
         Title = "NekoCapture Settings";
         // 拖窗区只有标题条那一条（CaptionHeight = Fluent.TitleBarHeight）：整窗背景不承担拖拽——
         // 整窗拖拽会被 ScrollContentPresenter 吞掉命中（滚动画布里拖不动），还会与标题栏的拖拽双路径叠加出现位移超调。
-        if (animateEntrance) Fluent.PopupEnter(this);
+        _animateEntrance = animateEntrance;
+        if (_animateEntrance && SystemParameters.ClientAreaAnimation) Fluent.PopupEnter(this);
     }
 
     /// <summary>

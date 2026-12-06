@@ -34,7 +34,7 @@ static partial class Program
         foreach (string language in new[] { Loc.PrefZh, Loc.PrefEn })
         {
             Loc.Apply(language);
-            var window = new SettingsWindow(settings, animateEntrance: false);
+            var window = new SettingsWindow(settings);
             using var source = new HwndSource(new HwndSourceParameters("Settings motion test", 700, 530)
             {
                 WindowStyle = unchecked((int)0x80000000),
@@ -58,6 +58,12 @@ static partial class Program
                 double BodyTop() => scroller.TranslatePoint(new Point(), root).Y;
 
                 var overview = Body("overview");
+                var quickLinks = overview.Children.OfType<UniformGrid>().Single().Children.OfType<Button>().ToArray();
+                Require(label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 0
+                    && quickLinks.All(link => link.Opacity == 0),
+                    "The starting page must begin its title and links at their entrance frames before the window fades in.");
+                AwaitFrame(() => quickLinks[0].Opacity > 0.15 && quickLinks[2].Opacity < 0.02);
+                AwaitFrame(() => label.Opacity == 1 && quickLinks.All(link => link.Opacity == 1));
                 Click(Nav("about"));
                 Require(overview.Visibility == Visibility.Collapsed && label.Text == Loc.T(K.About.Title),
                     "The destination must replace the previous page without waiting for an exit animation.");
@@ -66,11 +72,20 @@ static partial class Program
                 Require(body.Visibility == Visibility.Visible && body.IsHitTestVisible && body.RenderTransform.Value.OffsetY > 0
                     && modules.All(module => module.Opacity < 0.05),
                     "The new body must start its lift immediately, with each module still at its transparent starting frame.");
-                Require(label.Opacity == 0 && titleDrawing.Drawing.Children.OfType<DrawingGroup>().Count() >= 2
-                    && titleDrawing.Drawing.Children.OfType<DrawingGroup>().All(glyph => glyph.Opacity >= 0.73),
-                    "The title must enter in readable layers while keeping the actual label available.");
+                var titles = TitleFrames();
+                Require(label.Opacity == 0 && titles.Length == 2
+                    && titles[0].Opacity > 0.99 && titles[0].Transform.Value.OffsetY == 0
+                    && titles[1].Opacity == 0 && titles[1].Transform.Value.OffsetY > 0,
+                    "The outgoing title must start from its displayed pose and the incoming title must start below it.");
                 Arrange();
-                AwaitFrame(() => modules[0].Opacity > modules[^1].Opacity + 0.015);
+                AwaitFrame(() =>
+                {
+                    var layers = TitleFrames();
+                    return layers.Length == 2 && layers[0].Opacity is > 0 and < 0.95
+                        && layers[0].Transform.Value.OffsetY < 0 && layers[1].Opacity > 0.08;
+                });
+                CaptureSettingsMotionFrame(root, scroller, language, "settings-title-transition");
+                AwaitFrame(() => modules[0].Opacity > modules[^1].Opacity + 0.08);
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-page-entrance");
                 AwaitFrame(() => label.Opacity == 1 && modules.All(module => module.Opacity == 1) && body.RenderTransform.Value.IsIdentity
                     && !headingHost.HasAnimatedProperties);
@@ -97,11 +112,18 @@ static partial class Program
                 Click(Tab(K.About.Title));
                 Require(label.Text == Loc.T(K.About.Title) && Body("about").Visibility == Visibility.Visible,
                     "Returning to a cached tab must update immediately.");
+                AwaitFrame(() => TitleFrames() is { Length: 2 } layers && layers[1].Opacity is > 0.15 and < 0.75);
+                var previousTitle = TitleFrames()[0];
+                double previousOpacity = previousTitle.Opacity;
+                double previousY = previousTitle.Transform.Value.OffsetY;
                 Rect current = tabIndicator.Bounds;
                 Click(Tab(K.SettingsNavigation.Project));
                 Require(tabIndicator.Bounds == current && label.Text == Loc.T(K.SettingsNavigation.Project)
                     && Body("project").Visibility == Visibility.Visible,
                     "A rapid reversal must keep the selection continuous and show the latest page.");
+                Require(TitleFrames().Last() == previousTitle && Math.Abs(previousTitle.Opacity - previousOpacity) < 0.001
+                    && Math.Abs(previousTitle.Transform.Value.OffsetY - previousY) < 0.001,
+                    "Reversing the title must start with the position and opacity that were actually on screen.");
                 AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
                 AwaitFrame(() => !tabIndicator.IsMoving);
                 Rect projectTab = tabIndicator.Bounds;
@@ -115,11 +137,11 @@ static partial class Program
                 Click(Nav("capture"));
                 var selection = Body("selection");
                 var firstCard = selection.Children.OfType<Border>().First();
-                var cardRows = ((StackPanel)firstCard.Child).Children.OfType<FrameworkElement>().Take(2).ToArray();
-                Require(cardRows.Length == 2 && firstCard.Opacity < 0.05 && cardRows.All(row => row.Opacity < 0.05),
+                var cardRows = ((StackPanel)firstCard.Child).Children.OfType<FrameworkElement>().Take(3).ToArray();
+                Require(cardRows.Length == 3 && firstCard.Opacity < 0.05 && cardRows.All(row => row.Opacity < 0.05),
                     "A card and its rows must start concealed.");
                 Arrange();
-                AwaitFrame(() => firstCard.Opacity > 0.05 && cardRows[0].Opacity > cardRows[1].Opacity + 0.015);
+                AwaitFrame(() => firstCard.Opacity > 0.2 && cardRows[0].Opacity > 0.16 && cardRows[2].Opacity < 0.02);
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-card-entrance");
                 AwaitFrame(() => label.Opacity == 1 && selection.Children.OfType<FrameworkElement>().All(module => module.Opacity == 1)
                     && cardRows.All(row => row.Opacity == 1)
@@ -151,6 +173,8 @@ static partial class Program
                     Equals(button.Tag, "settings-tab") && AutomationProperties.GetName(button) == Loc.T(name));
 
                 StackPanel Body(string id) => VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, id));
+
+                DrawingGroup[] TitleFrames() => titleDrawing.Drawing.Children.OfType<DrawingGroup>().ToArray();
 
                 void Arrange(double width = 700)
                 {

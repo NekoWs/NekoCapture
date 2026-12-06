@@ -134,6 +134,10 @@ internal sealed partial class CaptureHistoryWindow : Window
         Theme.Changed += Paint;
         Paint();
         Fluent.PopupEnter(this);
+        ContentRendered += (_, _) =>
+        {
+            if (!IsClosing) Fluent.CascadeIn([left, _stage, _detail, actions]);
+        };
         RefreshEntries();
     }
 

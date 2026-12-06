@@ -64,27 +64,45 @@ public sealed partial class EditorWindow
         if (_activeToolLabel == null) return;
         string name = _tool == Tool.Browse ? Loc.T(K.Editor.Browse)
             : Loc.T(ToolCatalog.Tools[Array.IndexOf(ToolOrder, _tool)].Tip);
-        if (_activeToolLabel.Text != name)
-        {
-            _activeToolLabel.Text = name;
-            if (IsLoaded)
-                _activeToolLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
-                { EasingFunction = Fluent.Motion.ElegantEase() });
-        }
+        bool nameChanged = _activeToolLabel.Text != name;
+        _activeToolLabel.Text = name;
+        List<FrameworkElement?>? entered = null;
+        if (nameChanged) AddEntrance(_activeToolLabel);
+
         bool style = _sel != null || _tool is not (Tool.Browse or Tool.Select or Tool.Crop);
-        bool text = _tool == Tool.Text || _sel?.Kind is AnnKind.Text or AnnKind.Number;
+        bool text = TextRelevant;
         bool mosaic = _tool == Tool.Mosaic || _sel?.Kind == AnnKind.Mosaic;
-        if (_colorOptions != null) _colorOptions.Visibility = style && !mosaic ? Visibility.Visible : Visibility.Collapsed;
-        if (_strokeOptions != null) _strokeOptions.Visibility = style && !text ? Visibility.Visible : Visibility.Collapsed;
         if (_contextHint != null)
         {
-            _contextHint.Text = Loc.T(_tool == Tool.Crop ? K.Editor.CropHint
+            string hint = Loc.T(_tool == Tool.Crop ? K.Editor.CropHint
                 : _tool == Tool.Select ? K.Editor.SelectHint : K.Editor.BrowseHint);
-            _contextHint.Visibility = style ? Visibility.Collapsed : Visibility.Visible;
+            bool hintChanged = hint != _contextHint.Text;
+            _contextHint.Text = hint;
+            SetOptionVisibility(_contextHint, !style, hintChanged);
         }
-        if (_resetCropButton != null) _resetCropButton.Visibility = _crop.IsCropped ? Visibility.Visible : Visibility.Collapsed;
-        if (_deleteSelectionButton != null) _deleteSelectionButton.Visibility = _sel != null ? Visibility.Visible : Visibility.Collapsed;
+        SetOptionVisibility(_colorOptions, style && !mosaic);
+        SetOptionVisibility(_strokeOptions, style && !text);
+        SetOptionVisibility(_fontGroup, text);
+        SetOptionVisibility(_resetCropButton, _crop.IsCropped);
+        SetOptionVisibility(_deleteSelectionButton, _sel != null);
         UpdateFontStepper();
+
+        if (entered != null)
+            Fluent.CascadeIn(entered, risePx: 0, itemMs: Fluent.Motion.QuickMs,
+                budgetMs: Fluent.Motion.EnterMs);
+
+        void SetOptionVisibility(FrameworkElement? option, bool show, bool contentChanged = false)
+        {
+            if (option == null) return;
+            bool wasVisible = option.Visibility == Visibility.Visible;
+            option.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show && (!wasVisible || contentChanged)) AddEntrance(option);
+        }
+
+        void AddEntrance(FrameworkElement option)
+        {
+            if (_workspaceEntered) (entered ??= new()).Add(option);
+        }
     }
 
     void UpdateEditorStatus()

@@ -60,7 +60,7 @@ public sealed partial class EditorWindow : Window
     private Button? _bPlay;
     private Border? _playPanel, _toolPanel;
     private WrapPanel? _toolsBar;
-    private bool _toolsCascaded;   // 工具条逐项落定只播一次
+    private bool _workspaceEntered;
     readonly bool _mica;           // 背板在场停靠面板才透明，缺席必须平涂，否则黑面板
 
     /// <summary>
@@ -98,18 +98,6 @@ public sealed partial class EditorWindow : Window
         Fluent.BorderlessNative(this); // 真无框：消 DWM 非客户区白条，原生圆角+阴影
         _mica = Fluent.MicaBackdrop(this);
         Fluent.FadeIn(this, Fluent.Motion.EditorEnterMs, 14, offscreenFirstFrame: true);
-        // 上下文工具与时间轴的入场在窗口淡入期间完成。
-        ContentRendered += (_, _) =>
-        {
-            if (_toolsCascaded) return;
-            _toolsCascaded = true;
-            if (_playPanel?.Child is Panel play)
-                Fluent.CascadeRows(play, risePx: 6, itemMs: Fluent.Motion.PressMs,
-                    budgetMs: Fluent.Motion.QuickMs);
-            if (_toolsBar == null) return;
-            Fluent.CascadeRows(_toolsBar, risePx: 6, itemMs: Fluent.Motion.PressMs,
-                budgetMs: Fluent.Motion.QuickMs);
-        };
         // 窗底交给背板：画布四周的中性暗底由 viewHost 自己涂，停靠面板透明才透出 Mica。
         Background = _mica ? Brushes.Transparent : new SolidColorBrush(DarkBg);
         var mon = Monitors.ByDevice(seq.MonitorDevice) ?? Monitors.Nearest(seq.Region.X, seq.Region.Y);
