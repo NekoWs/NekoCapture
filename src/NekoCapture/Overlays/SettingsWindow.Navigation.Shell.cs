@@ -19,7 +19,6 @@ public sealed partial class SettingsWindow
     private Border _settingsHeadingHost = null!;
     private Grid _settingsHeading = null!;
     private TextBlock _settingsHeader = null!;
-    private SettingsTitleVisual _settingsTitleVisual = null!;
     private TextBlock _settingsSummary = null!;
     private Button _settingsAddBehavior = null!;
     private WrapPanel _settingsCrumbs = null!;
@@ -82,12 +81,8 @@ public sealed partial class SettingsWindow
         System.Windows.Automation.AutomationProperties.SetHeadingLevel(_settingsHeader, System.Windows.Automation.AutomationHeadingLevel.Level1);
         _settingsSummary = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush,
             Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap };
-        _settingsTitleVisual = new SettingsTitleVisual(_settingsHeader);
-        var titleLayer = new Grid();
-        titleLayer.Children.Add(_settingsHeader);
-        titleLayer.Children.Add(_settingsTitleVisual);
         var headingText = new StackPanel();
-        headingText.Children.Add(titleLayer); headingText.Children.Add(_settingsSummary);
+        headingText.Children.Add(_settingsHeader); headingText.Children.Add(_settingsSummary);
         _settingsHeading = new Grid { VerticalAlignment = VerticalAlignment.Top };
         _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition());
         _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -105,11 +100,12 @@ public sealed partial class SettingsWindow
         };
         DockPanel.SetDock(_settingsHeadingHost, Dock.Top); right.Children.Add(_settingsHeadingHost);
         _settingsTabs = new WrapPanel { VerticalAlignment = VerticalAlignment.Top };
-        _settingsTabIndicator = new SelectionHighlight(Orientation.Horizontal, 2) { Fill = Theme.AccentBrush };
+        _settingsTabIndicator = new SelectionHighlight(10);
         _settingsTabCanvas = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
         _settingsTabCanvas.Children.Add(_settingsTabIndicator);
         _settingsTabCanvas.Children.Add(_settingsTabs);
-        _settingsTabHost = new Border { Child = _settingsTabCanvas, Margin = new Thickness(24, 0, 24, 0),
+        _settingsTabRail = Fluent.TabRailFrame(_settingsTabCanvas);
+        _settingsTabHost = new Border { Child = _settingsTabRail, Margin = new Thickness(24, 0, 24, 0),
             Height = 0, Visibility = Visibility.Collapsed, ClipToBounds = true };
         DockPanel.SetDock(_settingsTabHost, Dock.Top); right.Children.Add(_settingsTabHost);
         _settingsTabs.LayoutUpdated += (_, _) =>

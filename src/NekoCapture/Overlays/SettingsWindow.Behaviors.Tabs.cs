@@ -19,75 +19,72 @@ public sealed partial class SettingsWindow
         finally { _behaviorTabSync = false; }
     }
 
-    TabControl BehaviorTabs(IEnumerable<(string Label, Action Select)> entries, int selected, Color backing)
+    (Border Rail, TabControl Tabs) BehaviorTabs(IEnumerable<(string Label, Action Select)> entries, int selected)
     {
         var choices = entries.ToArray();
         var tabs = new TabControl { BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-            HorizontalContentAlignment = HorizontalAlignment.Left, FontSize = 12,
-            Foreground = new SolidColorBrush(Fluent.InkOn(backing, Theme.Text)),
-            Padding = new Thickness(0), Margin = new Thickness(0, 0, 8, 0) };
-        tabs.Template = (ControlTemplate)XamlReader.Parse($$"""
+            HorizontalContentAlignment = HorizontalAlignment.Left, FontSize = 12.5 };
+        tabs.Template = (ControlTemplate)XamlReader.Parse("""
             <ControlTemplate TargetType="TabControl"
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
               <Grid>
-                <Border BorderBrush="{{Theme.StrokeSoft}}" BorderThickness="0,0,0,1">
-                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
-                </Border>
                 <Grid x:Name="selectionLayer" IsHitTestVisible="False"/>
+                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
               </Grid>
             </ControlTemplate>
             """);
         var panel = new FrameworkElementFactory(typeof(WrapPanel));
         tabs.ItemsPanel = new ItemsPanelTemplate(panel);
-        tabs.ItemContainerStyle = BehaviorTabStyle(backing);
+        tabs.ItemContainerStyle = BehaviorTabStyle();
         foreach (var choice in choices) tabs.Items.Add(new TabItem { Header = choice.Label });
         tabs.SelectedIndex = Math.Clamp(selected, -1, choices.Length - 1);
         int active = tabs.SelectedIndex;
-        var indicator = new SelectionHighlight(Orientation.Horizontal, 2) { Fill = Theme.AccentBrush };
-        void Move() => tabs.Dispatcher.BeginInvoke(new Action(() => MoveBehaviorIndicator(tabs, indicator)),
-            System.Windows.Threading.DispatcherPriority.Loaded);
-        tabs.Loaded += (_, _) => Move();
-        tabs.SizeChanged += (_, _) => Move();
+        var indicator = new SelectionHighlight(10) { Fill = new SolidColorBrush(Fluent.TabSelectionColor) };
+        tabs.Loaded += (_, _) => MoveBehaviorIndicator(tabs, indicator, animate: false);
+        tabs.LayoutUpdated += (_, _) => MoveBehaviorIndicator(tabs, indicator, indicator.IsMoving);
         tabs.SelectionChanged += (_, e) =>
         {
             if (e.OriginalSource != tabs || tabs.SelectedIndex < 0) return;
             int next = tabs.SelectedIndex;
             if (next == active) return;
-            _behaviorSlideDirection = next < active ? -1 : 1;
-            active = next; Move();
+            active = next;
+            MoveBehaviorIndicator(tabs, indicator, animate: true);
             if (!_behaviorTabSync) choices[next].Select();
         };
-        return tabs;
+        return (Fluent.TabRailFrame(tabs), tabs);
     }
 
-    static void MoveBehaviorIndicator(TabControl tabs, SelectionHighlight indicator)
+    static void MoveBehaviorIndicator(TabControl tabs, SelectionHighlight indicator, bool animate)
     {
         if (!tabs.IsLoaded || tabs.SelectedItem is not TabItem selected || selected.ActualWidth <= 0
             || tabs.Template.FindName("selectionLayer", tabs) is not Grid layer) return;
         if (!layer.Children.Contains(indicator)) layer.Children.Add(indicator);
-        var at = selected.TranslatePoint(new Point(10, selected.ActualHeight - 3), layer);
-        double width = Math.Max(20, selected.ActualWidth - 20);
-        indicator.MoveTo(new Rect(at.X, at.Y, width, 2.5), animate: true);
+        var at = selected.TranslatePoint(new Point(), layer);
+        indicator.MoveTo(new Rect(at, selected.RenderSize), animate);
     }
 
-    static Style BehaviorTabStyle(Color backing)
+    static Style BehaviorTabStyle()
     {
-        string duration = TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs).ToString("c", CultureInfo.InvariantCulture);
+        int ms = SystemParameters.ClientAreaAnimation ? Fluent.Motion.HoverMs : 0;
+        string duration = TimeSpan.FromMilliseconds(ms).ToString("c", CultureInfo.InvariantCulture);
+        Color backing = Theme.NavBg;
+        Color selected = Fluent.TabSelectionColor;
         return (Style)XamlReader.Parse($$"""
             <Style TargetType="TabItem"
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-              <Setter Property="Padding" Value="12,8"/>
+              <Setter Property="Padding" Value="10,0"/>
+              <Setter Property="Height" Value="30"/>
+              <Setter Property="Margin" Value="1"/>
               <Setter Property="Cursor" Value="Hand"/>
               <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-              <Setter Property="Foreground" Value="{{Fluent.InkOn(backing, Theme.Text)}}"/>
+              <Setter Property="Foreground" Value="{{Fluent.InkOn(backing, Theme.TextDim)}}"/>
               <Setter Property="Template">
                 <Setter.Value>
                   <ControlTemplate TargetType="TabItem">
-                    <Grid Background="Transparent" Margin="1,0">
-                      <Border x:Name="hover" CornerRadius="10,10,0,0" Background="{{Fluent.HoverOn(backing)}}" Opacity="0"/>
-                      <Border x:Name="active" CornerRadius="10,10,0,0" Background="{{Fluent.AccentOn(backing, 0.09)}}" Opacity="0"/>
+                    <Grid Background="Transparent">
+                      <Border x:Name="hover" CornerRadius="10" Background="{{Fluent.TabHoverColor}}" Opacity="0"/>
                       <ContentPresenter x:Name="label" ContentSource="Header" Margin="{TemplateBinding Padding}"
                           HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontWeight="SemiBold"
                           TextElement.Foreground="{TemplateBinding Foreground}"/>
@@ -96,7 +93,7 @@ public sealed partial class SettingsWindow
                     </Grid>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="label" Property="TextElement.Foreground" Value="{{Fluent.InkOn(Fluent.HoverOn(backing), Theme.Text)}}"/>
+                        <Setter TargetName="label" Property="TextElement.Foreground" Value="{{Theme.Text}}"/>
                         <Trigger.EnterActions><BeginStoryboard><Storyboard>
                           <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="1" Duration="{{duration}}"/>
                         </Storyboard></BeginStoryboard></Trigger.EnterActions>
@@ -105,13 +102,7 @@ public sealed partial class SettingsWindow
                         </Storyboard></BeginStoryboard></Trigger.ExitActions>
                       </Trigger>
                       <Trigger Property="IsSelected" Value="True">
-                        <Setter TargetName="label" Property="TextElement.Foreground" Value="{{Fluent.AccentTextOn(Fluent.AccentOn(backing, 0.09))}}"/>
-                        <Trigger.EnterActions><BeginStoryboard><Storyboard>
-                          <DoubleAnimation Storyboard.TargetName="active" Storyboard.TargetProperty="Opacity" To="1" Duration="{{duration}}"/>
-                        </Storyboard></BeginStoryboard></Trigger.EnterActions>
-                        <Trigger.ExitActions><BeginStoryboard><Storyboard>
-                          <DoubleAnimation Storyboard.TargetName="active" Storyboard.TargetProperty="Opacity" To="0" Duration="{{duration}}"/>
-                        </Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        <Setter TargetName="label" Property="TextElement.Foreground" Value="{{Fluent.AccentTextOn(selected)}}"/>
                       </Trigger>
                       <Trigger Property="IsKeyboardFocused" Value="True">
                         <Setter TargetName="focus" Property="Opacity" Value="1"/>

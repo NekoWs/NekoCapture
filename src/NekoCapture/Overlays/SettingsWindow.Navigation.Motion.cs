@@ -15,7 +15,7 @@ public sealed partial class SettingsWindow
         int generation = ++_settingsHeadingGeneration;
         var host = _settingsHeadingHost;
         double from = double.IsFinite(host.Height) ? host.Height : host.ActualHeight;
-        RefreshSettingsPageTitle(animate);
+        RefreshSettingsPageTitle();
         _settingsSummary.Text = IsDetailPage(target.Id) || target.Id is "hotkeys" or "behaviors"
             ? "" : Loc.T(target.Summary);
         _settingsSummary.Visibility = _settingsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -29,8 +29,16 @@ public sealed partial class SettingsWindow
         }
         _settingsHeading.Measure(new Size(host.ActualWidth, double.PositiveInfinity));
         double to = _settingsHeading.DesiredSize.Height;
-        host.Height = to;
+        if (Math.Abs(from - to) < 0.5)
+        {
+            host.BeginAnimation(HeightProperty, null);
+            host.Height = double.NaN;
+            return;
+        }
+        host.BeginAnimation(HeightProperty, null);
+        host.Height = from;
         var height = SettingsMotion(from, to, SettingsEnterTime);
+        height.FillBehavior = FillBehavior.HoldEnd;
         height.Completed += (_, _) =>
         {
             if (generation != _settingsHeadingGeneration) return;
@@ -38,23 +46,6 @@ public sealed partial class SettingsWindow
             host.Height = double.NaN;
         };
         host.BeginAnimation(HeightProperty, height);
-    }
-
-    private void FadeSettingsHeadingDetails(bool animate, bool entering, bool returning = false)
-    {
-        Fade(_settingsSummary);
-        Fade(_settingsAddBehavior);
-
-        void Fade(FrameworkElement detail)
-        {
-            double from = entering && !returning ? 0 : detail.Opacity;
-            detail.BeginAnimation(OpacityProperty, null);
-            if (!animate || detail.Visibility != Visibility.Visible) return;
-            var fade = SettingsMotion(from, entering ? 1 : 0,
-                entering ? TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs) : SettingsExitTime);
-            if (!entering) fade.FillBehavior = FillBehavior.HoldEnd;
-            detail.BeginAnimation(OpacityProperty, fade);
-        }
     }
 
     private void AnimateSettingsBreadcrumbs(bool visible, double fromHeight, bool animate)

@@ -7,11 +7,9 @@ using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>同组分页复用按钮，选中指示线在当前布局中连续滑动。</summary>
+/// <summary>同组分页复用按钮，选中底色随页签移动。</summary>
 public sealed partial class SettingsWindow
 {
-    private const double TabRowPitch = 34;
-    private const double TabStripPadding = 4;
     private readonly List<TabButton> _settingsTabChips = new();
     private IReadOnlyList<string> _settingsTabIds = Array.Empty<string>();
     private double _tabStripTarget;
@@ -20,8 +18,9 @@ public sealed partial class SettingsWindow
     private Grid _settingsTabCanvas = null!;
     private SelectionHighlight _settingsTabIndicator = null!;
     private Border _settingsTabHost = null!;
+    private Border _settingsTabRail = null!;
 
-    private sealed record TabButton(string Id, Button Button, TextBlock Label, SolidColorBrush Ink);
+    private sealed record TabButton(string Id, Button Button, SolidColorBrush Ink);
 
     private IReadOnlyList<string> SettingsTabIds()
     {
@@ -38,9 +37,9 @@ public sealed partial class SettingsWindow
         _settingsTabIndicator.MoveTo(Rect.Empty, animate: false);
         BuildSettingsTabs(ids);
         PaintSettingsTabs(false);
+        _settingsTabRail.Visibility = ids.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         AnimateSettingsTabStrip(animate);
-        _settingsTabs.BeginAnimation(OpacityProperty, animate && ids.Count > 0
-            ? SettingsMotion(0, 1, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)) : null);
+        Fluent.FadeTabContent(_settingsTabRail, animate && ids.Count > 0);
     }
 
     private void BuildSettingsTabs(IReadOnlyList<string> ids)
@@ -51,19 +50,14 @@ public sealed partial class SettingsWindow
         foreach (string id in ids)
         {
             var ink = new SolidColorBrush(Theme.TextDim);
-            var label = new TextBlock { Text = _settingsPages[id].Label, FontSize = 12.5, Foreground = ink,
-                VerticalAlignment = VerticalAlignment.Center, Tag = "settings-tab-label" };
-            var tab = Fluent.Ui(new Button
-            {
-                Content = label, Height = TabRowPitch - 4, Padding = new Thickness(9, 0, 9, 0),
-                Margin = new Thickness(0, 2, 2, 2), Tag = "settings-tab", Background = Brushes.Transparent,
-                BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
-            });
+            var tab = Fluent.TabRailButton(_settingsPages[id].Label);
+            tab.Foreground = ink;
+            tab.Tag = "settings-tab";
             tab.Click += (_, _) => NavigateSettings(id, true);
             tab.MouseEnter += (_, _) => PaintSettingsTabs(true);
             tab.MouseLeave += (_, _) => PaintSettingsTabs(true);
-            AutomationProperties.SetName(tab, label.Text);
-            _settingsTabChips.Add(new TabButton(id, tab, label, ink));
+            AutomationProperties.SetName(tab, _settingsPages[id].Label);
+            _settingsTabChips.Add(new TabButton(id, tab, ink));
             _settingsTabs.Children.Add(tab);
         }
     }
@@ -71,12 +65,15 @@ public sealed partial class SettingsWindow
     private void PaintSettingsTabs(bool animate)
     {
         int ms = animate ? Fluent.Motion.QuickMs : 0;
+        Color selected = Fluent.TabSelectionColor;
         foreach (var chip in _settingsTabChips)
         {
-            bool lit = chip.Id == _currentSettingsPage || chip.Button.IsMouseOver;
-            TintColor(chip.Ink, lit ? Theme.Text : Theme.TextDim, ms);
+            var ink = chip.Id == _currentSettingsPage ? Fluent.AccentTextOn(selected)
+                : chip.Button.IsMouseOver ? Theme.Text : Theme.TextDim;
+            TintColor(chip.Ink, ink, ms);
         }
-        _settingsTabIndicator.Fill = Theme.AccentBrush;
+        if (_settingsTabIndicator.Fill is not SolidColorBrush fill || fill.Color != selected)
+            _settingsTabIndicator.Fill = new SolidColorBrush(selected);
     }
 
     private static void TintColor(SolidColorBrush brush, Color to, int ms)
@@ -94,11 +91,9 @@ public sealed partial class SettingsWindow
     {
         if (!ReferenceEquals(SettingsTabIds(), _settingsTabIds)) return;
         var chip = _settingsTabChips.FirstOrDefault(item => item.Id == _currentSettingsPage);
-        if (chip == null || chip.Label.ActualWidth <= 0) return;
-        var at = chip.Label.TranslatePoint(new Point(0, 0), _settingsTabCanvas);
-        var tab = chip.Button.TranslatePoint(new Point(0, 0), _settingsTabCanvas);
-        double top = tab.Y + chip.Button.ActualHeight - 3;
-        _settingsTabIndicator.MoveTo(new Rect(at.X, top, chip.Label.ActualWidth, 2.5), animate);
+        if (chip == null || chip.Button.ActualWidth <= 0) return;
+        var at = chip.Button.TranslatePoint(new Point(), _settingsTabCanvas);
+        _settingsTabIndicator.MoveTo(new Rect(at, chip.Button.RenderSize), animate);
     }
 
     private void SyncTabStripHeight()
@@ -114,26 +109,30 @@ public sealed partial class SettingsWindow
         if (_settingsTabChips.Count > 0)
         {
             double viewport = (host.Parent as FrameworkElement)?.ActualWidth ?? 0;
-            double available = viewport - host.Margin.Left - host.Margin.Right;
+            double chrome = 2 * Fluent.TabRailInset;
+            double available = viewport - host.Margin.Left - host.Margin.Right - chrome;
             _settingsTabs.Measure(new Size(available > 0 ? available : double.PositiveInfinity, double.PositiveInfinity));
-            target = _settingsTabs.DesiredSize.Height + TabStripPadding;
+            target = _settingsTabs.DesiredSize.Height + chrome;
         }
         if (Math.Abs(target - _tabStripTarget) < 0.5) return;
         int generation = ++_tabStripGeneration;
         _tabStripTarget = target;
         double from = host.Height;
         host.BeginAnimation(HeightProperty, null);
-        host.Height = target;
-        if (!animate || !host.IsLoaded || Math.Abs(from - target) < 0.5)
+        if (!animate || !host.IsLoaded || !SystemParameters.ClientAreaAnimation || Math.Abs(from - target) < 0.5)
         {
+            host.Height = target;
             host.Visibility = target > 0 ? Visibility.Visible : Visibility.Collapsed;
             return;
         }
         host.Visibility = Visibility.Visible;
+        host.Height = from;
         var grow = SettingsMotion(from, target, SettingsEnterTime);
+        grow.FillBehavior = FillBehavior.HoldEnd;
         grow.Completed += (_, _) =>
         {
             if (generation != _tabStripGeneration) return;
+            host.Height = target;
             host.BeginAnimation(HeightProperty, null);
             if (target == 0) host.Visibility = Visibility.Collapsed;
         };

@@ -295,7 +295,7 @@ public sealed partial class RegionPickerWindow
     /// <param name="screenWidth">本窗的 DIP 宽度，用来居中。</param>
     private void BuildModeSwitch(double screenWidth)
     {
-        _modeSelection = new SelectionHighlight(Orientation.Horizontal, 6);
+        _modeSelection = new SelectionHighlight(6);
         _modeSwitch = new Border
         {
             Width = ModeSwitchWidth,

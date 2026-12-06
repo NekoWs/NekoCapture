@@ -36,7 +36,7 @@ static partial class Program
 
             AwaitFrame(() => selection.IsLoaded && !selection.Bounds.IsEmpty);
             Rect initial = selection.Bounds;
-            Require(initial == BoundsOf(hex), "HEX must be highlighted at first layout.");
+            Require(SameSelectionBounds(initial, BoundsOf(hex)), "HEX must be highlighted at first layout.");
             Click(rgb);
             Require(settings.Current.ColorCopyFormat == "rgb" && selection.IsMoving && selection.Bounds == initial,
                 "Switching to RGB must move the existing highlight from HEX.");
@@ -46,11 +46,11 @@ static partial class Program
             Require(selection.IsMoving && selection.Bounds == interrupted,
                 "Switching to HSL mid-animation must continue from the displayed bounds.");
             AwaitFrame(() => !selection.IsMoving);
-            Require(settings.Current.ColorCopyFormat == "hsl" && selection.Bounds == BoundsOf(hsl)
+            Require(settings.Current.ColorCopyFormat == "hsl" && SameSelectionBounds(selection.Bounds, BoundsOf(hsl))
                 && ReferenceEquals(hsl, FindFormat("HSL")),
                 "HSL must be persisted and highlighted without rebuilding its button.");
             settings.Mutate(current => current.ColorCopyFormat = "rgb");
-            AwaitFrame(() => !selection.IsMoving && selection.Bounds == BoundsOf(rgb));
+            AwaitFrame(() => !selection.IsMoving && SameSelectionBounds(selection.Bounds, BoundsOf(rgb)));
             Require(!Win32.IsWindowVisible(source.Handle), "The color format check must remain off the desktop.");
 
             Rect BoundsOf(Button target) => new(target.TranslatePoint(new Point(), (Grid)selection.Parent), target.RenderSize);

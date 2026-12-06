@@ -34,7 +34,6 @@ public sealed partial class SettingsWindow
         var content = new StackPanel { Tag = "ocr-model-download" };
         var prompt = Fluent.Revealable(content, slidePx: 0);
         prompt.Margin = new Thickness(32, 0, 0, 0);
-        prompt.Tag = SettingsEntranceManualTag;
         panel.Children.Add(prompt);
         var line = new Grid { Margin = new Thickness(0, 2, 0, 6) };
         line.ColumnDefinitions.Add(new ColumnDefinition());

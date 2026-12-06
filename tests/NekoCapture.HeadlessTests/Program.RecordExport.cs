@@ -53,14 +53,15 @@ static partial class Program
                     AwaitFrame(() => !selection.IsMoving && matteLabel.IsVisible);
                     Rect mp4Bounds = selection.Bounds;
                     Click(gif);
-                    AwaitFrame(() => selection.IsMoving && selection.Bounds != mp4Bounds && selection.Bounds != initial);
+                    Require(selection.IsMoving && selection.Bounds == mp4Bounds,
+                        "The format change must keep the previous indicator position as its starting frame.");
                     Rect interrupted = selection.Bounds;
                     Click(webm);
                     Require(selection.IsMoving && selection.Bounds == interrupted,
                         "Selecting a different format during animation must resume from the rendered bounds.");
                     AwaitFrame(() => !selection.IsMoving && !matteLabel.IsVisible);
                     var destination = new Rect(webm.TranslatePoint(new Point(), (Grid)selection.Parent), webm.RenderSize);
-                    Require(selection.Bounds == destination && settings.Current.RecordFormat == RecordFormat.WebM,
+                    Require(SameSelectionBounds(selection.Bounds, destination) && settings.Current.RecordFormat == RecordFormat.WebM,
                         "The selection must settle at WebM and the MP4 fill color must close.");
 
                     AssertComponentLayout(page);

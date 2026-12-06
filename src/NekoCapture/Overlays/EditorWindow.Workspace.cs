@@ -161,7 +161,7 @@ public sealed partial class EditorWindow
             tools.Children.Add(button);
         }
         var surface = new Grid();
-        _toolSelection = new SelectionHighlight(Orientation.Vertical, 10);
+        _toolSelection = new SelectionHighlight(10);
         surface.Children.Add(_toolSelection);
         surface.Children.Add(tools);
         tools.LayoutUpdated += (_, _) => PlaceToolSelection(_toolSelection.IsMoving);

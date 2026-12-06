@@ -15,7 +15,6 @@ public sealed partial class SettingsWindow
     private const string TrayRowTag = "settings-tray-item:";
 
     /// <summary>菜单行逐项入场的间隔：一行接一行弹，整列走完仍落在一次页入场之内。</summary>
-    private static readonly TimeSpan TrayRowStep = TimeSpan.FromMilliseconds(Fluent.Motion.StaggerMs * 0.7);
 
     private StackPanel? _trayMenuList;
     private Popup? _trayIconPopup;
@@ -37,7 +36,6 @@ public sealed partial class SettingsWindow
         menu.Children.Add(add);
         // 这张卡片自带入场：行要逐枚弹出，整块再叠一层逐项入场会一起淡出来，看不出逐项
         var card = SettingsCard(menu);
-        card.Tag = SettingsEntranceManualTag;
         panel.Children.Add(card);
         RenderTrayMenu();
     }
@@ -67,19 +65,6 @@ public sealed partial class SettingsWindow
         _trayMenuList.Children.Clear();
         foreach (var binding in _settings.Current.Gestures.Bindings.Where(IsTrayMenuItem))
             _trayMenuList.Children.Add(TrayMenuItemRow(binding));
-    }
-
-    /// <summary>菜单行逐项入场：先等卡片随页入场落位，再让每一行自己从 0.86 倍弹回原大。</summary>
-    /// <param name="animate">false = 直接就位，用于不带动画的首次装配。</param>
-    private void PlayTrayMenuEntrance(bool animate)
-    {
-        if (_trayMenuList == null) return;
-        var rows = _trayMenuList.Children.OfType<FrameworkElement>().ToArray();
-        for (int i = 0; i < rows.Length; i++)
-        {
-            if (!animate) { PopReset(rows[i]); continue; }
-            PopIn(rows[i], TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs) + TrayRowStep * i);
-        }
     }
 
     /// <summary>一条菜单项：图标、名称、行为与删除都在这一行里完成；按住行体可拖动改顺序。</summary>

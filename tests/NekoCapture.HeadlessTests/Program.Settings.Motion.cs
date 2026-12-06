@@ -36,76 +36,75 @@ static partial class Program
                 window.Content = null;
                 source.RootVisual = root;
                 Arrange();
+                AwaitFrame(() => root.IsLoaded);
                 var label = VisualChildren(root).OfType<TextBlock>().Single(text =>
                     AutomationProperties.GetHeadingLevel(text) == AutomationHeadingLevel.Level1);
-                var titleLayer = (Grid)label.Parent;
-                var titleDrawing = VisualChildren(titleLayer).OfType<DrawingVisual>().Single();
-                var headingHost = (Border)((FrameworkElement)((FrameworkElement)titleLayer.Parent).Parent).Parent;
+                var headingHost = (Border)((FrameworkElement)((FrameworkElement)label.Parent).Parent).Parent;
                 var scroller = VisualChildren(root).OfType<ScrollViewer>()
                     .Single(viewer => AutomationProperties.GetAutomationId(viewer) == "SettingsContent");
                 double BodyTop() => scroller.TranslatePoint(new Point(), root).Y;
 
                 var overview = Body("overview");
                 Click(Nav("about"));
-                Require(overview.RenderTransform.Value.IsIdentity, "Leaving a page must keep its body in place.");
-                AwaitFrame(() => label.Text == Loc.T(K.About.Title) && label.Opacity == 0);
+                Require(overview.Visibility == Visibility.Collapsed && label.Text == Loc.T(K.About.Title),
+                    "The destination must replace the previous page without waiting for an exit animation.");
                 Arrange();
                 var body = Body("about");
-                var product = (FrameworkElement)body.Children[0];
-                var description = VisualChildren(product).OfType<TextBlock>()
-                    .Single(text => text.Text == Loc.T(K.About.Description));
-                Require(product.HasAnimatedProperties && !description.HasAnimatedProperties && ReferenceEquals(description.Parent, product),
-                    "The product name, subtitle and version must enter as a single layout unit.");
-                var layers = GlyphLayers();
-                Require(layers.Length >= 2, "The title should expose distinct fading glyphs.");
-                var glyphs = layers.Skip(layers.Length - Loc.T(K.About.Title).Length).ToArray();
-                AwaitFrame(() => glyphs[0].Opacity > 0.1 && glyphs[0].Opacity > glyphs[^1].Opacity + 0.05);
-                Require(layers.All(glyph => glyph.Transform?.Value.IsIdentity != false) && product.RenderTransform.Value.IsIdentity,
-                    "The title and content must fade in place.");
-                CaptureSettingsMotionFrame(root, scroller, language);
-                AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
+                Require(body.Visibility == Visibility.Visible && body.Opacity >= 0.81 && body.IsHitTestVisible
+                    && body.RenderTransform.Value.IsIdentity && label.Opacity == 1,
+                    "The new body must be readable and interactive in place on the first frame.");
+                AwaitFrame(() => body.Opacity == 1 && !headingHost.HasAnimatedProperties);
                 Arrange();
                 double startHeight = headingHost.ActualHeight;
                 double startBody = BodyTop();
                 var tabIndicator = VisualChildren(root).OfType<SelectionHighlight>().Single();
-                AwaitFrame(() => !tabIndicator.Bounds.IsEmpty);
+                AwaitFrame(() => tabIndicator.IsLoaded && !tabIndicator.Bounds.IsEmpty);
                 var initialTab = tabIndicator.Bounds;
 
                 Click(Tab(K.SettingsNavigation.Project));
                 Require(tabIndicator.IsMoving && tabIndicator.Bounds == initialTab,
                     $"Moving between settings tabs must start at {initialTab}, got {tabIndicator.Bounds}, moving={tabIndicator.IsMoving}.");
-                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Project) && headingHost.HasAnimatedProperties);
+                Require(label.Text == Loc.T(K.SettingsNavigation.Project) && Body("project").Visibility == Visibility.Visible,
+                    "The tab label and content must switch together.");
                 Arrange();
                 double animatedBody = BodyTop();
                 AwaitFrame(() => !headingHost.HasAnimatedProperties);
                 Arrange();
                 Require(headingHost.ActualHeight > startHeight + 4 && BodyTop() > startBody + 4 && animatedBody < BodyTop(),
-                    "A revealed settings subtitle must move the page viewport through intermediate positions.");
+                    $"A changed subtitle must adjust the viewport height. Heading {startHeight} → {headingHost.ActualHeight}, "
+                    + $"viewport {startBody} → {animatedBody} → {BodyTop()}, language {language}.");
 
                 Click(Tab(K.About.Title));
-                AwaitFrame(() => label.Text == Loc.T(K.About.Title) && label.Opacity == 0);
+                Require(label.Text == Loc.T(K.About.Title) && Body("about").Visibility == Visibility.Visible,
+                    "Returning to a cached tab must update immediately.");
+                Rect current = tabIndicator.Bounds;
                 Click(Tab(K.SettingsNavigation.Project));
-                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Project) && label.Opacity == 0);
-                AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
+                Require(tabIndicator.Bounds == current && label.Text == Loc.T(K.SettingsNavigation.Project)
+                    && Body("project").Opacity >= 0.81, "A rapid reversal must keep the selection continuous and show the latest page.");
+                AwaitFrame(() => Body("project").Opacity == 1 && !headingHost.HasAnimatedProperties);
                 AwaitFrame(() => !tabIndicator.IsMoving);
                 Rect projectTab = tabIndicator.Bounds;
                 Require(!projectTab.IsEmpty && projectTab != initialTab,
                     "An interrupted tab transition must settle at the selected page.");
 
                 Click(Nav("overview"));
-                Require(Body("project").RenderTransform.Value.IsIdentity, "Returning upward must keep the body in place.");
-                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 0);
-                Require(GlyphLayers().All(glyph => glyph.Transform?.Value.IsIdentity != false),
-                    "Returning upward must keep the title in place.");
-                AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
+                Require(label.Text == Loc.T(K.SettingsNavigation.Overview) && overview.Visibility == Visibility.Visible,
+                    "Returning through the sidebar must show the current title and body together.");
 
                 Click(Nav("capture"));
-                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Selection) && label.Opacity == 1);
+                Arrange();
+                AwaitFrame(() => Body("selection").Opacity == 1 && !headingHost.HasAnimatedProperties);
+                Arrange();
+                Require(VisualChildren(root).OfType<Button>().Where(button => Equals(button.Tag, "settings-tab"))
+                    .All(button => button.TranslatePoint(new Point(button.ActualWidth, 0), root).X <= root.ActualWidth),
+                    "Wrapped tabs must stay inside a narrow settings window.");
+                CaptureSettingsMotionFrame(root, scroller, language);
                 var selection = Body("selection");
                 Click(Nav("about"));
                 Click(Nav("overview"));
-                Require(selection.RenderTransform.Value.IsIdentity, "Changing the pending target must keep the current page in place.");
-                AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 1);
+                Require(selection.Visibility == Visibility.Collapsed && Body("project").Visibility == Visibility.Collapsed
+                    && overview.Visibility == Visibility.Visible && label.Text == Loc.T(K.SettingsNavigation.Overview),
+                    "Rapid sidebar clicks must leave only the latest page visible.");
                 Require(new WindowInteropHelper(window).Handle == IntPtr.Zero && !window.IsVisible
                     && !Win32.IsWindowVisible(source.Handle), "Settings motion checks must stay off the desktop.");
 
@@ -115,8 +114,6 @@ static partial class Program
                     Equals(button.Tag, "settings-tab") && AutomationProperties.GetName(button) == Loc.T(name));
 
                 StackPanel Body(string id) => VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, id));
-
-                DrawingGroup[] GlyphLayers() => titleDrawing.Drawing.Children.OfType<DrawingGroup>().ToArray();
 
                 void Arrange()
                 {
@@ -233,15 +230,13 @@ static partial class Program
             toolButtons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(toolIndicator.IsMoving && toolIndicator.Bounds == browse,
                 $"An editor tool must start at {browse}, got {toolIndicator.Bounds}, moving={toolIndicator.IsMoving}.");
-            AwaitFrame(() => toolIndicator.IsMoving && toolIndicator.Bounds.Y > browse.Y + 1
-                && toolIndicator.Bounds.Height > browse.Height + 1);
             Rect during = toolIndicator.Bounds;
             toolButtons[^1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(toolIndicator.IsMoving && toolIndicator.Bounds == during,
                 "Changing tools mid-transition must continue from the current drawn bounds.");
             AwaitFrame(() => !toolIndicator.IsMoving);
             Require(toolIndicator.Bounds.Y > browse.Y && toolIndicator.Bounds.Height == browse.Height,
-                "The tool indicator must return to the target button's resting size.");
+                "The tool indicator must move to the target with the same resting size.");
             Require(new WindowInteropHelper(window).Handle == IntPtr.Zero && !window.IsVisible && !Win32.IsWindowVisible(source.Handle),
                 "The editor layout check must stay off the desktop.");
             source.RootVisual = null;
@@ -265,11 +260,15 @@ static partial class Program
         var header = new CroppedBitmap(bitmap, new Int32Rect(x, 42, bitmap.PixelWidth - x, 245));
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(header));
-        using var stream = System.IO.File.Create(System.IO.Path.Combine(_output, $"settings-title-fade-{language}.png"));
+        using var stream = System.IO.File.Create(System.IO.Path.Combine(_output, $"settings-tabs-{language}.png"));
         encoder.Save(stream);
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    private static bool SameSelectionBounds(Rect first, Rect second) => !first.IsEmpty && !second.IsEmpty
+        && Math.Abs(first.X - second.X) + Math.Abs(first.Y - second.Y) +
+        Math.Abs(first.Width - second.Width) + Math.Abs(first.Height - second.Height) < 0.25;
 
     private static void AwaitFrame(Func<bool> predicate)
     {

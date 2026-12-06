@@ -18,24 +18,18 @@ public static partial class Fluent
         Func<T> selected, Action<T> select, double minWidth = 52) where T : notnull
     {
         var options = new StackPanel { Orientation = Orientation.Horizontal };
-        var selection = new SelectionHighlight(Orientation.Horizontal, 10);
+        var selection = new SelectionHighlight(10);
         var switcher = new Grid { Children = { selection, options } };
-        var rail = new Border
-        {
-            Background = Theme.ChipBgBrush, CornerRadius = new CornerRadius(10), Padding = new Thickness(2),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = switcher,
-        };
+        var rail = TabRailFrame(switcher);
+        rail.HorizontalAlignment = HorizontalAlignment.Right;
+        rail.VerticalAlignment = VerticalAlignment.Center;
         var buttons = new Dictionary<T, Button>();
         var comparison = EqualityComparer<T>.Default;
         T current = selected();
         foreach (var (id, content, tip) in choices)
         {
-            var button = Ui(new Button
-            {
-                Content = content, ToolTip = tip, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                MinWidth = minWidth, MinHeight = 28, Padding = new Thickness(9, 3, 9, 3),
-            });
+            var button = TabRailButton(content, tip);
+            button.MinWidth = minWidth;
             if (content is SvgIcon)
                 System.Windows.Automation.AutomationProperties.SetName(button, tip);
             button.Click += (_, _) =>
@@ -48,32 +42,34 @@ public static partial class Fluent
             options.Children.Add(button);
         }
 
-        void PlaceSelection()
+        void PlaceSelection(bool animate)
         {
             if (!switcher.IsVisible || !buttons.TryGetValue(current, out var target)
                 || target.ActualWidth <= 0 || target.ActualHeight <= 0) return;
             var origin = target.TranslatePoint(new Point(), switcher);
-            selection.MoveTo(new Rect(origin, target.RenderSize), animate: true);
+            selection.MoveTo(new Rect(origin, target.RenderSize), animate);
         }
 
         void Refresh()
         {
-            current = selected();
-            Color fill = AccentOn(Theme.ChipBg, Theme.IsDark ? 0.34 : 0.24);
+            T next = selected();
+            bool changed = !comparison.Equals(next, current);
+            current = next;
+            Color fill = TabSelectionColor;
             selection.Fill = new SolidColorBrush(fill);
             var selectedText = new SolidColorBrush(AccentTextOn(fill));
             foreach (var (id, button) in buttons)
             {
-                button.Foreground = comparison.Equals(id, current) ? selectedText : Theme.TextBrush;
+                button.Foreground = comparison.Equals(id, current) ? selectedText : Theme.TextDimBrush;
                 if (button.Content is SvgIcon icon) icon.Foreground = button.Foreground;
             }
-            PlaceSelection();
+            PlaceSelection(changed || selection.IsMoving);
         }
 
-        switcher.LayoutUpdated += (_, _) => PlaceSelection();
+        switcher.LayoutUpdated += (_, _) => PlaceSelection(selection.IsMoving);
         switcher.IsVisibleChanged += (_, _) =>
         {
-            if (switcher.IsVisible) PlaceSelection();
+            if (switcher.IsVisible) PlaceSelection(animate: false);
             else selection.MoveTo(Rect.Empty, animate: false);
         };
         Refresh();

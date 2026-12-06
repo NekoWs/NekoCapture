@@ -31,13 +31,7 @@ public sealed partial class SettingsWindow : Window
         _settings = settings;
         _settings.Changed += OnPresetSettingsChanged;
         Closed += (_, _) => _settings.Changed -= OnPresetSettingsChanged;
-        Closed += (_, _) =>
-        {
-            _pageMotionGeneration++;
-            _settingsExit = null;
-            _pendingSettingsReveal = null;
-            ResetPageModules();
-        };
+        Closed += (_, _) => _pageMotionGeneration++;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.CanResize;   // 可拖边缩放（WindowChrome 的 6px 缩放边框）
         // WindowChrome 原生缩放边框 + 原生圆角/阴影（与编辑器同款）；不用 AllowsTransparency——整窗会被推到软件渲染。

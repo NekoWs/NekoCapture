@@ -20,7 +20,6 @@ public sealed partial class SettingsWindow
     (string Id, string Name)[] _behaviorTabEntries = Array.Empty<(string, string)>();
     string[] _behaviorRenderedPath = Array.Empty<string>();
     bool _behaviorTabSync;
-    int _behaviorSlideDirection = 1;
     string _behaviorBranchNode = "", _behaviorBranchPort = "";
 
     void BuildBehaviors(StackPanel panel)
@@ -45,12 +44,16 @@ public sealed partial class SettingsWindow
         if (_behaviorFlowTabs == null || !_behaviorTabEntries.SequenceEqual(entries))
         {
             _behaviorTabEntries = entries;
-            if (_cat == 1 && !_refreshingTheme) TransitionContent(_behaviorHeader, RenderBehaviorHeader);
-            else RenderBehaviorHeader();
+            RenderBehaviorHeader();
         }
         UpdateBehaviorTab(_behaviorFlowTabs!, graph.Flows.IndexOf(flow!));
-        if (_cat == 1 && !_refreshingTheme) TransitionContent(_behaviorContent, () => RenderBehaviorBody(flow), _behaviorSlideDirection);
-        else RenderBehaviorBody(flow);
+        RenderBehaviorTabContent(_behaviorContent, () => RenderBehaviorBody(flow));
+    }
+
+    void RenderBehaviorTabContent(Panel host, Action render)
+    {
+        render();
+        Fluent.FadeTabContent(host, _cat == 1 && !_refreshingTheme && host.IsLoaded && host.IsVisible);
     }
 
     void RenderBehaviorHeader()
@@ -69,12 +72,14 @@ public sealed partial class SettingsWindow
         add.BorderBrush = Theme.StrokeSoftBrush;
         add.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(add, Dock.Right); tabs.Children.Add(add);
-        _behaviorFlowTabs = BehaviorTabs(graph.Flows.Select(entry => (cfg.FlowName(entry), (Action)(() =>
+        var (rail, headerTabs) = BehaviorTabs(graph.Flows.Select(entry => (cfg.FlowName(entry), (Action)(() =>
             {
                 if (_behaviorFlow == entry.Id) return;
                 _behaviorFlow = entry.Id; _behaviorPath.Clear(); RenderBehaviors();
-            }))), graph.Flows.FindIndex(entry => entry.Id == _behaviorFlow), Theme.WindowBgSolid);
-        tabs.Children.Add(_behaviorFlowTabs);
+            }))), graph.Flows.FindIndex(entry => entry.Id == _behaviorFlow));
+        _behaviorFlowTabs = headerTabs;
+        rail.Margin = new Thickness(0, 0, 8, 0);
+        tabs.Children.Add(rail);
         _behaviorHeader.Children.Add(tabs);
     }
 
@@ -257,11 +262,11 @@ public sealed partial class SettingsWindow
         events.Margin = new Thickness(0, 14, 0, 5);
         _behaviorDetails.Children.Add(events);
         string selected = _behaviorPorts.TryGetValue(node.Id, out string? value) && ports.Contains(value) ? value : ports[0];
-        var tabs = BehaviorTabs(ports.Select(port => (GestureActions.PortLabel(node.Action, port), (Action)(() =>
-            { _behaviorPorts[node.Id] = port; RenderBehaviorDetails(); }))), Array.IndexOf(ports, selected), Theme.CardBg);
+        var (rail, tabs) = BehaviorTabs(ports.Select(port => (GestureActions.PortLabel(node.Action, port), (Action)(() =>
+            { _behaviorPorts[node.Id] = port; RenderBehaviorDetails(); }))), Array.IndexOf(ports, selected));
         _behaviorBranchTabs = tabs;
-        tabs.Margin = new Thickness(0, 4, 0, 8);
-        _behaviorDetails.Children.Add(tabs);
+        rail.Margin = new Thickness(0, 4, 0, 8);
+        _behaviorDetails.Children.Add(rail);
         _behaviorBranchContent = new StackPanel();
         _behaviorBranchNode = _behaviorBranchPort = "";
         _behaviorDetails.Children.Add(_behaviorBranchContent);
@@ -277,7 +282,7 @@ public sealed partial class SettingsWindow
         UpdateBehaviorTab(_behaviorBranchTabs, target);
         if (_behaviorBranchNode == node.Id && _behaviorBranchPort == selected) return;
         _behaviorBranchNode = node.Id; _behaviorBranchPort = selected;
-        TransitionContent(_behaviorBranchContent, () =>
+        RenderBehaviorTabContent(_behaviorBranchContent, () =>
         {
             _behaviorBranchContent.Children.Clear();
             _behaviorEditors.RemoveAll(e => !ReferenceEquals(e, _behaviorRootEditor));
@@ -289,7 +294,7 @@ public sealed partial class SettingsWindow
                     Loc.T(K.Hotkeys.RunsInOrderDragToReorder), selected == BehaviorPorts.Failed ? node.ContinueOnFailure : node.ContinueOnCancel,
                     enabled => { if (selected == BehaviorPorts.Failed) node.ContinueOnFailure = enabled; else node.ContinueOnCancel = enabled;
                         CommitBehaviorGraph(); }));
-        }, _behaviorSlideDirection);
+        });
     }
 
     readonly Dictionary<string, string> _behaviorPorts = new();

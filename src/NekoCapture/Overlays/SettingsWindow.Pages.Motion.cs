@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -8,150 +7,42 @@ using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>分页退场、错峰入场与中断时的滚动和布局协调。</summary>
+/// <summary>分页内容即时切换，按各页记忆恢复滚动位置。</summary>
 public sealed partial class SettingsWindow
 {
     private int _pageMotionGeneration;
     private StackPanel? _displayedSettingsBody;
     private bool _settingsScrollPending;
-    private DoubleAnimation? _settingsExit;
-    private Action? _pendingSettingsReveal;
-    private readonly List<(FrameworkElement Element, double Opacity)> _pageMotionModules = new();
-    private const string SettingsEntranceManualTag = "settings-entrance-manual";
+    private static readonly TimeSpan SettingsEnterTime = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs);
 
-    private static readonly TimeSpan SettingsEnterTime = TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs);
-    private static readonly TimeSpan SettingsExitTime = TimeSpan.FromMilliseconds(Fluent.Motion.PressMs);
-
-    private static DoubleAnimation SettingsMotion(double from, double to, TimeSpan duration, EasingMode mode = EasingMode.EaseOut)
-        => new(from, to, duration) { EasingFunction = new CubicEase { EasingMode = mode }, FillBehavior = FillBehavior.Stop };
-
-    private void ResetPageModules()
-    {
-        foreach (var (element, opacity) in _pageMotionModules)
-        {
-            element.BeginAnimation(OpacityProperty, null);
-            element.Opacity = opacity;
-        }
-        _pageMotionModules.Clear();
-    }
-
-    private void HoldPageModules()
-    {
-        foreach (var (element, _) in _pageMotionModules)
-        {
-            double opacity = element.Opacity;
-            element.BeginAnimation(OpacityProperty, null); element.Opacity = opacity;
-        }
-    }
-
-    private void ResumePageModules()
-    {
-        foreach (var (element, opacity) in _pageMotionModules)
-        {
-            double from = element.Opacity;
-            element.Opacity = opacity;
-            element.BeginAnimation(OpacityProperty, SettingsMotion(from, opacity, SettingsExitTime));
-        }
-    }
-
-    private void AnimatePageModules(StackPanel page)
-    {
-        var modules = new List<FrameworkElement>();
-        void Add(FrameworkElement element)
-        {
-            if (element.Visibility != Visibility.Visible || Equals(element.Tag, SettingsEntranceManualTag)) return;
-            if (element is StackPanel or UniformGrid || element is Grid { Tag: "settings-preset-grid" })
-            {
-                foreach (var child in ((Panel)element).Children.OfType<FrameworkElement>()) Add(child);
-            }
-            else modules.Add(element);
-        }
-        var children = page.Children.OfType<FrameworkElement>().Where(child => child.Visibility == Visibility.Visible).ToArray();
-        if (children is [Border { Child: StackPanel rows }]) Add(rows);
-        else foreach (var child in children) Add(child);
-
-        double step = Fluent.CascadeStepMs(modules.Count, Fluent.Motion.EnterMs, Fluent.Motion.EnterMs + Fluent.Motion.QuickMs);
-        for (int i = 0; i < modules.Count; i++)
-        {
-            var element = modules[i];
-            double opacity = element.Opacity;
-            _pageMotionModules.Add((element, opacity));
-            var delay = TimeSpan.FromMilliseconds(step * i);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var fadeFrames = DelayedMotion(0, opacity, delay, ease);
-            element.BeginAnimation(OpacityProperty, fadeFrames);
-        }
-    }
-
-    private static DoubleAnimationUsingKeyFrames DelayedMotion(double from, double to, TimeSpan delay, IEasingFunction easing,
-        TimeSpan? duration = null)
-    {
-        var motion = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
-        motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-        if (delay > TimeSpan.Zero) motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(delay)));
-        motion.KeyFrames.Add(new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(delay + (duration ?? SettingsEnterTime)), easing));
-        return motion;
-    }
+    private static DoubleAnimation SettingsMotion(double from, double to, TimeSpan duration) =>
+        new(from, to, duration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop };
 
     private void SwitchSettingsPage(SettingsPage target, bool animate, Func<StackPanel> prepareBody,
         Action<StackPanel>? afterLayout = null)
     {
         int generation = ++_pageMotionGeneration;
         var outgoing = _displayedSettingsBody;
-        bool returning = Equals(outgoing?.Tag, target.Id);
-
-        void Reveal()
+        bool changed = !Equals(outgoing?.Tag, target.Id);
+        var incoming = changed ? prepareBody() : outgoing!;
+        bool transition = changed && animate && _settingsHost.IsLoaded && SystemParameters.ClientAreaAnimation;
+        if (changed && outgoing != null)
         {
-            if (generation != _pageMotionGeneration) return;
-            _settingsExit = null;
-            _pendingSettingsReveal = null;
-            var incoming = returning ? outgoing! : prepareBody();
-            if (outgoing != null && !returning)
-            {
-                outgoing.Visibility = Visibility.Collapsed;
-                outgoing.BeginAnimation(OpacityProperty, null);
-                ResetPageModules();
-            }
-            _displayedSettingsBody = incoming;
-            UpdateSettingsHeading(target, animate);
-            RenderSettingsBreadcrumbs(animate);
-            UpdateSettingsTabs(animate);
-
-            double opacity = returning ? incoming.Opacity : 0;
-            incoming.BeginAnimation(OpacityProperty, null);
-            if (animate && returning) ResumePageModules();
-            else if (animate) AnimatePageModules(incoming);
-            if (animate)
-            {
-                var duration = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs);
-                incoming.BeginAnimation(OpacityProperty, SettingsMotion(opacity, 1, duration));
-            }
-            FadeSettingsHeadingDetails(animate, entering: true, returning);
-            if (!returning && target.Id == "tray") PlayTrayMenuEntrance(animate);
-            incoming.IsHitTestVisible = true;
-            incoming.Visibility = Visibility.Visible;
-            _settingsScroller.IsHitTestVisible = true;
-            RestoreSettingsScroll(target.Id, incoming, generation, afterLayout);
+            if (SettingsInputContains(outgoing, Keyboard.FocusedElement as DependencyObject)) Keyboard.ClearFocus();
+            outgoing.Visibility = Visibility.Collapsed;
+            outgoing.BeginAnimation(OpacityProperty, null);
         }
-
-        if (!animate || outgoing == null || returning || !outgoing.IsVisible) { Reveal(); return; }
-
-        // 连续请求共用正在播放的退场，只让最后一个目标装配和定位。
-        _pendingSettingsReveal = Reveal;
-        if (_settingsExit != null) return;
-        if (SettingsInputContains(outgoing, Keyboard.FocusedElement as DependencyObject)) Keyboard.ClearFocus();
-        outgoing.IsHitTestVisible = false;
-        _settingsScroller.IsHitTestVisible = false;
-        HoldPageModules();
-        var exit = SettingsMotion(outgoing.Opacity, 0, SettingsExitTime, EasingMode.EaseIn);
-        exit.FillBehavior = FillBehavior.HoldEnd;
-        _settingsExit = exit;
-        exit.Completed += (_, _) =>
+        _displayedSettingsBody = incoming;
+        UpdateSettingsHeading(target, transition);
+        RenderSettingsBreadcrumbs(transition);
+        UpdateSettingsTabs(transition);
+        incoming.Visibility = Visibility.Visible;
+        if (changed)
         {
-            if (ReferenceEquals(_settingsExit, exit)) _pendingSettingsReveal?.Invoke();
-        };
-        outgoing.BeginAnimation(OpacityProperty, exit);
-        FadeSettingsHeadingDetails(animate: true, entering: false);
+            Fluent.FadeTabContent(_settingsHeading, transition);
+            Fluent.FadeTabContent(incoming, transition);
+        }
+        RestoreSettingsScroll(target.Id, incoming, generation, afterLayout);
     }
 
     private void RestoreSettingsScroll(string id, StackPanel body, int generation, Action<StackPanel>? afterLayout)
