@@ -34,7 +34,7 @@ public sealed partial class SettingsWindow : Window
         Closed += (_, _) =>
         {
             _pageMotionGeneration++;
-            ClearPageEntrance();
+            ClearPageEntrance(_displayedSettingsBody);
         };
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.CanResize;   // 可拖边缩放（WindowChrome 的 6px 缩放边框）

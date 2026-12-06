@@ -52,16 +52,16 @@ static partial class Program
                     "The destination must replace the previous page without waiting for an exit animation.");
                 var body = Body("about");
                 var modules = body.Children.OfType<FrameworkElement>().ToArray();
-                Require(body.Visibility == Visibility.Visible && body.IsHitTestVisible && body.RenderTransform.Value.IsIdentity
-                    && modules.All(module => module.Opacity >= 0.69 && module.Opacity < 1),
-                    "The new body must be readable in place on the first frame, with its modules entering.");
+                Require(body.Visibility == Visibility.Visible && body.IsHitTestVisible && body.RenderTransform.Value.OffsetY > 0
+                    && modules.All(module => module.Opacity < 0.05),
+                    "The new body must start its lift immediately, with each module still at its transparent starting frame.");
                 Require(label.Opacity == 0 && titleDrawing.Drawing.Children.OfType<DrawingGroup>().Count() >= 2
                     && titleDrawing.Drawing.Children.OfType<DrawingGroup>().All(glyph => glyph.Opacity >= 0.73),
                     "The title must enter in readable layers while keeping the actual label available.");
                 Arrange();
                 AwaitFrame(() => modules[0].Opacity > modules[^1].Opacity + 0.015);
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-page-entrance");
-                AwaitFrame(() => label.Opacity == 1 && modules.All(module => module.Opacity == 1)
+                AwaitFrame(() => label.Opacity == 1 && modules.All(module => module.Opacity == 1) && body.RenderTransform.Value.IsIdentity
                     && !headingHost.HasAnimatedProperties);
                 Arrange();
                 double startHeight = headingHost.ActualHeight;
@@ -102,8 +102,16 @@ static partial class Program
                     "Returning through the sidebar must show the current title and body together.");
 
                 Click(Nav("capture"));
+                var selection = Body("selection");
+                var firstCard = selection.Children.OfType<Border>().First();
+                var cardRows = ((StackPanel)firstCard.Child).Children.OfType<FrameworkElement>().Take(2).ToArray();
+                Require(cardRows.Length == 2 && firstCard.Opacity < 0.05 && cardRows.All(row => row.Opacity < 0.05),
+                    "A card and its rows must start concealed.");
                 Arrange();
-                AwaitFrame(() => label.Opacity == 1 && Body("selection").Children.OfType<FrameworkElement>().All(module => module.Opacity == 1)
+                AwaitFrame(() => firstCard.Opacity > 0.05 && cardRows[0].Opacity > cardRows[1].Opacity + 0.015);
+                CaptureSettingsMotionFrame(root, scroller, language, "settings-card-entrance");
+                AwaitFrame(() => label.Opacity == 1 && selection.Children.OfType<FrameworkElement>().All(module => module.Opacity == 1)
+                    && cardRows.All(row => row.Opacity == 1)
                     && !headingHost.HasAnimatedProperties);
                 Arrange();
                 Require(VisualChildren(root).OfType<Button>().Where(button => Equals(button.Tag, "settings-tab"))
@@ -118,7 +126,6 @@ static partial class Program
                 Arrange();
                 Require(Math.Abs(tabTrack.ActualHeight - wrappedHeight) < 0.5,
                     "The tab strip must reserve enough room when settings narrows again.");
-                var selection = Body("selection");
                 Click(Nav("about"));
                 Click(Nav("overview"));
                 Require(selection.Visibility == Visibility.Collapsed && Body("project").Visibility == Visibility.Collapsed

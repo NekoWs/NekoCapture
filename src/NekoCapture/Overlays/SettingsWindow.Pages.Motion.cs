@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using NekoCapture.Core;
@@ -14,8 +16,7 @@ public sealed partial class SettingsWindow
     private int _pageMotionGeneration;
     private StackPanel? _displayedSettingsBody;
     private bool _settingsScrollPending;
-    private readonly List<AnimationClock> _pageEntranceClocks = new();
-    private const string SettingsManagedEntranceTag = "settings-managed-entrance";
+    private readonly ConditionalWeakTable<Panel, List<AnimationClock>> _pageEntranceClocks = new();
 
     private void SwitchSettingsPage(SettingsPage target, bool animate, Func<StackPanel> prepareBody,
         Action<StackPanel>? afterLayout = null)
@@ -29,7 +30,7 @@ public sealed partial class SettingsWindow
         {
             if (SettingsInputContains(outgoing, Keyboard.FocusedElement as DependencyObject)) Keyboard.ClearFocus();
             outgoing.Visibility = Visibility.Collapsed;
-            ClearPageEntrance();
+            ClearPageEntrance(outgoing);
         }
         _displayedSettingsBody = incoming;
         UpdateSettingsHeading(target, transition);
@@ -38,41 +39,82 @@ public sealed partial class SettingsWindow
         incoming.Visibility = Visibility.Visible;
         if (changed)
         {
-            Fluent.FadeTabContent(_settingsSummary, transition, delayMs: 12);
-            Fluent.FadeTabContent(_settingsAddBehavior, transition, delayMs: 12);
+            Fluent.FadeTabContent(_settingsSummary, transition, delayMs: 12, initialOpacity: 0.24);
+            Fluent.FadeTabContent(_settingsAddBehavior, transition, delayMs: 12, initialOpacity: 0.24);
             if (transition) AnimatePageEntrance(incoming);
         }
         RestoreSettingsScroll(target.Id, incoming, generation, afterLayout);
     }
 
-    private void AnimatePageEntrance(StackPanel page)
+    private void AnimatePageEntrance(Panel page)
     {
+        var clocks = _pageEntranceClocks.GetValue(page, panel =>
+        {
+            panel.Unloaded += (_, _) => ClearPageEntrance(panel);
+            return new();
+        });
         var modules = new List<FrameworkElement>();
-        var children = page.Children.OfType<FrameworkElement>().Where(child => child.Visibility == Visibility.Visible).ToArray();
-        if (children is [Border { Child: StackPanel rows }]) Add(rows);
-        else foreach (var child in children) Add(child);
+        foreach (var child in page.Children.OfType<FrameworkElement>()) Add(child);
+        if (modules.Count == 0) return;
 
-        double step = Math.Min(12, Fluent.Motion.PageStaggerMs / (double)Math.Max(1, modules.Count - 1));
+        var offset = page.RenderTransform as TranslateTransform;
+        if (offset == null && Fluent.HasNoTransform(page))
+        {
+            page.RenderTransform = offset = new TranslateTransform();
+        }
+        if (offset != null && offset.X == 0 && (double)offset.GetAnimationBaseValue(TranslateTransform.YProperty) == 0)
+        {
+            var lift = Fluent.NavigationMotion(6, 0, Fluent.Motion.PageEntranceMs).CreateClock();
+            offset.ApplyAnimationClock(TranslateTransform.YProperty, lift);
+            Start(lift);
+        }
+
+        double step = Math.Min(16, Fluent.Motion.PageStaggerMs / (double)Math.Max(1, modules.Count - 1));
         for (int i = 0; i < modules.Count; i++)
-            if (Fluent.FadeTabContent(modules[i], animate: true, delayMs: step * i, initialOpacity: 0.70) is { } clock)
-                _pageEntranceClocks.Add(clock);
+        {
+            var module = modules[i];
+            double delay = step * i;
+            Fade(module, Fluent.Motion.PageEntranceMs, delay);
+            if (module is not Border { Child: StackPanel content }) continue;
+            var rows = content.Children.OfType<FrameworkElement>().Where(EntersWithPage).ToArray();
+            double rowStep = Math.Min(10, 30.0 / Math.Max(1, rows.Length - 1));
+            for (int row = 0; row < rows.Length; row++)
+                Fade(rows[row], Fluent.Motion.PageRowEntranceMs, delay + 18 + rowStep * row);
+        }
+
+        void Fade(FrameworkElement element, int duration, double delay)
+        {
+            double opacity = (double)element.GetAnimationBaseValue(OpacityProperty);
+            var clock = Fluent.NavigationMotion(0, opacity, duration, delay).CreateClock();
+            element.ApplyAnimationClock(OpacityProperty, clock);
+            Start(clock);
+        }
+
+        void Start(AnimationClock clock)
+        {
+            clocks.Add(clock);
+            clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+        }
 
         void Add(FrameworkElement element)
         {
-            if (element.Visibility != Visibility.Visible || Equals(element.Tag, SettingsManagedEntranceTag)) return;
+            if (!EntersWithPage(element)) return;
             if (element is StackPanel or UniformGrid || element is Grid { Tag: "settings-preset-grid" })
             {
                 foreach (var child in ((Panel)element).Children.OfType<FrameworkElement>()) Add(child);
             }
-            else if (!DependencyPropertyHelper.GetValueSource(element, OpacityProperty).IsAnimated)
-                modules.Add(element);
+            else modules.Add(element);
         }
     }
 
-    private void ClearPageEntrance()
+    private static bool EntersWithPage(FrameworkElement element) =>
+        element.Visibility == Visibility.Visible && !Fluent.HasRevealMotion(element);
+
+    private void ClearPageEntrance(Panel? page)
     {
-        foreach (var clock in _pageEntranceClocks) clock.Controller?.Remove();
-        _pageEntranceClocks.Clear();
+        if (page == null || !_pageEntranceClocks.TryGetValue(page, out var clocks)) return;
+        foreach (var clock in clocks) clock.Controller?.Remove();
+        clocks.Clear();
     }
 
     private void RestoreSettingsScroll(string id, StackPanel body, int generation, Action<StackPanel>? afterLayout)

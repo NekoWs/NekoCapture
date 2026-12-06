@@ -52,8 +52,10 @@ public sealed partial class SettingsWindow
 
     void RenderBehaviorTabContent(Panel host, Action render)
     {
+        ClearPageEntrance(host);
         render();
-        Fluent.FadeTabContent(host, _cat == 1 && !_refreshingTheme && host.IsLoaded && host.IsVisible);
+        if (_cat == 1 && !_refreshingTheme && host.IsLoaded && host.IsVisible && SystemParameters.ClientAreaAnimation)
+            AnimatePageEntrance(host);
     }
 
     void RenderBehaviorHeader()

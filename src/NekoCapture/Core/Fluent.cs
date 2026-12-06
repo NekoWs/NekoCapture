@@ -31,6 +31,8 @@ public static partial class Fluent
         public const int TabSelectionMs = 175;
         /// <summary>页面单个内容层的入场时长。</summary>
         public const int PageEntranceMs = 215;
+        /// <summary>卡片内部单行的入场时长。</summary>
+        public const int PageRowEntranceMs = 165;
         /// <summary>页面首末内容层开始淡入的最大间隔。</summary>
         public const int PageStaggerMs = 36;
         public const int EnterMs = 190;      // 弹出层/浮层入场

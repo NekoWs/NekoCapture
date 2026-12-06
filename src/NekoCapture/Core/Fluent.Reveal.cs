@@ -26,14 +26,24 @@ public static partial class Fluent
     /// <param name="content">展开时显示的内容。</param>
     /// <param name="slidePx">折叠态的横向位移，单位为 DIP。</param>
     /// <returns>初始收起的折叠容器。</returns>
-    public static Border Revealable(UIElement content, double slidePx = RevealShift) => new()
+    public static Border Revealable(UIElement content, double slidePx = RevealShift)
     {
-        Child = content,
-        ClipToBounds = true,
-        Visibility = Visibility.Collapsed,
-        Opacity = 0,
-        RenderTransform = new TranslateTransform(slidePx, 0),
-    };
+        var container = new Border
+        {
+            Child = content,
+            ClipToBounds = true,
+            Visibility = Visibility.Collapsed,
+            Opacity = 0,
+            RenderTransform = new TranslateTransform(slidePx, 0),
+        };
+        RevealStates.Add(container, new RevealState());
+        return container;
+    }
+
+    /// <summary>判断控件是否已有独立的展开和收起动效。</summary>
+    /// <param name="element">需要核对其动效归属的控件。</param>
+    /// <returns>由折叠组件管理透明度和高度时为 true。</returns>
+    internal static bool HasRevealMotion(FrameworkElement element) => RevealStates.TryGetValue(element, out _);
 
     /// <summary>从当前高度展开容器，内容在高度过渡期间淡入。</summary>
     /// <param name="el">目标元素，父容器的宽度用于测量子内容。</param>
