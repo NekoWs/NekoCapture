@@ -11,7 +11,6 @@ public static partial class Fluent
 {
     private static void StyleUiCheckBox(CheckBox control)
     {
-        control.FocusVisualStyle = null;
         control.Cursor = System.Windows.Input.Cursors.Hand;
         if (control.ReadLocalValue(Control.FontSizeProperty) == DependencyProperty.UnsetValue) control.FontSize = 12.5;
         string ink = OnAccentColor(Theme.Accent).ToString();
@@ -48,7 +47,6 @@ public static partial class Fluent
                   </Storyboard></BeginStoryboard></Trigger.ExitActions>
                 </Trigger>
                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{{Theme.Accent}}"/></Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{{Theme.Accent}}"/></Trigger>
                 <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>

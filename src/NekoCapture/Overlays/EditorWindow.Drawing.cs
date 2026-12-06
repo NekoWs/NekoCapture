@@ -96,6 +96,11 @@ public sealed partial class EditorWindow
         _rangeCanvas.MouseRightButtonUp += Range_OpenMenu;
         _rangeCanvas.MouseMove += Range_Move;
         _rangeCanvas.MouseLeftButtonUp += Range_Up;
+        _rangeCanvas.LostMouseCapture += (_, _) =>
+        {
+            _timelineDragStart = null;
+            _rangeCanvas.Cursor = Cursors.Hand;
+        };
         _rangeCanvas.SizeChanged += (_, _) => DrawRange();
         _rangeHost = rangeBorder;
     }

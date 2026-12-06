@@ -61,6 +61,7 @@ public sealed partial class SettingsWindow
         Index("record-export", K.Settings.RecordingFormat);
         Index("record-export", K.Common.VideoComponent, K.SettingsNavigation.SearchCodec);
         Index("record-feedback", K.Settings.ShowTheRegionBorderWhile);
+        Index("record-feedback", K.Settings.RecordingIndicator);
         Index("record-feedback", K.Settings.IncludeTheMousePointer);
         Index("theme", K.Settings.AppearanceTheme, K.SettingsNavigation.SearchTheme);
         Index("theme", K.Settings.Language);

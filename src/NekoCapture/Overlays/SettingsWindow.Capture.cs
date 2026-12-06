@@ -241,6 +241,7 @@ public sealed partial class SettingsWindow : Window
             Cursor = Cursors.Hand,
             ToolTip = Loc.T(K.Settings.ClickToHearTheCurrent),
             Focusable = true,
+            FocusVisualStyle = null,
         };
         void DoPreview()
         {

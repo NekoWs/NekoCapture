@@ -76,6 +76,7 @@ public sealed class PinWindow : Window
         Title = "NekoCapture Pin";
         UseLayoutRounding = true;
         Focusable = true;
+        Core.Fluent.ApplyKeyboardFocus(this);
 
         var src = initialBitmap ?? BgraImage.ToSource(frame);
         src.Freeze();

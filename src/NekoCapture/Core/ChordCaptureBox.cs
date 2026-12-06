@@ -63,6 +63,7 @@ public sealed partial class ChordCaptureBox : Border
     public ChordCaptureBox()
     {
         Focusable = true;
+        FocusVisualStyle = null;
         Cursor = Cursors.Hand;
         CornerRadius = new CornerRadius(6);
         BorderThickness = new Thickness(1);

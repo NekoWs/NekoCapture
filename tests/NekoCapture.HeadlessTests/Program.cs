@@ -22,6 +22,7 @@ static partial class Program
             ("editor-workspace-motion", TestEditorWorkspaceMotion),
             ("editor-timeline", TestEditorTimeline),
             ("recording-fps", TestFps),
+            ("record-export", TestRecordExport),
             ("frame-store", TestFrameStore),
             ("capture-history", TestCaptureHistory),
             ("scroll-stitch", TestScrollStitch),

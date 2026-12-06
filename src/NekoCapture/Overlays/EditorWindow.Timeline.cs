@@ -11,6 +11,7 @@ public sealed partial class EditorWindow
 {
     TextBlock? _timeLabel, _trimSummary;
     Button? _speedButton, _resetTrimButton;
+    const double TimelineHandleTop = 7, TimelineHandleWidth = 4, TimelineHandleHeight = 24;
 
     sealed class TimelineSurface : FrameworkElement
     {
@@ -161,25 +162,28 @@ public sealed partial class EditorWindow
         UpdateTimelineStatus();
     }
 
+    double TimelineFrameWidth(double width) => width / (_seq.Frames.Count - 1.0);
+
+    static Rect TimelineHandleBounds(double x, double width) => new(
+        Math.Clamp(x - TimelineHandleWidth / 2, 0, width - TimelineHandleWidth),
+        TimelineHandleTop, TimelineHandleWidth, TimelineHandleHeight);
+
     void PaintTimeline(DrawingContext context)
     {
         double width = _rangeCanvas.ActualWidth;
         if (width < 8 || !MultiFrame) return;
         int count = _seq.Frames.Count;
-        double px = width / (count - 1.0);
-        var accent = new SolidColorBrush(Theme.Accent);
+        double px = TimelineFrameWidth(width);
         var text = Theme.TextDimBrush;
         var track = new SolidColorBrush(Theme.TrackBg);
         var (a, b) = TrimRange;
         double left = a * px, right = b * px;
         context.DrawRoundedRectangle(track, null, new Rect(0, 13, width, 12), 4, 4);
-        if (a > 0 || b < count - 1)
+        bool trimmed = a > 0 || b < count - 1;
+        if (trimmed)
         {
             var selected = new SolidColorBrush(Color.FromArgb(0x45, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B));
             context.DrawRoundedRectangle(selected, null, new Rect(left, 9, Math.Max(1, right - left), 20), 4, 4);
-            var edge = new Pen(accent, 2);
-            context.DrawLine(edge, new Point(Math.Max(1, left), 9), new Point(Math.Max(1, left), 29));
-            context.DrawLine(edge, new Point(Math.Min(width - 1, right), 9), new Point(Math.Min(width - 1, right), 29));
         }
         double tickStep = Math.Max(1, Math.Ceiling(10 / Math.Max(0.001, px)));
         var tickPen = new Pen(Theme.StrokeSoftBrush, 1);
@@ -198,6 +202,9 @@ public sealed partial class EditorWindow
             double x = Math.Clamp(index * px - label.Width / 2, 0, Math.Max(0, width - label.Width));
             context.DrawText(label, new Point(x, 31));
         }
+        var handleBrush = new SolidColorBrush(trimmed ? Theme.Accent : Color.FromArgb(0x80, Theme.Text.R, Theme.Text.G, Theme.Text.B));
+        context.DrawRoundedRectangle(handleBrush, null, TimelineHandleBounds(left, width), 2, 2);
+        context.DrawRoundedRectangle(handleBrush, null, TimelineHandleBounds(right, width), 2, 2);
         double position = Math.Clamp(_index * px, 1, width - 1);
         var head = Theme.TextBrush;
         context.DrawLine(new Pen(head, 1.5), new Point(position, 5), new Point(position, 29));

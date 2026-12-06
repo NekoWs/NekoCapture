@@ -13,8 +13,7 @@ public static partial class Fluent
 
     #region 全局样式：主题化 ToolTip（淡入卡片）+ 细滚动条
 
-    /// <summary>把 ToolTip 与 ScrollBar 的隐式样式写进 <c>Application.Resources</c>（键即类型）。
-    /// 启动时与每次主题切换后都要重跑一次：样式里的颜色是生成时烘死的，不随主题自动更新。</summary>
+    /// <summary>注册 ToolTip、ScrollBar 与键盘焦点样式。主题改变后重新生成使用当前配色的资源。</summary>
     public static void ApplyGlobalStyles()
     {
         var app = Application.Current;
@@ -26,17 +25,24 @@ public static partial class Fluent
         app.Resources[KeyboardFocusResource] = focus;
     }
 
-    private static void ApplyKeyboardFocus(Control control)
+    /// <summary>应用主题焦点描边，保留元素局部指定的焦点样式。</summary>
+    /// <param name="element">由 WPF 处理键盘焦点提示的元素。</param>
+    internal static void ApplyKeyboardFocus(FrameworkElement element)
     {
-        if (control.ReadLocalValue(FrameworkElement.FocusVisualStyleProperty) == DependencyProperty.UnsetValue)
-            control.SetResourceReference(FrameworkElement.FocusVisualStyleProperty, KeyboardFocusResource);
+        if (element.ReadLocalValue(FrameworkElement.FocusVisualStyleProperty) == DependencyProperty.UnsetValue)
+            element.SetResourceReference(FrameworkElement.FocusVisualStyleProperty, KeyboardFocusResource);
     }
+
+    private static void SetKeyboardFocus(Style style) =>
+        style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, new DynamicResourceExtension(KeyboardFocusResource)));
 
     static Style KeyboardFocusStyle() => (Style)System.Windows.Markup.XamlReader.Parse($$"""
         <Style TargetType="Control" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
           <Setter Property="Template"><Setter.Value><ControlTemplate>
-            <Border CornerRadius="9" BorderThickness="1.5" BorderBrush="{{Hex(Theme.Accent)}}"
-                Margin="1" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
+            <Border CornerRadius="8" BorderThickness="1" BorderBrush="{{Hex(Theme.WindowBg)}}"
+                Margin="1" SnapsToDevicePixels="True" IsHitTestVisible="False">
+              <Border CornerRadius="7" BorderThickness="1.5" BorderBrush="{{Hex(Theme.Accent)}}"/>
+            </Border>
           </ControlTemplate></Setter.Value></Setter>
         </Style>
         """);
@@ -189,8 +195,7 @@ public static partial class Fluent
     }
 
     /// <summary>主题化菜单资源字典：ContextMenu / MenuItem / Separator 三套样式。
-    /// 菜单样式不进 <c>Application.Resources</c>（<see cref="ApplyGlobalStyles"/> 只注册 ToolTip 与 ScrollBar），
-    /// 须逐个挂到 <c>ContextMenu.Resources</c>——托盘菜单与贴图右键菜单共用这一份。</summary>
+    /// 托盘菜单与贴图右键菜单都通过 <c>ContextMenu.Resources</c> 使用这些样式。</summary>
     /// <returns>可直接赋给 <c>ContextMenu.Resources</c> 的字典；每次调用重新解析，返回新实例。</returns>
     public static ResourceDictionary MenuResources()
     {
@@ -326,7 +331,9 @@ public static partial class Fluent
               </Style>
             </ResourceDictionary>
             """;
-        return (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(xaml);
+        var resources = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(xaml);
+        SetKeyboardFocus((Style)resources[typeof(MenuItem)]);
+        return resources;
     }
     #endregion
 

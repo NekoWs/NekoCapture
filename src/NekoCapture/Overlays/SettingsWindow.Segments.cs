@@ -31,6 +31,7 @@ public sealed partial class SettingsWindow : Window
             Focusable = true,   // 键盘可达——Tab 聚焦、空格/Enter 切换
             ToolTip = Loc.T(K.Settings.OffKeepsTheSetupBut),
         };
+        Fluent.ApplyKeyboardFocus(track);
         var knob = new Ellipse
         {
             Width = 10,

@@ -126,6 +126,7 @@ public sealed partial class SettingsWindow : Window
                 },
             };
             first = false;
+            Fluent.ApplyKeyboardFocus(seg);
             Fluent.ChipHover(seg);   // 悬停只改底色带过渡，不缩放
             // 主题切换时同步更新三个分段的私有画刷
             _repaint.Add(() =>
@@ -195,6 +196,7 @@ public sealed partial class SettingsWindow : Window
             chip.MouseLeftButtonDown += (_, e) => { ApplyTheme(); e.Handled = true; };
             // 键盘可达——Tab 聚焦、空格/Enter 切换主题（与点击同一路径）
             chip.Focusable = true;
+            chip.FocusVisualStyle = null;
             chip.KeyDown += (_, e) =>
             {
                 if (e.Key is Key.Space or Key.Enter) { ApplyTheme(); e.Handled = true; }

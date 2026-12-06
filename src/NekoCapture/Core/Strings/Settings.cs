@@ -107,7 +107,6 @@ public static partial class K
         public static readonly Str DuringARecordingTheReal = new("settings.duringARecordingTheReal", "标出实际录制区域，边框不进入产物", "Outline the recording region without including the outline in the output.");
         public static readonly Str ComponentConnecting = new("settings.componentConnecting", "正在连接下载源…", "Connecting to download sources…");
         public static readonly Str ComponentDownloading = new("settings.componentDownloading", "下载 {0}% · {1} / {2} MiB · {3}", "Downloading {0}% · {1} / {2} MiB · {3}");
-        public static readonly Str ComponentInstallFailed = new("settings.componentInstallFailed", "安装失败，点击重试", "Installation failed. Click to retry.");
         public static readonly Str FillsTheShadowBandFor = new(
             "settings.fillsTheShadowBandFor",
             "给不支持透明度的格式填充边框与阴影",
@@ -220,6 +219,10 @@ public static partial class K
             "显示上次选区",
             "Show the last selection");
         public static readonly Str ShowTheRegionBorderWhile = new("settings.showTheRegionBorderWhile", "录制范围边框", "Recording outline");
+        /// <summary>录制指示开关名称。</summary>
+        public static readonly Str RecordingIndicator = new("settings.recordingIndicator", "REC 录制指示", "REC indicator");
+        /// <summary>录制指示开关说明。</summary>
+        public static readonly Str RecordingIndicatorHint = new("settings.recordingIndicatorHint", "显示 REC 徽标或录制面板上的红点。", "Show the REC badge or the red dot on the recording panel.");
         public static readonly Str ShowTheResultWindowAfter = new("settings.showTheResultWindowAfter", "OCR 选字预览", "OCR text selection");
         /// <summary>「可调整选区」标题（默认关闭）。</summary>
         public static readonly Str EditableSelection = new("settings.editableSelection", "可调整选区", "Adjustable selection");

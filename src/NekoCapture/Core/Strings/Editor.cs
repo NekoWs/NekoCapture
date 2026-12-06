@@ -48,7 +48,7 @@ public static partial class K
             "Custom stroke width…");
 
         /// <summary>时间轴的定位、选段与还原提示。</summary>
-        public static readonly Str TimelineHint = new("editor.dragToPickARange", "点击或拖动定位 · Shift + 点击选段 · 双击还原", "Click or drag to seek · Shift-click to select · Double-click to reset");
+        public static readonly Str TimelineHint = new("editor.dragToPickARange", "点击或拖动定位 · 拖动端点或 Shift + 点击选段 · 双击还原", "Click or drag to seek · Drag a handle or Shift-click to select · Double-click to reset");
         /// <summary>时间轴菜单中的取消选中命令。</summary>
         public static readonly Str ClearTimelineSelection = new("editor.clearTimelineSelection", "取消选中", "Deselect");
         /// <summary>时间轴的 GIF 剪贴板格式提示。</summary>

@@ -6,7 +6,13 @@ public static partial class K
     /// <summary>MP4 与 WebM 精简组件的可见状态。</summary>
     public static class VideoComponent
     {
-        public static readonly Str NeedsDownload = new("videocomponent.needsDownload", "{0} 组件需下载 · {1} MiB", "Download the {0} component · {1} MiB");
-        public static readonly Str Ready = new("videocomponent.ready", "{0} 组件已就绪", "{0} component ready");
+        /// <summary>组件尚未安装时显示的状态与下载大小。</summary>
+        public static readonly Str NeedsDownload = new("videocomponent.needsDownload", "未安装 · {0} MiB", "Not installed · {0} MiB");
+        /// <summary>组件可用于导出时显示的状态。</summary>
+        public static readonly Str Ready = new("videocomponent.ready", "已就绪", "Ready");
+        /// <summary>组件安装失败时显示的状态。</summary>
+        public static readonly Str InstallFailed = new("videocomponent.installFailed", "安装失败", "Installation failed");
+        /// <summary>组件安装失败后重新下载的操作。</summary>
+        public static readonly Str Retry = new("videocomponent.retry", "重试", "Retry");
     }
 }

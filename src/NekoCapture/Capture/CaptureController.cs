@@ -77,7 +77,7 @@ public sealed partial class CaptureController : IDisposable
         _recBadgeTimer.Tick += (_, _) =>
         {
             _recBadgeTimer!.Stop();
-            if (State == Phase.Capturing) _outline?.StartRecBadge();
+            ShowRecordingBadge();
         };
     }
 
@@ -94,9 +94,11 @@ public sealed partial class CaptureController : IDisposable
         _settings.Changed += () =>
         {
             EnsurePickerShellCurrent();
+            foreach (var session in CaptureSessions()) session.RefreshRecordingFeedback();
             bool on = _settings.Current.AlwaysShowRegionOutline;
             if (on == _outlineOn) return;
             _outlineOn = on;
+            if (State is Phase.Capturing or Phase.Stopping) return;
             if (on) ShowOutlineIfStored(); else HideOutline();
         };
         Theme.Changed += EnsurePickerShellCurrent;
@@ -264,12 +266,14 @@ public sealed partial class CaptureController : IDisposable
     void RetireCaptureOutline()
     {
         _outline?.StopRecBadge();
-        _outline?.SetBorderVisible(true); // 免按住录制的徽标模式复位，别把无边框带给下次
         if (Core.CaptureGuards.OnCaptureFinished(_settings.Current.AlwaysShowRegionOutline, StoredRegion() != null)
             == Core.CaptureGuards.AfterCaptureOutline.KeepPersistent)
             ShowOutlineIfStored();
         else if (_outline != null && _outline.IsVisible)
-            _outline.FadeAway(0.25);
+        {
+            if (_settings.Current.ShowRecordingBorder) _outline.FadeAway(0.25);
+            else _outline.HideSilently();
+        }
     }
 
     /// <summary>为编辑器保留独立帧租约，并在关闭时释放租约及归还焦点。</summary>
@@ -352,6 +356,7 @@ public sealed partial class CaptureController : IDisposable
     {
         if (!_settings.Current.AlwaysShowRegionOutline) return;
         _outline ??= new RegionOutlineWindow();
+        _outline.SetBorderVisible(true);
         _outline.SetRegion(region);
         _outline.ShowNoActivate();
         Trace.Log($"outline: persistent show {region}");
@@ -360,6 +365,7 @@ public sealed partial class CaptureController : IDisposable
     void FlashOutline(RectI region)
     {
         _outline ??= new RegionOutlineWindow();
+        _outline.SetBorderVisible(true);
         _outline.SetRegion(region);
         _outline.ShowNoActivate();
         _outline.Flash();
@@ -373,15 +379,19 @@ public sealed partial class CaptureController : IDisposable
     }
 
     /// <summary>
-    /// 按实际捕获范围显示录制轮廓；描边位于区域外，窗口必须通过 WDA 排除才能显示。
+    /// 按实际捕获范围显示录制反馈；描边位于区域外，自身界面排除沿用 WDA 策略。
     /// </summary>
-    void ShowCaptureScope(RectI region)
+    void ShowCaptureScope(RectI region, bool border = true)
     {
         _outline ??= new RegionOutlineWindow();
+        _outline.SetBorderVisible(border);
         _outline.SetRegion(region);
         _outline.ShowNoActivate();
-        _outline.Flash(); // 起录给一次强调，随后由动画回落常态
-        Trace.Log("recording scope outline shown req=" + region);
+        if (border)
+        {
+            _outline.Flash();
+            Trace.Log("recording scope outline shown req=" + region);
+        }
     }
 
     void CloseEditor()

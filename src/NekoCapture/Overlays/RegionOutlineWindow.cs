@@ -25,6 +25,7 @@ public sealed class RegionOutlineWindow : Window
     private readonly TextBlock _recText;
     private readonly System.Windows.Threading.DispatcherTimer _recTimer;
     private System.Diagnostics.Stopwatch? _recClock;
+    private double _recElapsedSeconds;
 
     /// <summary>
     /// 构造轮廓窗：无边框、点击穿透、不抢焦点、不进任务栏，并在句柄建好而尚未上屏时就打上 WDA 排除标记
@@ -200,9 +201,14 @@ public sealed class RegionOutlineWindow : Window
     }
 
     /// <summary>录制指示徽标：录制进行中由控制器点亮，红点脉冲 + 实时时长。</summary>
-    public void StartRecBadge()
+    public void StartRecBadge() => StartRecBadge(0);
+
+    /// <summary>显示录制徽标并继续显示实际录制时长。</summary>
+    /// <param name="elapsedSeconds">打开徽标时已录制的秒数。</param>
+    internal void StartRecBadge(double elapsedSeconds)
     {
         if (_recBadge.Visibility == Visibility.Visible) { UpdateRecText(); return; }
+        _recElapsedSeconds = elapsedSeconds;
         _recClock = System.Diagnostics.Stopwatch.StartNew();
         UpdateRecText();
         _recTimer.Start();
@@ -233,6 +239,7 @@ public sealed class RegionOutlineWindow : Window
     /// （否则 _recTimer 每 100ms 会把文案覆盖回 REC 计时）。调用方随后强制刷新一帧再进编辑器。</summary>
     public void SetRecProcessing()
     {
+        if (_recBadge.Visibility != Visibility.Visible) return;
         _recTimer?.Stop();
         _recClock = null;
         _recDot.BeginAnimation(OpacityProperty, null);
@@ -243,7 +250,7 @@ public sealed class RegionOutlineWindow : Window
         _recText.Text = Loc.T(K.Capture.Working);
     }
 
-    /// <summary>边框显隐：免按住录制且用户关了「录制边框」时，窗口只挂 REC 徽标不画框。</summary>
+    /// <summary>设置轮廓描边的显隐。</summary>
     /// <param name="visible">是否绘制两物理像素的描边；不影响 REC 徽标。</param>
     public void SetBorderVisible(bool visible)
     {
@@ -254,7 +261,7 @@ public sealed class RegionOutlineWindow : Window
     void UpdateRecText()
     {
         if (_recClock == null) return;
-        double t = _recClock.Elapsed.TotalSeconds;
+        double t = _recElapsedSeconds + _recClock.Elapsed.TotalSeconds;
         _recText.Text = $"REC {(int)(t / 60)}:{t % 60:00.0}";
     }
 

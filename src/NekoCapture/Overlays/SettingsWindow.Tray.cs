@@ -141,6 +141,7 @@ public sealed partial class SettingsWindow
             Cursor = Cursors.Hand, Focusable = true, Child = icon,
             ToolTip = Loc.T(K.Triggers.MenuIcon),
         };
+        Fluent.ApplyKeyboardFocus(button);
         Fluent.ChipHover(button);
         button.MouseLeftButtonUp += (_, e) =>
         {

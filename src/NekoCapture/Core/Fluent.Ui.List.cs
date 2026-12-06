@@ -12,6 +12,7 @@ public static partial class Fluent
     /// <returns>支持键盘和滚动的选择列表。</returns>
     internal static ListBox Ui(ListBox control)
     {
+        ApplyKeyboardFocus(control);
         control.BorderThickness = new Thickness(0);
         control.Background = System.Windows.Media.Brushes.Transparent;
         ScrollViewer.SetCanContentScroll(control, true);

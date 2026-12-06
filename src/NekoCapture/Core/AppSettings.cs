@@ -74,6 +74,9 @@ public sealed class AppSettings
     /// </summary>
     public bool ShowRecordingBorder { get; set; } = true;
 
+    /// <summary>录制期间显示选区内的 REC 徽标与录制面板的红点。</summary>
+    public bool ShowRecordingIndicator { get; set; } = true;
+
     /// <summary>选区优先吸附到光标下的控件。</summary>
     public bool SnapContentArea { get; set; } = false;
 

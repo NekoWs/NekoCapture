@@ -113,6 +113,7 @@ public sealed partial class SettingsWindow : Window
                 ToolTip = Loc.T(PresetLabel(p.Id)),
                 Child = new StackPanel { Children = { bandCard, nameRow } },
             };
+            Fluent.ApplyKeyboardFocus(el);
             el.MouseLeftButtonUp += (_, e) => { ApplyPreset(p); e.Handled = true; };
             el.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { ApplyPreset(p); e.Handled = true; } };
             Fluent.ChipHover(el);
@@ -181,6 +182,7 @@ public sealed partial class SettingsWindow : Window
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Cursor = Cursors.Hand,
             Focusable = true,
+            FocusVisualStyle = null,
             ToolTip = Loc.T(K.Settings.PaletteRestore),
             // 探针认路用：这一块要与卡片同一族，样式靠用例盯着
             Tag = "settings-restore",

@@ -64,6 +64,7 @@ public static partial class Fluent
         b.PreviewMouseLeftButtonDown += (_, _) => AnimateScale(b, 0.9, Motion.PressMs);
         b.MouseUp += (_, _) => AnimateScale(b, 1.08, Motion.SpringMs, Spring(0.7));
         b.MouseLeave += (_, _) => AnimateScale(b, 1, Motion.QuickMs);
+        ApplyKeyboardFocus(b);
         return b;
     }
 
@@ -545,7 +546,7 @@ public static partial class Fluent
     /// <param name="padX">左右内衬（DIP），上下固定 6。</param>
     /// <param name="hoverFade">悬停是否整钮淡出，转交 <see cref="RoundedButtonTemplate"/>。</param>
     /// <returns>可直接上屏的按钮。</returns>
-    public static Button RoundButton(string text, Color bg, Color fg, double padX, bool hoverFade) => new()
+    public static Button RoundButton(string text, Color bg, Color fg, double padX, bool hoverFade) => Ui(new Button
     {
         Content = text,
         FontSize = 12.5,
@@ -553,9 +554,8 @@ public static partial class Fluent
         Background = new SolidColorBrush(bg),
         BorderThickness = new Thickness(0),
         Padding = new Thickness(padX, 6, padX, 6),
-        Cursor = System.Windows.Input.Cursors.Hand,
         Template = RoundedButtonTemplate(hoverFade),
-    };
+    });
     #endregion
 
 }

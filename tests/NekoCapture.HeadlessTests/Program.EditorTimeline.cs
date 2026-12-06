@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
 using NekoCapture.Core;
 using NekoCapture.Overlays;
@@ -29,6 +31,32 @@ static partial class Program
             root.Arrange(new Rect(bounds));
             root.UpdateLayout();
 
+            var timeline = VisualChildren(root).OfType<FrameworkElement>()
+                .Single(view => Equals(view.ToolTip, Loc.T(K.Editor.TimelineHint)));
+            double timelineWidth = timeline.ActualWidth;
+            Require(window.TimelineHandleAt(new Point(2, 18), timelineWidth) == true &&
+                window.TimelineHandleAt(new Point(timelineWidth - 2, 18), timelineWidth) == false &&
+                window.TimelineHandleAt(new Point(timelineWidth / 2, 18), timelineWidth) == null,
+                "The full range must have draggable handles at both ends and a seekable track between them.");
+            CheckTimelineHandleDrawing(timeline, trimmed: false);
+
+            window.DragTimelineHandle(start: true, 3);
+            Require(window.TrimRange == (3, 9), "Dragging the start handle must keep the last frame as the end.");
+            window.DragTimelineHandle(start: false, 7);
+            Require(window.TrimRange == (3, 7), "Dragging the end handle must keep the selected start.");
+            CheckTimelineHandleDrawing(timeline, trimmed: true);
+            window.DragTimelineHandle(start: true, 9);
+            Require(window.TrimRange == (6, 7), "Dragging the start past the end must leave two frames.");
+            window.DragTimelineHandle(start: false, 0);
+            Require(window.TrimRange == (6, 7), "Dragging the end past the start must leave two frames.");
+            Require(window.TimelineHandleAt(new Point(24 * 6 / 9.0, 18), 24) == true &&
+                window.TimelineHandleAt(new Point(24 * 7 / 9.0, 18), 24) == false,
+                "Adjacent handles with overlapping hit areas must both remain draggable.");
+            window.DragTimelineHandle(start: true, 0);
+            window.DragTimelineHandle(start: false, 9);
+            Require(window.TrimRange == (0, 9), "Dragging both handles outward must restore the full range.");
+            CheckTimelineHandleDrawing(timeline, trimmed: false);
+
             window.SeekTimeline(6, extendSelection: false);
             window.SeekTimeline(3, extendSelection: false);
             Require(window.TrimRange == (0, 9), "Seeking while dragging must leave the full range intact.");
@@ -54,7 +82,7 @@ static partial class Program
             Require(window.TrimRange == (0, 9) && !((MenuItem)window.BuildTimelineMenu().Items[0]).IsEnabled,
                 "Clear must restore the full range and disable itself.");
 
-            var image = VisualChildren(root).OfType<Image>().Single(view => view.Source is System.Windows.Media.Imaging.BitmapSource bitmap
+            var image = VisualChildren(root).OfType<Image>().Single(view => view.Source is BitmapSource bitmap
                 && bitmap.PixelWidth == region.W && bitmap.PixelHeight == region.H);
             var preview = (FrameworkElement)image.Parent;
             double width = image.Width;
@@ -64,5 +92,20 @@ static partial class Program
             Require(wheel.Handled && image.Width > width, "A plain wheel event over the preview must zoom in.");
         }
         finally { window.Close(); }
+    }
+
+    static void CheckTimelineHandleDrawing(FrameworkElement timeline, bool trimmed)
+    {
+        timeline.UpdateLayout();
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(timeline.ActualWidth), (int)timeline.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(timeline);
+        var shapes = VisualTreeHelper.GetDrawing(timeline).Children.OfType<GeometryDrawing>()
+            .Where(drawing => drawing.Geometry is RectangleGeometry && drawing.Brush is SolidColorBrush).ToArray();
+        var handles = shapes.Where(drawing => drawing.Geometry.Bounds.Height == 24).ToArray();
+        var neutral = Color.FromArgb(0x80, Theme.Text.R, Theme.Text.G, Theme.Text.B);
+        Require(handles.Length == 2 && handles.All(handle => ((SolidColorBrush)handle.Brush).Color == (trimmed ? Theme.Accent : neutral)),
+            "The track must always draw two handles and use accent color only for a proper subrange.");
+        Require(shapes.Any(drawing => drawing.Geometry.Bounds.Height == 20) == trimmed,
+            "The highlighted band must only appear for a proper subrange.");
     }
 }

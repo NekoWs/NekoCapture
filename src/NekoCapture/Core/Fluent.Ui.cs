@@ -89,6 +89,7 @@ public static partial class Fluent
     /// <returns>使用当前模板并随配色更新的复选框。</returns>
     public static CheckBox Ui(CheckBox control)
     {
+        ApplyKeyboardFocus(control);
         void Paint() => StyleUiCheckBox(control);
         WireUiTheme(control, Paint); return control;
     }

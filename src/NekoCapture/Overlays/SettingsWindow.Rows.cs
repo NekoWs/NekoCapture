@@ -111,6 +111,7 @@ public sealed partial class SettingsWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Focusable = true, // 键盘可达——Tab 聚焦、空格/Enter 切换
         };
+        Fluent.ApplyKeyboardFocus(track);
         var knob = new Ellipse
         {
             Width = 12,
@@ -126,7 +127,7 @@ public sealed partial class SettingsWindow : Window
         Grid.SetColumn(track, 2);
         track.Child = knob;
         bool on = initial;
-        bool focused = false, hovered = false;
+        bool hovered = false;
         setValue = value =>
         {
             on = value;
@@ -144,12 +145,11 @@ public sealed partial class SettingsWindow : Window
         {
             if (e.Key is Key.Space or Key.Enter) { Flip(); e.Handled = true; }
         };
-        // 描边三态：聚焦或开启取 Accent；悬停把 Stroke 的 alpha 提一档（Stroke=0x55 半透明，加亮才看得出来）。
-        // 悬停挂在整行而非轨道：命中区已经扩到整行，反馈范围必须跟着走。
+        // 整行响应悬停；焦点由控件工厂单独绘制。
         void SetStroke()
         {
             Color s = Theme.Stroke;
-            Color t = focused || on ? Theme.Accent
+            Color t = on ? Theme.Accent
                 : hovered ? Color.FromArgb((byte)Math.Min(255, s.A + 0x60), s.R, s.G, s.B)
                 : s;
             var b = new SolidColorBrush(track.BorderBrush is SolidColorBrush cur ? cur.Color : t);
@@ -157,8 +157,6 @@ public sealed partial class SettingsWindow : Window
             b.BeginAnimation(SolidColorBrush.ColorProperty,
                 new ColorAnimation(t, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs))));
         }
-        track.GotKeyboardFocus += (_, _) => { focused = true; SetStroke(); };
-        track.LostKeyboardFocus += (_, _) => { focused = false; SetStroke(); };
         g.MouseEnter += (_, _) => { hovered = true; SetStroke(); };
         g.MouseLeave += (_, _) => { hovered = false; SetStroke(); };
         g.Children.Add(track);
@@ -278,41 +276,80 @@ public sealed partial class SettingsWindow : Window
     FrameworkElement RecordFormatRow()
     {
         var g = ChipRow("video-format", Loc.T(K.Settings.TheFormatTheEditorS), Loc.T(K.Settings.RecordingFormat));
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        Grid.SetColumn(chips, 2);
-        var cur = _settings.Current.RecordFormat;
+        var options = new StackPanel { Orientation = Orientation.Horizontal };
+        var selection = new SelectionHighlight(Orientation.Horizontal, 10);
+        var switcher = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        switcher.Children.Add(selection);
+        switcher.Children.Add(options);
+        var rail = new Border
+        {
+            Background = Theme.ChipBgBrush, CornerRadius = new CornerRadius(10), Padding = new Thickness(2),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = switcher,
+        };
+        Grid.SetColumn(rail, 2);
+        var current = _settings.Current.RecordFormat;
         var opts = new (RecordFormat id, string text, string tip)[]
         {
             (RecordFormat.Gif, "GIF", Loc.T(K.Settings.AnAnimatedImageThatPlays)),
             (RecordFormat.Mp4, "MP4", Loc.T(K.Settings.TheMostCompatibleVideoFormat)),
             (RecordFormat.WebM, "WebM", Loc.T(K.Settings.AnOpenVideoFormatEncoded)),
         };
-        var chipList = new List<(Border chip, RecordFormat id)>();
-        // 边框填充色只在 MP4 下出现：h264 没有透明通道，透明边得拍平到一个颜色才读得出阴影。
-        // 进出场原地拉开空地再放内容，退场滑走收高——页面不跳版。
+        var buttons = new Dictionary<RecordFormat, Button>();
+        // H.264 没有透明通道，只有 MP4 需要设置透明边的填充色。
         var matte = Fluent.Revealable(MatteColorRow());
-        bool matteOpen = cur == RecordFormat.Mp4;
-        if (matteOpen) Fluent.RevealOpen(matte);   // 开窗就选着 MP4：直接摆在展开态，不演入场
+        bool matteOpen = current == RecordFormat.Mp4;
+        if (matteOpen) Fluent.RevealOpen(matte);
         foreach (var (id, text, tip) in opts)
         {
-            RecordFormat captured = id;
-            var chip = Chip(text, tip, captured == cur);
-            chipList.Add((chip, id));
-            void Apply()
+            var button = Fluent.Ui(new Button
             {
-                _settings.Mutate(s => s.RecordFormat = captured);
-                RefreshChips(chipList, captured);
-                bool want = captured == RecordFormat.Mp4;
-                if (want == matteOpen) return;   // 状态没变就别再演一遍
-                matteOpen = want;
-                if (want) Fluent.Reveal(matte);
-                else Fluent.Conceal(matte);
-            }
-            WireChip(chip, Apply);
-            chips.Children.Add(chip);
+                Content = text, ToolTip = tip, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                MinWidth = 52, MinHeight = 28, Padding = new Thickness(9, 3, 9, 3),
+            });
+            button.Click += (_, _) =>
+            {
+                if (_settings.Current.RecordFormat == id) return;
+                _settings.Mutate(s => s.RecordFormat = id);
+                Refresh();
+            };
+            buttons.Add(id, button);
+            options.Children.Add(button);
         }
-        g.Children.Add(chips);
-        _repaint.Add(() => RefreshChips(chipList, _settings.Current.RecordFormat));   // 改配色后选中那颗芯片跟着换色
+
+        void PlaceSelection()
+        {
+            if (!switcher.IsVisible || !buttons.TryGetValue(current, out var target)
+                || target.ActualWidth <= 0 || target.ActualHeight <= 0) return;
+            var origin = target.TranslatePoint(new Point(), switcher);
+            selection.MoveTo(new Rect(origin, target.RenderSize), animate: true);
+        }
+
+        void Refresh()
+        {
+            current = _settings.Current.RecordFormat;
+            Color fill = Fluent.AccentOn(Theme.ChipBg, Theme.IsDark ? 0.34 : 0.24);
+            selection.Fill = new SolidColorBrush(fill);
+            var selectedText = new SolidColorBrush(Fluent.AccentTextOn(fill));
+            foreach (var (id, button) in buttons)
+                button.Foreground = id == current ? selectedText : Theme.TextBrush;
+            PlaceSelection();
+            bool wantMatte = current == RecordFormat.Mp4;
+            if (wantMatte == matteOpen) return;
+            matteOpen = wantMatte;
+            if (wantMatte) Fluent.Reveal(matte);
+            else Fluent.Conceal(matte);
+        }
+
+        switcher.LayoutUpdated += (_, _) => PlaceSelection();
+        switcher.IsVisibleChanged += (_, _) =>
+        {
+            if (switcher.IsVisible) PlaceSelection();
+            else selection.MoveTo(Rect.Empty, animate: false);
+        };
+        g.Children.Add(rail);
+        _repaint.Add(Refresh);
+        Refresh();
         var wrap = new StackPanel();
         wrap.Children.Add(g);
         wrap.Children.Add(matte);
@@ -342,6 +379,7 @@ public sealed partial class SettingsWindow : Window
             ToolTip = Loc.T(K.Settings.ClickToPickTheFillColor),
         };
         Grid.SetColumn(chip, 2);
+        Fluent.ApplyKeyboardFocus(chip);
         Fluent.ChipHover(chip);   // 悬停只改底色带过渡，不缩放
         void Open()
         {
@@ -492,9 +530,8 @@ public sealed partial class SettingsWindow : Window
         Fluent.ChipHover(chip);
         chip.MouseLeftButtonDown += (_, e) => { apply(); e.Handled = true; };
         chip.Focusable = true;
+        Fluent.ApplyKeyboardFocus(chip);
         chip.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { apply(); e.Handled = true; } };
-        chip.GotKeyboardFocus += (_, _) => { chip.BorderBrush = Theme.AccentBrush; chip.BorderThickness = new Thickness(1); };
-        chip.LostKeyboardFocus += (_, _) => { chip.BorderThickness = new Thickness(0); };
     }
 
     /// <summary>按新的选中项刷新整行芯片的选中态配色。</summary>

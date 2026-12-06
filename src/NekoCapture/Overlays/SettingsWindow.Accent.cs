@@ -51,6 +51,7 @@ public sealed partial class SettingsWindow : Window
             Padding = new Thickness(1),
             Cursor = Cursors.Hand,
             Focusable = true,
+            FocusVisualStyle = null,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
             // 探针认路用：版面审计要确认强调色的入口摆在「配色」页上，而不是只存在于代码里

@@ -29,6 +29,7 @@ internal sealed class OcrImageView : FrameworkElement
     internal OcrImageView(OcrOutcome document)
     {
         _document = document; Focusable = true; Cursor = Cursors.IBeam;
+        Fluent.ApplyKeyboardFocus(this);
         HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Center;
         _rotations = new RotateTransform[document.Lines.Count];
         _lines = new TextLine[document.Lines.Count];

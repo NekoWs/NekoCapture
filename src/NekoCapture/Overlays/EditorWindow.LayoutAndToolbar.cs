@@ -27,7 +27,7 @@ public sealed partial class EditorWindow : Window
             };
             var bd = new Border
             {
-                Child = inner, Focusable = true,
+                Child = inner, Focusable = true, FocusVisualStyle = null,
                 // 26 见方：22 的命中区低于 24 的目标尺寸下限，选色这种要点准的动作尤其吃力。
                 // 色点跟着从 14 长到 16，选中环才继续贴着色点而不是浮在一圈空白外。
                 Width = 26,
@@ -157,6 +157,7 @@ public sealed partial class EditorWindow : Window
                 Cursor = Cursors.Hand, ToolTip = Loc.F(K.Editor.RecentColor, hex),
             };
             Fluent.ChipHover(bd);
+            Fluent.ApplyKeyboardFocus(bd);
             string h = hex;
             bd.MouseLeftButtonDown += (sender2, e2) =>
             {

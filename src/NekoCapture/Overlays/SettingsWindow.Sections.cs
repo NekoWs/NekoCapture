@@ -128,6 +128,8 @@ public sealed partial class SettingsWindow
     {
         panel.Children.Add(ToggleRow("outline", Loc.T(K.Settings.ShowTheRegionBorderWhile), Loc.T(K.Settings.DuringARecordingTheReal),
             _settings.Current.ShowRecordingBorder, v => _settings.Mutate(s => s.ShowRecordingBorder = v)));
+        panel.Children.Add(ToggleRow("video", Loc.T(K.Settings.RecordingIndicator), Loc.T(K.Settings.RecordingIndicatorHint),
+            _settings.Current.ShowRecordingIndicator, value => _settings.Mutate(settings => settings.ShowRecordingIndicator = value)));
         panel.Children.Add(ToggleRow("pointer", Loc.T(K.Settings.IncludeTheMousePointer), Loc.T(K.Settings.TheCursorAppears),
             _settings.Current.RecordIncludeCursor, v => _settings.Mutate(s => s.RecordIncludeCursor = v)));
 

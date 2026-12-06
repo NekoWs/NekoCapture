@@ -118,6 +118,7 @@ public sealed partial class SettingsWindow
         _paletteParts.Add(part);
         if (edge) return;
         element.Focusable = true; element.Cursor = Cursors.Hand;
+        element.FocusVisualStyle = null;
         element.Tag = "palette-part:" + key;
         System.Windows.Automation.AutomationProperties.SetName(element, Loc.T(key == "Accent" ? K.Settings.Accent : TokenLabel(key)));
         element.GotKeyboardFocus += (_, _) => SelectPalettePart(part);

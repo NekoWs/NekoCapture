@@ -47,10 +47,11 @@ public static partial class Fluent
         c.Foreground = Theme.TextBrush;
         c.Background = Theme.CardBgBrush;
         c.BorderBrush = Theme.StrokeFieldBrush;
+        c.FocusVisualStyle = null;
         // 可编辑的那种：文本框占满左列，箭头是一枚只负责开关弹层的按钮。
         // 文本框自己不带底色与描边，圆角与描边由外层这一圈画，聚焦时整圈转强调色。
         string content = editable
-            ? $@"<Grid Grid.Column=""0"" ClipToBounds=""True""><TextBox x:Name=""PART_EditableTextBox"" Background=""Transparent"" BorderThickness=""0""
+            ? $@"<Grid Grid.Column=""0"" ClipToBounds=""True""><TextBox x:Name=""PART_EditableTextBox"" Background=""Transparent"" BorderThickness=""0"" FocusVisualStyle=""{{x:Null}}""
         Foreground=""{hexText}"" CaretBrush=""{hexAccent}"" FontSize=""12.5"" Height=""28""
         Padding=""7,0,0,0"" VerticalContentAlignment=""Center"" Typography.NumeralAlignment=""Tabular""/>
         <Canvas x:Name=""numberRoll"" IsHitTestVisible=""False"" Visibility=""Collapsed""/></Grid>"
@@ -109,7 +110,7 @@ public static partial class Fluent
         }
         WireCombo(c);
         // 条目：透明底 + 悬停高亮；选中底 = accent 实心，前景按 accent 明度自适应（亮 accent→黑字、暗 accent→白字）。
-        c.Resources[typeof(ComboBoxItem)] = (Style)XamlReader.Parse(
+        var itemStyle = (Style)XamlReader.Parse(
             $@"<Style TargetType=""ComboBoxItem"" xmlns=""{XamlPres}"" xmlns:x=""{XamlX}"">
   <Setter Property=""Foreground"" Value=""{hexText}""/>
   <Setter Property=""Padding"" Value=""9,7""/>
@@ -131,6 +132,8 @@ public static partial class Fluent
     </Setter.Value>
   </Setter>
 </Style>");
+        SetKeyboardFocus(itemStyle);
+        c.Resources[typeof(ComboBoxItem)] = itemStyle;
     }
 
     /// <summary>已接入弹层动画与内容宽度同步的下拉框。</summary>

@@ -1,7 +1,5 @@
 using System.Windows.Controls;
 using NekoCapture.Core;
-using NekoCapture.Encoding;
-using NekoCapture.Services;
 
 namespace NekoCapture.Overlays;
 
@@ -119,11 +117,7 @@ public sealed partial class SettingsWindow
         Page("record-export", "record-start", "record", K.SettingsNavigation.Export, K.SettingsNavigation.ExportHint, "export", 3, p =>
         {
             p.Children.Add(RecordFormatRow()); Cardify(p);
-            p.Children.Add(SectionHeader(Loc.T(K.Common.VideoComponent)));
-            p.Children.Add(UiNote(Loc.T(K.Common.VideoComponentDescription)));
-            foreach (var format in new[] { VideoFormat.Mp4, VideoFormat.WebM })
-                p.Children.Add(VideoComponentRow(VideoComponentInstall.For(format)));
-            Cardify(p);
+            p.Children.Add(VideoComponentsCard());
             p.Children.Add(SettingsPageEntry("files"));
         });
         Page("record-feedback", "record-start", "record", K.SettingsNavigation.RecordFeedback, K.SettingsNavigation.RecordFeedbackHint, "video", 3, BuildRecordingFeedback);

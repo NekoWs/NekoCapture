@@ -21,6 +21,7 @@ static partial class Program
         var defaults = JsonSerializer.Deserialize<AppSettings>("{}")!;
         Require(defaults.RecordFormat == RecordFormat.WebM && defaults.FollowMonitorRefresh,
             "Missing recording settings must use WebM and follow the display refresh rate.");
+        Require(defaults.ShowRecordingIndicator, "A profile missing the REC setting must retain the indicator.");
         var settings = new SettingsService();
         Require(Path.GetFullPath(SettingsService.FilePath) == Path.Combine(_output, "profile", "settings.json"),
             "Settings must be written to the isolated test profile.");
@@ -33,12 +34,15 @@ static partial class Program
             value.Fps = 60;
             value.FollowMonitorRefresh = false;
             value.RecordFormat = RecordFormat.Gif;
+            value.ShowRecordingIndicator = false;
         });
         var restored = new SettingsService().Current;
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
             "Settings changed after writing and reloading the profile.");
         Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh,
             "Explicit recording format and frame-rate choices must survive defaults and reloading.");
+        Require(!restored.ShowRecordingIndicator && restored.ShowRecordingBorder,
+            "The REC indicator and outline settings must be independently persisted.");
 
         restored.Gestures.TriggerRevision = 1;
         RemoveHistory(restored.Gestures.Bindings, restored.Gestures.Graph);

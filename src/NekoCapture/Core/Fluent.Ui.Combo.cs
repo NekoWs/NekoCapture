@@ -10,7 +10,6 @@ public static partial class Fluent
     /// <returns>已接入弹层、选中文字滚动、数字滚轮与配色更新的下拉框。</returns>
     public static ComboBox Ui(ComboBox control)
     {
-        ApplyKeyboardFocus(control);
         void Paint() { if (control.IsEditable) StyleComboEditable(control); else StyleCombo(control); }
         WireUiTheme(control, Paint);
         return control;
