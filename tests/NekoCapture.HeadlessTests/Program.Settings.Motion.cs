@@ -96,7 +96,7 @@ static partial class Program
                 Arrange();
                 double startHeight = heading.ActualHeight;
                 double startBody = BodyTop();
-                var tabIndicator = VisualChildren(root).OfType<SelectionHighlight>().Single();
+                var tabIndicator = VisualChildren(TabRail(K.About.Title)).OfType<SelectionHighlight>().Single();
                 AwaitFrame(() => tabIndicator.IsLoaded && !tabIndicator.Bounds.IsEmpty);
                 var initialTab = tabIndicator.Bounds;
 
@@ -170,7 +170,7 @@ static partial class Program
                     .All(button => button.TranslatePoint(new Point(button.ActualWidth, 0), root).X <= root.ActualWidth),
                     "Wrapped tabs must stay inside a narrow settings window.");
                 CaptureSettingsMotionFrame(root, scroller, language);
-                var tabTrack = (Border)((FrameworkElement)tabIndicator.Parent).Parent;
+                var tabTrack = TabRail(K.SettingsNavigation.Selection);
                 double wrappedHeight = tabTrack.ActualHeight;
                 Arrange(1000);
                 Require(tabTrack.ActualHeight < wrappedHeight,
@@ -178,6 +178,38 @@ static partial class Program
                 Arrange();
                 Require(Math.Abs(tabTrack.ActualHeight - wrappedHeight) < 0.5,
                     "The tab strip must reserve enough room when settings narrows again.");
+
+                var tabLayers = (Grid)tabTrack.Parent;
+                var tabHost = (Border)tabLayers.Parent;
+                double captureHeight = tabHost.Height;
+                Click(Nav("about"));
+                var aboutTrack = TabRail(K.SettingsNavigation.Project);
+                Require(tabLayers.Children.Contains(tabTrack) && tabLayers.Children.Contains(aboutTrack)
+                    && !tabTrack.IsHitTestVisible && aboutTrack.IsHitTestVisible
+                    && tabTrack.Opacity > 0.99 && aboutTrack.Opacity < 0.01
+                    && Math.Abs(tabHost.Height - captureHeight) < 0.5,
+                    "A group switch must keep the outgoing rail visible and activate the incoming buttons immediately.");
+                AwaitFrame(() => tabTrack.Opacity is > 0 and < 1 && aboutTrack.Opacity is > 0 and < 1
+                    && tabHost.Height < captureHeight - 0.5);
+                double captureOpacity = tabTrack.Opacity;
+                double aboutOpacity = aboutTrack.Opacity;
+                double switchingHeight = tabHost.Height;
+                Click(Nav("capture"));
+                Require(ReferenceEquals(TabRail(K.SettingsNavigation.Selection), tabTrack) && !aboutTrack.IsHitTestVisible
+                    && Math.Abs(tabTrack.Opacity - captureOpacity) < 0.001 && Math.Abs(aboutTrack.Opacity - aboutOpacity) < 0.001
+                    && Math.Abs(tabHost.Height - switchingHeight) < 0.5,
+                    "Reversing groups must reuse both rails and continue from their current opacity and strip height.");
+                AwaitFrame(() => tabLayers.Children.Count == 1 && tabLayers.Children.Contains(tabTrack)
+                    && tabTrack.Opacity == 1 && Math.Abs(tabHost.Height - captureHeight) < 0.5);
+
+                Click(Nav("overview"));
+                Require(tabLayers.Children.Contains(tabTrack) && tabTrack.IsVisible && !tabTrack.IsHitTestVisible
+                    && tabTrack.Opacity > 0.99 && Math.Abs(tabHost.Height - captureHeight) < 0.5,
+                    "A page without tabs must leave the outgoing rail visible while the strip closes.");
+                AwaitFrame(() => tabTrack.Opacity is > 0 and < 1 && tabHost.Height > 0 && tabHost.Height < captureHeight - 0.5);
+                AwaitFrame(() => tabLayers.Children.Count == 0 && tabHost.Visibility == Visibility.Collapsed);
+
+                Click(Nav("capture"));
                 Click(Nav("about"));
                 Click(Nav("overview"));
                 Require(selection.Visibility == Visibility.Collapsed && Body("project").Visibility == Visibility.Collapsed
@@ -197,7 +229,8 @@ static partial class Program
                 Button Nav(string id) => VisualChildren(root).OfType<Button>().Single(button => Equals(button.Tag, id));
 
                 Button Tab(Str name) => VisualChildren(root).OfType<Button>().Single(button =>
-                    Equals(button.Tag, "settings-tab") && AutomationProperties.GetName(button) == Loc.T(name));
+                    Equals(button.Tag, "settings-tab") && button.IsHitTestVisible && AutomationProperties.GetName(button) == Loc.T(name));
+                Border TabRail(Str name) => (Border)((FrameworkElement)((FrameworkElement)Tab(name).Parent).Parent).Parent;
 
                 StackPanel Body(string id) => VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, id));
 

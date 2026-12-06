@@ -42,7 +42,7 @@ public sealed partial class SettingsWindow
         if (IsDetailPage(id)) _settingsTrail.AddRange(CanonicalSettingsPath(id));
         else _settingsLastTab[page.Root] = id;
         _currentSettingsPage = id; _cat = page.Category;
-        if (_settingsTabChips.Count > 0 && ReferenceEquals(SettingsTabIds(), _settingsTabIds))
+        if (_settingsTabGroup is { } group && ReferenceEquals(SettingsTabIds(), group.Ids))
         {
             PaintSettingsTabs(animate);
             PlaceTabIndicator(animate);
