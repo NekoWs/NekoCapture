@@ -39,7 +39,9 @@ static partial class Program
                 AwaitFrame(() => root.IsLoaded);
                 var label = VisualChildren(root).OfType<TextBlock>().Single(text =>
                     AutomationProperties.GetHeadingLevel(text) == AutomationHeadingLevel.Level1);
-                var headingHost = (Border)((FrameworkElement)((FrameworkElement)label.Parent).Parent).Parent;
+                var titleLayer = (Grid)label.Parent;
+                var titleDrawing = VisualChildren(titleLayer).OfType<DrawingVisual>().Single();
+                var headingHost = (Border)((FrameworkElement)((FrameworkElement)titleLayer.Parent).Parent).Parent;
                 var scroller = VisualChildren(root).OfType<ScrollViewer>()
                     .Single(viewer => AutomationProperties.GetAutomationId(viewer) == "SettingsContent");
                 double BodyTop() => scroller.TranslatePoint(new Point(), root).Y;
@@ -48,12 +50,19 @@ static partial class Program
                 Click(Nav("about"));
                 Require(overview.Visibility == Visibility.Collapsed && label.Text == Loc.T(K.About.Title),
                     "The destination must replace the previous page without waiting for an exit animation.");
-                Arrange();
                 var body = Body("about");
-                Require(body.Visibility == Visibility.Visible && body.Opacity >= 0.81 && body.IsHitTestVisible
-                    && body.RenderTransform.Value.IsIdentity && label.Opacity == 1,
-                    "The new body must be readable and interactive in place on the first frame.");
-                AwaitFrame(() => body.Opacity == 1 && !headingHost.HasAnimatedProperties);
+                var modules = body.Children.OfType<FrameworkElement>().ToArray();
+                Require(body.Visibility == Visibility.Visible && body.IsHitTestVisible && body.RenderTransform.Value.IsIdentity
+                    && modules.All(module => module.Opacity >= 0.69 && module.Opacity < 1),
+                    "The new body must be readable in place on the first frame, with its modules entering.");
+                Require(label.Opacity == 0 && titleDrawing.Drawing.Children.OfType<DrawingGroup>().Count() >= 2
+                    && titleDrawing.Drawing.Children.OfType<DrawingGroup>().All(glyph => glyph.Opacity >= 0.73),
+                    "The title must enter in readable layers while keeping the actual label available.");
+                Arrange();
+                AwaitFrame(() => modules[0].Opacity > modules[^1].Opacity + 0.015);
+                CaptureSettingsMotionFrame(root, scroller, language, "settings-page-entrance");
+                AwaitFrame(() => label.Opacity == 1 && modules.All(module => module.Opacity == 1)
+                    && !headingHost.HasAnimatedProperties);
                 Arrange();
                 double startHeight = headingHost.ActualHeight;
                 double startBody = BodyTop();
@@ -80,8 +89,9 @@ static partial class Program
                 Rect current = tabIndicator.Bounds;
                 Click(Tab(K.SettingsNavigation.Project));
                 Require(tabIndicator.Bounds == current && label.Text == Loc.T(K.SettingsNavigation.Project)
-                    && Body("project").Opacity >= 0.81, "A rapid reversal must keep the selection continuous and show the latest page.");
-                AwaitFrame(() => Body("project").Opacity == 1 && !headingHost.HasAnimatedProperties);
+                    && Body("project").Visibility == Visibility.Visible,
+                    "A rapid reversal must keep the selection continuous and show the latest page.");
+                AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
                 AwaitFrame(() => !tabIndicator.IsMoving);
                 Rect projectTab = tabIndicator.Bounds;
                 Require(!projectTab.IsEmpty && projectTab != initialTab,
@@ -93,7 +103,8 @@ static partial class Program
 
                 Click(Nav("capture"));
                 Arrange();
-                AwaitFrame(() => Body("selection").Opacity == 1 && !headingHost.HasAnimatedProperties);
+                AwaitFrame(() => label.Opacity == 1 && Body("selection").Children.OfType<FrameworkElement>().All(module => module.Opacity == 1)
+                    && !headingHost.HasAnimatedProperties);
                 Arrange();
                 Require(VisualChildren(root).OfType<Button>().Where(button => Equals(button.Tag, "settings-tab"))
                     .All(button => button.TranslatePoint(new Point(button.ActualWidth, 0), root).X <= root.ActualWidth),
@@ -260,7 +271,8 @@ static partial class Program
         finally { window.Close(); }
     }
 
-    private static void CaptureSettingsMotionFrame(FrameworkElement root, ScrollViewer scroller, string language)
+    private static void CaptureSettingsMotionFrame(FrameworkElement root, ScrollViewer scroller, string language,
+        string name = "settings-tabs")
     {
         var bitmap = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(root);
@@ -268,7 +280,7 @@ static partial class Program
         var header = new CroppedBitmap(bitmap, new Int32Rect(x, 42, bitmap.PixelWidth - x, 245));
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(header));
-        using var stream = System.IO.File.Create(System.IO.Path.Combine(_output, $"settings-tabs-{language}.png"));
+        using var stream = System.IO.File.Create(System.IO.Path.Combine(_output, $"{name}-{language}.png"));
         encoder.Save(stream);
     }
 

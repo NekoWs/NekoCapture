@@ -27,6 +27,12 @@ public static partial class Fluent
         public const int NumberRollMs = 420;
         /// <summary>相邻数位开始滚动的间隔。</summary>
         public const int NumberStaggerMs = 24;
+        /// <summary>页签底色移动的时长。</summary>
+        public const int TabSelectionMs = 175;
+        /// <summary>页面单个内容层的入场时长。</summary>
+        public const int PageEntranceMs = 215;
+        /// <summary>页面首末内容层开始淡入的最大间隔。</summary>
+        public const int PageStaggerMs = 36;
         public const int EnterMs = 190;      // 弹出层/浮层入场
         public const int EditorEnterMs = 240; // 编辑器入场（大表面稍慢半拍）
         public const int ExitMs = 150;       // 退场（比入场快 = 更干脆）

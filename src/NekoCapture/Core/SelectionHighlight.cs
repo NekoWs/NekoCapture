@@ -49,11 +49,10 @@ internal sealed class SelectionHighlight : FrameworkElement
         }
 
         SetValue(BoundsProperty, from);
-        var slide = new RectAnimation(from, destination, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-            FillBehavior = FillBehavior.HoldEnd
-        };
+        var slide = new RectAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
+        slide.KeyFrames.Add(new DiscreteRectKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        slide.KeyFrames.Add(new SplineRectKeyFrame(destination,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(Fluent.Motion.TabSelectionMs)), Fluent.NavigationSpline()));
         _motion = slide;
         slide.Completed += (_, _) =>
         {

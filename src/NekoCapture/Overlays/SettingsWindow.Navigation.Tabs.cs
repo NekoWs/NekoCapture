@@ -121,7 +121,7 @@ public sealed partial class SettingsWindow
         }
         host.Visibility = Visibility.Visible;
         host.Height = from;
-        var grow = SettingsMotion(from, target, SettingsEnterTime);
+        var grow = Fluent.NavigationMotion(from, target, Fluent.Motion.TabSelectionMs);
         grow.FillBehavior = FillBehavior.HoldEnd;
         grow.Completed += (_, _) =>
         {

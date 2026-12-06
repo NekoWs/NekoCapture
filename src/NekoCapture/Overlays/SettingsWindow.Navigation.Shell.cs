@@ -19,6 +19,7 @@ public sealed partial class SettingsWindow
     private Border _settingsHeadingHost = null!;
     private Grid _settingsHeading = null!;
     private TextBlock _settingsHeader = null!;
+    private SettingsTitleVisual _settingsTitleVisual = null!;
     private TextBlock _settingsSummary = null!;
     private Button _settingsAddBehavior = null!;
     private WrapPanel _settingsCrumbs = null!;
@@ -81,8 +82,10 @@ public sealed partial class SettingsWindow
         System.Windows.Automation.AutomationProperties.SetHeadingLevel(_settingsHeader, System.Windows.Automation.AutomationHeadingLevel.Level1);
         _settingsSummary = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush,
             Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap };
+        _settingsTitleVisual = new SettingsTitleVisual(_settingsHeader);
+        var titleLayer = new Grid { Children = { _settingsHeader, _settingsTitleVisual } };
         var headingText = new StackPanel();
-        headingText.Children.Add(_settingsHeader); headingText.Children.Add(_settingsSummary);
+        headingText.Children.Add(titleLayer); headingText.Children.Add(_settingsSummary);
         _settingsHeading = new Grid { VerticalAlignment = VerticalAlignment.Top };
         _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition());
         _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

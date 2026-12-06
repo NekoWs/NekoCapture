@@ -15,7 +15,7 @@ public sealed partial class SettingsWindow
         int generation = ++_settingsHeadingGeneration;
         var host = _settingsHeadingHost;
         double from = double.IsFinite(host.Height) ? host.Height : host.ActualHeight;
-        RefreshSettingsPageTitle();
+        RefreshSettingsPageTitle(animate);
         _settingsSummary.Text = IsDetailPage(target.Id) || target.Id is "hotkeys" or "behaviors"
             ? "" : Loc.T(target.Summary);
         _settingsSummary.Visibility = _settingsSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -37,7 +37,7 @@ public sealed partial class SettingsWindow
         }
         host.BeginAnimation(HeightProperty, null);
         host.Height = from;
-        var height = SettingsMotion(from, to, SettingsEnterTime);
+        var height = Fluent.NavigationMotion(from, to, Fluent.Motion.PageEntranceMs);
         height.FillBehavior = FillBehavior.HoldEnd;
         height.Completed += (_, _) =>
         {
@@ -68,8 +68,8 @@ public sealed partial class SettingsWindow
         double targetHeight = visible ? _settingsCrumbs.DesiredSize.Height : 0;
         _settingsCrumbs.MinHeight = Math.Max(0, targetHeight - _settingsCrumbs.Margin.Top - _settingsCrumbs.Margin.Bottom);
         _settingsCrumbHost.Height = fromHeight;
-        var height = new DoubleAnimation(fromHeight, targetHeight, SettingsEnterTime)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var height = Fluent.NavigationMotion(fromHeight, targetHeight, Fluent.Motion.PageEntranceMs);
+        height.FillBehavior = FillBehavior.HoldEnd;
         height.Completed += (_, _) =>
         {
             if (generation != _settingsCrumbGeneration) return;
@@ -80,7 +80,6 @@ public sealed partial class SettingsWindow
         };
         _settingsCrumbHost.BeginAnimation(HeightProperty, height);
         if (!visible) { _settingsCrumbs.Opacity = 0; return; }
-        _settingsCrumbs.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1,
-            TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
+        Fluent.FadeTabContent(_settingsCrumbs, animate: true);
     }
 }

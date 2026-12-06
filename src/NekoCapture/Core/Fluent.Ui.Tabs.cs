@@ -61,23 +61,43 @@ public static partial class Fluent
         }
     }
 
-    /// <summary>新内容立即可见并短促淡入，保持布局与输入位置。</summary>
+    /// <summary>建立前段响应及时、尾段平滑减速的导航曲线。</summary>
+    /// <returns>每条动画独立使用的曲线。</returns>
+    internal static KeySpline NavigationSpline() => new(0.22, 0.60, 0.32, 1.0);
+
+    /// <summary>建立可错峰开始、首帧已有可见值的导航动画。</summary>
+    /// <param name="from">初始值。</param>
+    /// <param name="to">目标值。</param>
+    /// <param name="durationMs">数值变化时长，单位为毫秒。</param>
+    /// <param name="delayMs">开始变化前保留初值的时长，单位为毫秒。</param>
+    /// <returns>带非线性缓动的数值动画。</returns>
+    internal static DoubleAnimationUsingKeyFrames NavigationMotion(double from, double to, int durationMs, double delayMs = 0)
+    {
+        var motion = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        if (delayMs > 0)
+            motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs))));
+        motion.KeyFrames.Add(new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs + durationMs)),
+            NavigationSpline()));
+        return motion;
+    }
+
+    /// <summary>内容从可读的首帧淡入，保持布局与输入位置。</summary>
     /// <param name="content">已装配好的页签内容。</param>
     /// <param name="animate">是否播放切换反馈。</param>
-    internal static void FadeTabContent(FrameworkElement content, bool animate)
+    /// <param name="delayMs">在入场序列中错开的时间，单位为毫秒。</param>
+    /// <param name="initialOpacity">入场首帧相对常态的透明度。</param>
+    /// <returns>本次淡入的时钟；未播放时返回 null。</returns>
+    internal static AnimationClock? FadeTabContent(FrameworkElement content, bool animate, double delayMs = 0, double initialOpacity = 0.78)
     {
         double current = content.Opacity;
         content.BeginAnimation(UIElement.OpacityProperty, null);
-        if (!animate || !SystemParameters.ClientAreaAnimation) return;
+        if (!animate || !SystemParameters.ClientAreaAnimation) return null;
         double opacity = content.Opacity;
-        double from = current < opacity ? current : opacity * 0.82;
-        var fade = new DoubleAnimation(from, opacity, TimeSpan.FromMilliseconds(Motion.QuickMs))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-            FillBehavior = FillBehavior.Stop,
-        };
-        var clock = fade.CreateClock();
+        double from = current < opacity ? current : opacity * initialOpacity;
+        var clock = NavigationMotion(from, opacity, Motion.PageEntranceMs, delayMs).CreateClock();
         content.ApplyAnimationClock(UIElement.OpacityProperty, clock);
         clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+        return clock;
     }
 }

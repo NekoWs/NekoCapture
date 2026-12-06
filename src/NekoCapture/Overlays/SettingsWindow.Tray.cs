@@ -14,8 +14,6 @@ public sealed partial class SettingsWindow
     /// <summary>菜单行的标记前缀：拖动排序按它从视觉顺序反查绑定。</summary>
     private const string TrayRowTag = "settings-tray-item:";
 
-    /// <summary>菜单行逐项入场的间隔：一行接一行弹，整列走完仍落在一次页入场之内。</summary>
-
     private StackPanel? _trayMenuList;
     private Popup? _trayIconPopup;
 
@@ -34,7 +32,6 @@ public sealed partial class SettingsWindow
         var add = TriggerAddButton(K.Triggers.AddMenuItem, "settings-tray-add", AddTrayMenuItem);
         add.Margin = new Thickness(0, 6, 0, 0);
         menu.Children.Add(add);
-        // 这张卡片自带入场：行要逐枚弹出，整块再叠一层逐项入场会一起淡出来，看不出逐项
         var card = SettingsCard(menu);
         panel.Children.Add(card);
         RenderTrayMenu();
