@@ -121,7 +121,7 @@ internal static class ResidentBridge
         {
             SourceTicks = File.Exists(SettingsService.FilePath) ? File.GetLastWriteTimeUtc(SettingsService.FilePath).Ticks : 0,
             Enabled = value.Gestures.Enabled,
-            TraySingle = clicks.Single, TrayDouble = clicks.Double, TrayEquivalent = clicks.Equivalent,
+            TraySingle = clicks.Single, TrayDouble = clicks.Double,
             Inputs = value.Gestures.ToBindings().Select(binding => new ResidentInput
             {
                 Id = binding.Id, Key = binding.Chord.Key, Mods = (int)binding.Chord.Mods, Trigger = (int)binding.Trigger,

@@ -121,6 +121,7 @@ public static class BehaviorPresets
         }
         TrayDefaults.Seed(scheme.Bindings, scheme.Graph);
         SeedHistory(scheme.Bindings, scheme.Graph);
+        TrayDefaults.SeedSettings(scheme.Bindings, scheme.Graph);
         return scheme;
     }
 

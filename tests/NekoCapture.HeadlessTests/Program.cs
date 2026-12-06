@@ -13,6 +13,7 @@ static partial class Program
             ("trigger-hold", TestHold),
             ("recording-route", TestRecordingRoute),
             ("behavior-presets", TestPresets),
+            ("tray-clicks", TestTrayClicks),
             ("behavior-events", TestBehaviorEvents),
             ("settings-storage", TestSettingsStorage),
             ("settings-disclosure", TestSettingsDisclosure),

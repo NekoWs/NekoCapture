@@ -18,7 +18,7 @@ public sealed partial class GestureConfig
     }
 
     /// <summary>当前触发目录版本。</summary>
-    internal const int CurrentTriggerRevision = 2;
+    internal const int CurrentTriggerRevision = 3;
 
     /// <summary>触发目录的数据版本，用于一次性加入默认入口。</summary>
     public int TriggerRevision { get; set; }
@@ -64,10 +64,17 @@ public sealed partial class GestureConfig
             if (CustomScheme is { } saved) TrayDefaults.Seed(saved.Bindings, saved.Graph);
             TriggerRevision = 1; changed = true;
         }
-        if (TriggerRevision < CurrentTriggerRevision)
+        if (TriggerRevision < 2)
         {
             BehaviorPresets.SeedHistory(Bindings, Graph);
             if (CustomScheme is { } saved) BehaviorPresets.SeedHistory(saved.Bindings, saved.Graph);
+            TriggerRevision = 2;
+            changed = true;
+        }
+        if (TriggerRevision < 3)
+        {
+            TrayDefaults.SeedSettings(Bindings, Graph);
+            if (CustomScheme is { } saved) TrayDefaults.SeedSettings(saved.Bindings, saved.Graph);
             TriggerRevision = CurrentTriggerRevision;
             changed = true;
         }

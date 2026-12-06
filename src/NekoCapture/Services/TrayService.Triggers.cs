@@ -18,7 +18,7 @@ public sealed partial class TrayService
     private void RefreshTrayClicks()
     {
         var clicks = TriggerExecution.TrayClicks(_host.Settings.Current.Gestures);
-        _trayClicks.Configure(clicks.Single, clicks.Double, clicks.Equivalent);
+        _trayClicks.Configure(clicks.Single, clicks.Double);
         _trayClickTimer.Interval = TimeSpan.FromMilliseconds(System.Windows.Forms.SystemInformation.DoubleClickTime);
         if (!_trayClicks.Pending) _trayClickTimer.Stop();
     }

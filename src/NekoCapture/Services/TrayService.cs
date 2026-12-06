@@ -35,6 +35,10 @@ public sealed partial class TrayService : IDisposable
             Text = "NekoCapture",
         };
         InitializeTrayClicks();
+        _icon.MouseDown += (_, e) =>
+        {
+            if (e.Button == WinForms.MouseButtons.Left && e.Clicks == 1) Dispatch(_trayClicks.Press);
+        };
         _icon.MouseUp += (_, e) =>
         {
             if (e.Button == WinForms.MouseButtons.Left) Dispatch(TrayRelease);

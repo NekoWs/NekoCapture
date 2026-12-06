@@ -105,6 +105,8 @@ static partial class Program
         var saved = BehaviorPresets.Create(BehaviorPresets.Single);
         config.CustomScheme = saved;
         config.TriggerRevision = 1;
+        RestoreLegacyTrayClick(config.Bindings, config.Graph);
+        RestoreLegacyTrayClick(saved.Bindings, saved.Graph);
         RemoveHistory(config.Bindings, config.Graph);
         RemoveHistory(saved.Bindings, saved.Graph);
         Require(config.Migrate(), "An older preset must acquire the history shortcut.");
@@ -150,6 +152,14 @@ static partial class Program
         Require(extraChord.Migrate()
             && extraChord.Bindings.Single(binding => binding.Id == BehaviorPresets.History).Chord.Length == 0,
             "When every candidate chord is assigned, the new trigger must remain available for key assignment.");
+    }
+
+    static void RestoreLegacyTrayClick(List<GestureBindingDto> bindings, BehaviorGraph graph)
+    {
+        var settings = graph.Flow(TrayDefaults.Settings)!;
+        graph.Nodes.RemoveAll(node => settings.Steps.Contains(node.Id));
+        graph.Flows.Remove(settings);
+        bindings.Single(binding => binding.Source == TriggerSources.TrayClick).EntryId = TrayDefaults.Capture;
     }
 
     static void RemoveHistory(List<GestureBindingDto> bindings, BehaviorGraph graph)

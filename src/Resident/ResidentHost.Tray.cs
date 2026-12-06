@@ -9,14 +9,15 @@ internal sealed partial class ResidentHost
 
     private void ConfigureTrayClicks(ResidentManifest manifest)
     {
-        _trayClicks.Configure(manifest.TraySingle, manifest.TrayDouble, manifest.TrayEquivalent);
+        _trayClicks.Configure(manifest.TraySingle, manifest.TrayDouble);
         if (!_trayClicks.Pending) KillTimer(_window, 2);
     }
 
     private void TrayEvent(uint message)
     {
         string trigger = "";
-        if (message == 0x0202)
+        if (message == 0x0201) _trayClicks.Press();
+        else if (message == 0x0202)
         {
             trigger = _trayClicks.Release();
             if (_trayClicks.Pending) SetTimer(_window, 2, GetDoubleClickTime(), IntPtr.Zero);
