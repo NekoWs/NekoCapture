@@ -277,6 +277,8 @@ public sealed partial class CaptureController : IDisposable
     void DispatchStill(CapturedFrame f, RectI reg, string device, bool windowCapture = false, RunContext? context = null)
     {
         _lastStill.Set(f, reg, device, windowCapture);
+        if (_settings.Current.ScreenshotHistoryEnabled && _products.History is { } history)
+            _ = history.AddStill(f, windowCapture);
         SaveService.MaybeSavePng(f);
         if (_settings.Current.CaptureSound) CaptureSound.Play(_settings.Current.CustomSoundPath);
         if (_settings.Current.AlwaysShowRegionOutline) ShowOutline(reg);

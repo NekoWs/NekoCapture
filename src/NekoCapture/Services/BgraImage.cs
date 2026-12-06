@@ -95,16 +95,30 @@ public static partial class BgraImage
             for (int i = 3; i < src.Length; i += 4) if (src[i] != 255) { anyAlpha = true; break; }
             if (!anyAlpha) return f;
         }
-        var dst = new byte[src.Length];
-        for (int i = 0; i < src.Length; i += 4)
-        {
-            double a = src[i + 3] / 255.0;
-            dst[i] = (byte)(src[i] * a + b * (1 - a));
-            dst[i + 1] = (byte)(src[i + 1] * a + g * (1 - a));
-            dst[i + 2] = (byte)(src[i + 2] * a + r * (1 - a));
-            dst[i + 3] = 255;
-        }
+        var dst = GC.AllocateUninitializedArray<byte>(src.Length);
+        FlattenPixels(src, dst, r, g, b);
         return new CapturedFrame { Bgra = dst, W = f.W, H = f.H, TimeMs = f.TimeMs };
+    }
+
+    /// <summary>将 BGRA 像素合成到纯色底，允许独占缓冲就地写回。</summary>
+    /// <param name="source">源像素。</param>
+    /// <param name="destination">等长输出缓冲，可以与源缓冲相同。</param>
+    /// <param name="r">底色红通道。</param>
+    /// <param name="g">底色绿通道。</param>
+    /// <param name="b">底色蓝通道。</param>
+    internal static void FlattenPixels(ReadOnlySpan<byte> source, Span<byte> destination, byte r, byte g, byte b)
+    {
+        source.CopyTo(destination);
+        for (int i = 0; i < source.Length; i += 4)
+        {
+            byte alpha = source[i + 3];
+            if (alpha == 255) continue;
+            int remaining = 255 - alpha;
+            destination[i] = (byte)((source[i] * alpha + b * remaining) / 255);
+            destination[i + 1] = (byte)((source[i + 1] * alpha + g * remaining) / 255);
+            destination[i + 2] = (byte)((source[i + 2] * alpha + r * remaining) / 255);
+            destination[i + 3] = 255;
+        }
     }
 
     /// <summary>从帧里裁出 (x,y,w,h) 子矩形（越界自动钳进画布；裁空返回 null）。逐行拷贝。

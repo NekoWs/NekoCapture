@@ -86,6 +86,7 @@ public sealed partial class CaptureController : IDisposable
     /// </summary>
     public void Initialize()
     {
+        InitializeCaptureHistory();
         _outlineOn = _settings.Current.AlwaysShowRegionOutline;
         if (_outlineOn) ShowOutlineIfStored();
         // 开关的可见副作用必须在拨动瞬间生效：开→立刻显示已存范围轮廓，关→立刻收起。
@@ -428,6 +429,8 @@ public sealed partial class CaptureController : IDisposable
         RestoreAutoCursor();
         if (_ownsProducts)
         {
+            _settings.Changed -= RefreshCaptureHistoryLimits;
+            _products.HistoryWindow?.CloseImmediately();
             _lastStill.Clear();
             if (_lastSequence != null) ReleaseFrames(_lastSequence.Frames);
             _lastSequence = null;

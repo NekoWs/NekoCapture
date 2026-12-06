@@ -62,6 +62,8 @@ public static class GestureActions
     public const string CopyLast = "copy.clipboard";
     public const string SettingsOpen = "settings.open";
     public const string HelpOpen = "help.open";
+    /// <summary>显示捕获历史窗口。</summary>
+    public const string OpenHistory = "history.open";
     /// <summary>隐藏模式开关并只选择区域。</summary>
     public const string SelectOnly = "select.only";
     /// <summary>读取有效的已存选区。</summary>
@@ -97,6 +99,7 @@ public static class GestureActions
         new(CopyLast, K.Actions.CopyLastLabel, K.Actions.CopyLastDesc),
         new(SettingsOpen, K.Actions.SettingsOpenLabel, K.Actions.SettingsOpenDesc),
         new(HelpOpen, K.Actions.HelpOpenLabel, K.Actions.HelpOpenDesc),
+        new(OpenHistory, K.Actions.OpenHistoryLabel, K.Actions.OpenHistoryDesc),
         new(SelectOnly, K.Behaviors.SelectOnly, K.Behaviors.SelectOnlyDesc),
         new(RequireStored, K.Behaviors.StoredRequired, K.Behaviors.StoredRequiredDesc),
         new(ClearRegion, K.Behaviors.ClearRegion, K.Behaviors.ClearRegionDesc),

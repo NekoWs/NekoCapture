@@ -1,6 +1,5 @@
 using System.IO;
 using System.Diagnostics;
-using Trace = NekoCapture.Core.Trace;
 using System.Runtime.InteropServices;
 using System.Windows;
 using NekoCapture.Capture;
@@ -12,6 +11,8 @@ namespace NekoCapture.Encoding;
 /// <summary>独立 STA 进程执行系统剪贴板调用，不创建窗口、托盘或快捷键服务。</summary>
 internal static class ClipboardWorker
 {
+    private const int ClipboardCannotOpen = unchecked((int)0x800401D0);
+
     /// <summary>在 STA 启动线程读取单次请求并写回结果。</summary>
     /// <param name="parentId">启动本进程的主体进程标识。</param>
     /// <returns>协议完成时为零，负载或系统调用异常时为一。</returns>
@@ -19,45 +20,92 @@ internal static class ClipboardWorker
     {
         using var input = new BinaryReader(Console.OpenStandardInput());
         using var output = new BinaryWriter(Console.OpenStandardOutput());
+        string stage = "startup";
         try
         {
             using var parent = Process.GetProcessById(parentId);
             parent.Exited += (_, _) => Environment.Exit(1);
             parent.EnableRaisingEvents = true;
             if (parent.HasExited) return 1;
+            output.Write(ClipboardWire.Ok);
+            output.Flush();
+            stage = "request";
             if (input.ReadInt32() != ClipboardWire.Magic) throw new InvalidDataException("Invalid clipboard request");
             byte operation = input.ReadByte();
             if (operation == ClipboardWire.ReadImage)
             {
-                CapturedFrame? frame = null;
-                bool found = Retry(() => { frame = BgraImage.FromSource(Clipboard.GetImage()); });
-                output.Write(found && frame != null);
-                if (found && frame != null) ClipboardWire.WriteFrame(output, frame);
+                stage = "read image";
+                var frame = BgraImage.FromSource(Clipboard.GetImage());
+                output.Write(ClipboardWire.Ok);
+                output.Write(frame != null);
+                if (frame != null) ClipboardWire.WriteFrame(output, frame);
             }
-            else output.Write(Write(operation, input));
+            else
+            {
+                stage = "prepare data";
+                var data = Prepare(operation, input);
+                output.Write(ClipboardWire.Ok);
+                output.Flush();
+                stage = "await commit";
+                if (input.ReadByte() != ClipboardWire.Commit) throw new InvalidDataException("Invalid clipboard commit");
+                if (parent.HasExited) return 1;
+
+                // WPF 各自重试发布与持久化，暂时无法打开时仅重试当前阶段。
+                stage = "set clipboard";
+                RetryBusy(() => Clipboard.SetDataObject(data, copy: false));
+                // 保留 WPF 给剪贴板监听器处理更新通知的间隔。
+                Thread.Sleep(10);
+                stage = "flush clipboard";
+                RetryBusy(() =>
+                {
+                    if (!Clipboard.IsCurrent(data)) throw new InvalidOperationException("Clipboard ownership changed before flush");
+                    Clipboard.Flush();
+                });
+                output.Write(ClipboardWire.Ok);
+            }
             output.Flush();
             return 0;
         }
         catch (Exception error)
         {
-            Trace.Log($"clipboard worker: {error}");
+            try
+            {
+                output.Write(ClipboardWire.Error);
+                output.Write(stage);
+                output.Write(error.HResult);
+                output.Write(error.GetType().Name);
+                output.Flush();
+            }
+            catch (IOException) { }
             return 1;
         }
     }
 
-    static bool Write(byte operation, BinaryReader input)
+    /// <summary>剪贴板暂时无法打开时再尝试一次当前操作。</summary>
+    /// <param name="action">只执行同一个剪贴板访问阶段的操作。</param>
+    internal static void RetryBusy(Action action)
+    {
+        try { action(); }
+        catch (ExternalException error) when (error.HResult == ClipboardCannotOpen)
+        {
+            Thread.Sleep(80);
+            action();
+        }
+    }
+
+    static DataObject Prepare(byte operation, BinaryReader input)
     {
         if (operation == ClipboardWire.Text)
         {
-            string text = input.ReadString();
-            return Retry(() => Clipboard.SetText(text));
+            var data = new DataObject();
+            data.SetData(DataFormats.UnicodeText, input.ReadString(), autoConvert: false);
+            return data;
         }
         if (operation == ClipboardWire.Image)
         {
             bool alpha = input.ReadBoolean();
             var frame = ClipboardWire.ReadFrame(input);
-            var data = ClipboardService.BuildFrameDataObject(frame, alpha);
-            return Retry(() => Clipboard.SetDataObject(data, true));
+            return ClipboardService.BuildFrameDataObject(frame, alpha);
         }
         if (operation == ClipboardWire.Capture)
         {
@@ -71,19 +119,8 @@ internal static class ClipboardWorker
             File.WriteAllBytes(path, bytes);
             var bounds = new RectI(0, 0, frame.W, frame.H);
             var sequence = new CapturedSequence { Frames = new[] { frame }, Region = bounds, MonitorBounds = bounds };
-            var data = ClipboardService.BuildDataObject(sequence, bytes, 0, path);
-            return Retry(() => Clipboard.SetDataObject(data, true));
+            return ClipboardService.BuildDataObject(sequence, bytes, 0, path);
         }
         throw new InvalidDataException("Unknown clipboard operation");
-    }
-
-    static bool Retry(Action action)
-    {
-        for (int attempt = 0; attempt < 6; attempt++)
-        {
-            try { action(); return true; }
-            catch (COMException) { if (attempt < 5) Thread.Sleep(80); }
-        }
-        return false;
     }
 }

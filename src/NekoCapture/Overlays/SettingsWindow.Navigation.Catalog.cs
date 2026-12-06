@@ -107,6 +107,8 @@ public sealed partial class SettingsWindow
                 _settings.Current.AutoSaveCopy, v => _settings.Mutate(s => s.AutoSaveCopy = v)));
             p.Children.Add(PathRow()); Cardify(p);
         });
+        Page("screenshot-history", "selection", "capture", K.Common.ScreenshotHistory, K.SettingsNavigation.ScreenshotHistoryHint,
+            "capture", 2, BuildScreenshotHistorySettings);
         Page("record-start", null, "record", K.Common.RecordStartLabel, K.SettingsNavigation.RecordStartHint, "start-recording", 3, p =>
         {
             p.Children.Add(ToggleRow("start-recording", Loc.T(K.Settings.StartRecordingAfterSelecting), Loc.T(K.Settings.StartRecordingAfterSelectingTip),
@@ -125,6 +127,8 @@ public sealed partial class SettingsWindow
             p.Children.Add(SettingsPageEntry("files"));
         });
         Page("record-feedback", "record-start", "record", K.SettingsNavigation.RecordFeedback, K.SettingsNavigation.RecordFeedbackHint, "video", 3, BuildRecordingFeedback);
+        Page("recording-history", "record-start", "record", K.Common.RecordingHistory, K.SettingsNavigation.RecordingHistoryHint,
+            "video", 3, BuildRecordingHistorySettings);
         Page("theme", null, "appearance", K.SettingsNavigation.Theme, K.SettingsNavigation.ThemeHint, "sun", 7, p =>
         { p.Children.Add(ThemeRow()); p.Children.Add(LanguageRow()); Cardify(p); });
         Page("palette", "theme", "appearance", K.Common.Palette, K.SettingsNavigation.PaletteHint, "palette", 8, BuildPalette);

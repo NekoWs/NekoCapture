@@ -104,7 +104,7 @@ public sealed partial class GestureConfig
     {
         var scheme = BehaviorPresets.Create(BehaviorPresets.Dual);
         return new GestureConfig { Bindings = scheme.Bindings, Graph = scheme.Graph, GraphRevision = 1,
-            ChainRevision = CurrentChainRevision, TriggerRevision = 1, Seeded = true, ActivePreset = BehaviorPresets.Dual };
+            ChainRevision = CurrentChainRevision, TriggerRevision = CurrentTriggerRevision, Seeded = true, ActivePreset = BehaviorPresets.Dual };
     }
 
     /// <summary>当前动作链存储版本。</summary>

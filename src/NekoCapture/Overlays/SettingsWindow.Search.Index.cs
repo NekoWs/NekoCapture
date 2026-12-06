@@ -52,6 +52,8 @@ public sealed partial class SettingsWindow
         Index("pin", K.Settings.PinSnapping, K.SettingsNavigation.SearchPin, K.SettingsNavigation.SearchSnap);
         Index("files", K.Settings.AutoSaveACopy, K.SettingsNavigation.SearchFiles);
         Index("files", K.SettingsNavigation.Files, K.SettingsNavigation.SearchFiles);
+        Index("screenshot-history", K.Settings.CaptureHistoryLimit);
+        Index("recording-history", K.Settings.CaptureHistoryLimit);
         Index("record-start", K.Settings.StartRecordingAfterSelecting);
         Index("record-quality", K.Settings.RecordingFrameRate, K.SettingsNavigation.SearchQuality);
         Index("record-quality", K.Settings.RecordAtFullMonitorRefresh, K.SettingsNavigation.SearchQuality);

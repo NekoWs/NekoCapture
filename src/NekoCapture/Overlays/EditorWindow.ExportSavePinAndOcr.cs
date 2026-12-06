@@ -43,7 +43,7 @@ public sealed partial class EditorWindow : Window
                 }
             }
             if (_userClosed) return;
-            if (gif != null) SaveService.MaybeSaveArtifact(seq, gif);
+            SaveService.MaybeSaveArtifact(seq, gif);
             PublishOutput(seq);
             Fluent.CloseWithFade(this);
         });
@@ -183,23 +183,6 @@ public sealed partial class EditorWindow : Window
             { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
         }
     }
-
-    static List<int> ComputeDelays(IReadOnlyList<CapturedFrame> frames, int fps)
-    {
-        int defaultDelay = 1000 / fps;
-        var delays = new List<int>(frames.Count);
-        double total = frames.Count > 0 ? FrameMetadata.TimeAt(frames, frames.Count - 1) : 0;
-        for (int i = 0; i < frames.Count; i++)
-        {
-            double t0 = FrameMetadata.TimeAt(frames, i);
-            double t1 = i + 1 < frames.Count ? FrameMetadata.TimeAt(frames, i + 1) : total;
-            int d = (int)(t1 - t0);
-            // 环形缓冲丢帧会造成巨大时间洞；洞两侧用默认间隔，避免播放停顿
-            delays.Add(d > 0 && d < 250 ? Math.Clamp(d, 10, 200) : defaultDelay);
-        }
-        return delays;
-    }
-
 
     /// <summary>生成胶片条——小窗问「抽多少帧 / 每 N 帧取一次」（参数记忆），
     /// 确定后按时间轴裁剪范围取子集、折算裁剪与标注（与导出同口径），后台烘焙抽样帧，

@@ -307,6 +307,8 @@ public sealed partial class CaptureController
                 SettingsWindow.ShowOrFocus(); return true;
             case GestureActions.HelpOpen:
                 HelpWindow.ShowOrFocus(); return true;
+            case GestureActions.OpenHistory:
+                return await ShowCaptureHistoryAsync();
             default:
                 return false;
         }

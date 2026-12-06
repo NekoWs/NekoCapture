@@ -86,7 +86,78 @@ static partial class Program
             string[] expected = id == BehaviorPresets.Separate ? [GestureActions.SelectOnly]
                 : [GestureActions.Select, GestureActions.GrabStill, GestureActions.NotifyToast];
             Require(ok && calls.SequenceEqual(expected), $"Unexpected default capture actions in {id}.");
+            var history = scheme.Bindings.Single(binding => binding.Id == BehaviorPresets.History);
+            calls.Clear();
+            ok = BehaviorRunner.RunAsync(scheme.Graph, history.EntryId, node =>
+            {
+                calls.Add(node.Action);
+                return Task.FromResult(BehaviorPorts.Done);
+            }).GetAwaiter().GetResult();
+            Require(ok && calls.SequenceEqual(new[] { GestureActions.OpenHistory })
+                && history.Chord == BehaviorPresets.HistoryChord, $"Invalid history shortcut in {id}.");
         }
+        TestHistoryShortcutMigration();
+    }
+
+    static void TestHistoryShortcutMigration()
+    {
+        var config = GestureConfig.CreateCurrentDefaults();
+        var saved = BehaviorPresets.Create(BehaviorPresets.Single);
+        config.CustomScheme = saved;
+        config.TriggerRevision = 1;
+        RemoveHistory(config.Bindings, config.Graph);
+        RemoveHistory(saved.Bindings, saved.Graph);
+        Require(config.Migrate(), "An older preset must acquire the history shortcut.");
+        config.NormalizePreset();
+        Require(config.ActivePreset == BehaviorPresets.Dual, "Adding history must preserve an untouched built-in preset.");
+        Require(saved.Bindings.Any(binding => binding.Id == BehaviorPresets.History), "A saved custom scheme also needs history.");
+        Require(!config.Migrate(), "History shortcut migration must report changes once.");
+
+        var customized = new GestureConfig { Enabled = false, TriggerRevision = 1 };
+        var occupied = new GestureBindingDto
+        {
+            Id = "user.shortcut", Chord = "shift+alt+control+h", Trigger = nameof(TriggerKind.Hold), Enabled = false,
+            Actions = [GestureActions.HelpOpen],
+        };
+        customized.Bindings.Add(occupied);
+        Require(customized.Migrate(), "An older customized scheme must acquire the history shortcut.");
+        var history = customized.Bindings.Single(binding => binding.Id == BehaviorPresets.History);
+        Require(history.Chord == BehaviorPresets.AlternateHistoryChord && !customized.Enabled
+            && occupied.Chord == "shift+alt+control+h" && !occupied.Enabled,
+            "An occupied chord must be preserved, even for a disabled binding with a different trigger kind.");
+        RemoveHistory(customized.Bindings, customized.Graph);
+        Require(!customized.Migrate() && customized.Bindings.Count == 1,
+            "A removed history shortcut must stay removed.");
+        customized.TriggerRevision = 1;
+        customized.Bindings.Clear();
+        Require(customized.Migrate() && customized.Bindings.Single().Id == BehaviorPresets.History,
+            "An older scheme with no shortcuts must also receive the new history shortcut.");
+
+        var full = new GestureConfig { TriggerRevision = 1 };
+        while (full.Graph.Flows.Count < BehaviorGraph.MaxFlows) full.Graph.Flows.Add(new BehaviorFlow());
+        Require(full.Migrate() && full.Graph.IsValid() && full.Bindings.Count == 0,
+            "Migration must preserve a valid graph whose flow list is full.");
+
+        var extraChord = new GestureConfig { TriggerRevision = 1, Bindings = [occupied,
+            new GestureBindingDto { Id = "user.alternate", Chord = BehaviorPresets.AlternateHistoryChord }] };
+        Require(extraChord.Migrate()
+            && extraChord.Bindings.Single(binding => binding.Id == BehaviorPresets.History).Chord == "Ctrl+Alt+Shift+J",
+            "When both preferred chords are already assigned, another free candidate must be selected.");
+        RemoveHistory(extraChord.Bindings, extraChord.Graph);
+        foreach (string key in new[] { "J", "L", "Y" })
+            extraChord.Bindings.Add(new GestureBindingDto { Id = "user." + key, Chord = "Ctrl+Alt+Shift+" + key });
+        extraChord.TriggerRevision = 1;
+        Require(extraChord.Migrate()
+            && extraChord.Bindings.Single(binding => binding.Id == BehaviorPresets.History).Chord.Length == 0,
+            "When every candidate chord is assigned, the new trigger must remain available for key assignment.");
+    }
+
+    static void RemoveHistory(List<GestureBindingDto> bindings, BehaviorGraph graph)
+    {
+        var flow = graph.Flow(BehaviorPresets.History)!;
+        graph.Nodes.RemoveAll(node => flow.Steps.Contains(node.Id));
+        graph.Flows.Remove(flow);
+        bindings.RemoveAll(binding => binding.Id == BehaviorPresets.History);
     }
 
     static void TestBehaviorEvents()

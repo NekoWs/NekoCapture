@@ -230,19 +230,21 @@ public sealed partial class SettingsWindow : Window
     static IEnumerable<GestureAction> ActionCatalog() =>
         GestureActions.All;
 
-    /// <summary>触发的名字：用户写过就是他的原文；没写过时，出厂那两条按界面语言取自己的名字，
-    /// 用户新建的取「新配置」。名字是用户数据，他改过之后就固定成他写下的那串，语言切换动不了它。</summary>
+    /// <summary>优先显示用户名称，其余按来源、行为和方案取当前语言的名称。</summary>
     /// <param name="b">这条绑定。</param>
     /// <returns>显示名。</returns>
     string HotkeyDisplayName(GestureBindingDto b)
     {
         if (!string.IsNullOrWhiteSpace(b.Name)) return b.Name;
+        var config = _settings.Current.Gestures;
         if (b.Source != TriggerSources.Keyboard)
         {
-            if (_settings.Current.Gestures.Graph.Flow(b.EntryId) is { } flow)
-                return _settings.Current.Gestures.FlowName(flow);
+            if (config.Graph.Flow(b.EntryId) is { } flow) return config.FlowName(flow);
             return Loc.T(TriggerSources.Label(b.Source));
         }
+        if (config.Graph.Flow(b.EntryId)?.Steps is [string nodeId]
+            && config.Graph.Node(nodeId)?.Action == GestureActions.OpenHistory)
+            return Loc.T(K.Actions.OpenHistoryLabel);
         return b.Id switch
         {
             "default.capture" => Loc.T(K.Common.Capture),

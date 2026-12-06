@@ -48,6 +48,10 @@ public static partial class K
         public static readonly Str PinHint = new("settingsnavigation.pinHint", "窗口吸附与贴图设置", "Snapping and pinned image preferences");
         public static readonly Str Files = new("settingsnavigation.files", "保存与文件", "Saving and files");
         public static readonly Str FilesHint = new("settingsnavigation.filesHint", "保存方式与保存位置", "Saving preferences and file locations");
+        /// <summary>截图历史分页的说明。</summary>
+        public static readonly Str ScreenshotHistoryHint = new("settingsnavigation.screenshotHistoryHint", "截图历史的收集与保留设置", "Collection and retention of screenshots");
+        /// <summary>录制历史分页的说明。</summary>
+        public static readonly Str RecordingHistoryHint = new("settingsnavigation.recordingHistoryHint", "录制历史的收集与保留设置", "Collection and retention of recordings");
         public static readonly Str SharedFiles = new("settingsnavigation.sharedFiles", "以下设置同时用于截图与录制", "These settings apply to both screenshots and recordings");
         public static readonly Str RecordStartHint = new("settingsnavigation.recordStartHint", "开始方式与确认操作", "Start behavior and confirmation");
         public static readonly Str Quality = new("settingsnavigation.quality", "画面与帧率", "Picture and frame rate");

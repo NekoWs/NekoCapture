@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -88,7 +87,10 @@ public static class VideoEncoder
     /// <param name="frames">待编码帧。</param>
     /// <param name="ct">在扫描中检查的取消令牌。</param>
     /// <returns>true = 任一抽样帧有 alpha 不满的像素。</returns>
-    public static bool CarriesAlpha(IReadOnlyList<CapturedFrame> frames, CancellationToken ct = default)
+    public static bool CarriesAlpha(IReadOnlyList<CapturedFrame> frames, CancellationToken ct = default) =>
+        CarriesAlpha(frames, null, ct);
+
+    private static bool CarriesAlpha(IReadOnlyList<CapturedFrame> frames, byte[]? buffer, CancellationToken ct)
     {
         if (frames.Count == 0) return false;
         ReadOnlySpan<int> samples = frames.Count switch
@@ -99,7 +101,10 @@ public static class VideoEncoder
         };
         foreach (int index in samples)
         {
-            var bgra = BakedFrameList.Read(frames, index, ct).Bgra;
+            ct.ThrowIfCancellationRequested();
+            var bgra = buffer != null && TryReadDirect(frames, index, buffer)
+                ? buffer
+                : BakedFrameList.Read(frames, index, ct).Bgra;
             for (int o = 3; o < bgra.Length; o += 4)
             {
                 if ((o & 16383) == 3) ct.ThrowIfCancellationRequested();
@@ -109,11 +114,8 @@ public static class VideoEncoder
         return false;
     }
 
-    /// <summary>拼 ffmpeg 命令行（纯函数）。rawvideo BGRA 从 stdin 进，按 fmt 选编码器。
-    /// yuv420p 要求宽高为偶数，而用户选区可能是奇数（如 641×401）→ 奇数时插一条向下取偶的 scale
-    /// 滤镜（641→640、401→400），否则 libx264/vp9 直接报 "width not divisible by 2" 编码失败。
-    /// VP9 默认用 libvpx 的 good 质量档（cpu-used 0），4K 下只有个位数 fps；这里用 realtime 档并开
-    /// row-mt，让 4K 导出从「等几分钟」回到秒级——CRF 不变，画质差异在屏幕录制上不可辨。</summary>
+    /// <summary>构造 FFmpeg 命令行，标准输入为 BGRA。4:2:0 输出把奇数尺寸缩至偶数，单像素维度补到 2。
+    /// VP9 使用实时档和行级并行以提高屏幕录制的导出速度。</summary>
     /// <param name="w">输入帧宽（像素），奇数时触发补偶 scale 滤镜。</param>
     /// <param name="h">输入帧高（像素），奇数时同样触发。</param>
     /// <param name="fps">帧率，按 "0.###" 且不变文化格式化，避免区域小数点变成逗号。</param>
@@ -136,11 +138,12 @@ public static class VideoEncoder
                 ? "-c:v libvpx-vp9 -pix_fmt yuva420p -auto-alt-ref 0 -b:v 0 -crf 40 -row-mt 1 -cpu-used 8 -deadline realtime -threads 8"
                 : "-c:v libvpx-vp9 -pix_fmt yuv420p -b:v 0 -crf 40 -row-mt 1 -cpu-used 8 -deadline realtime -threads 8";
         string vf = (w % 2 != 0 || h % 2 != 0)
-            ? " -vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\""
+            ? $" -vf scale={Math.Max(2, w & ~1)}:{Math.Max(2, h & ~1)}"
             : "";
         // 2 线程对 ultrafast 的 4K 反而比不限线程快（帧内并行度低，多线程只多抢 CPU）
         string threads = fmt == VideoFormat.Mp4 ? " -threads 2" : "";
-        return $"-hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s {w}x{h} -framerate {fpsS} -i pipe:0{vf} {codec}{threads} \"{outPath}\"";
+        string muxer = fmt == VideoFormat.Mp4 ? "mp4" : "webm";
+        return $"-hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s {w}x{h} -framerate {fpsS} -i pipe:0{vf} {codec}{threads} -f {muxer} \"{outPath}\"";
     }
 
     /// <summary>
@@ -170,11 +173,17 @@ public static class VideoEncoder
         var first = FrameMetadata.At(frames, 0);
         int w = first.W, h = first.H;
         if (w <= 0 || h <= 0) throw new ArgumentException($"bad size {w}x{h}");
+        int frameBytes = checked(w * h * 4);
         fps = Math.Clamp(fps, 1, 240);
 
-        bool hasAlpha = CarriesAlpha(frames, ct);
+        ct.ThrowIfCancellationRequested();
+        bool inspectAlpha = fmt == VideoFormat.WebM || matte.HasValue;
+        byte[]? sampleBuffer = inspectAlpha && IsDirect(frames)
+            ? GC.AllocateUninitializedArray<byte>(frameBytes)
+            : null;
+        bool hasAlpha = inspectAlpha && CarriesAlpha(frames, sampleBuffer, ct);
         bool alpha = fmt == VideoFormat.WebM && hasAlpha;
-        bool flatten = fmt == VideoFormat.Mp4 && hasAlpha && matte is { } mt;
+        bool flatten = fmt == VideoFormat.Mp4 && hasAlpha && matte.HasValue;
 
         bool mediaFoundation = fmt == VideoFormat.Mp4 && FfmpegCapabilities.UsesMediaFoundation(ffmpegPath);
         var psi = new ProcessStartInfo(ffmpegPath, BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation))
@@ -198,7 +207,16 @@ public static class VideoEncoder
             // 先挂上 stderr 异步读取：ffmpeg 写日志时若 stderr 缓冲满会阻塞，与 stdin 写互锁 → 死锁。
             Task<string> errTask = p.StandardError.ReadToEndAsync();
 
-            Feed(frames, p.StandardInput.BaseStream, flatten ? matte : null, w * 4 * h, progress, ct);
+            var input = p.StandardInput.BaseStream;
+            try
+            {
+                Feed(frames, input, flatten ? matte : null, frameBytes, progress, ct, sampleBuffer);
+                input.Close();
+            }
+            catch (IOException) when (!ct.IsCancellationRequested && p.WaitForExit(1000) && p.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"ffmpeg 退出码 {p.ExitCode}：{Tail(errTask.GetAwaiter().GetResult())}");
+            }
 
             if (!p.WaitForExit(120000))
                 throw new TimeoutException("ffmpeg 未在 120s 内退出");
@@ -211,184 +229,95 @@ public static class VideoEncoder
         }
         catch
         {
-            try { if (p is { HasExited: false }) p.Kill(entireProcessTree: true); } catch { }
-            try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
+            try
+            {
+                if (p is { HasExited: false })
+                {
+                    p.Kill(entireProcessTree: true);
+                    p.WaitForExit(2000);
+                }
+            }
+            catch { }
+            if (p != null) try { File.Delete(outPath); } catch { }
             ct.ThrowIfCancellationRequested();
             throw;
         }
         finally { p?.Dispose(); }
     }
 
-    /// <summary>把帧读成连续 rawvideo 写进 ffmpeg 的 stdin。纯直通源（磁盘帧仓或没有标注/裁剪的烘焙租约）
-    /// 走多线程预取：磁盘帧仓按帧压缩，解压是回读的主要成本，多线程解压能把导出重新压回编码器一侧；
-    /// 需要逐帧烘焙时走单线程预取，烘焙与管道写入重叠。</summary>
-    /// <param name="frames">待编码帧。</param>
-    /// <param name="stdin">ffmpeg 的标准输入流，返回前被刷新并关闭。</param>
-    /// <param name="matte">需要拍平透明时给出的填充色；null = 原样喂。</param>
-    /// <param name="frameBytes">每帧应写出的字节数。</param>
-    /// <param name="progress">报告已写入帧数。</param>
-    /// <param name="ct">取消令牌；取消时预取线程一起停下。</param>
-    private static void Feed(IReadOnlyList<CapturedFrame> frames, Stream stdin, Color? matte, int frameBytes,
-        IProgress<int>? progress, CancellationToken ct)
+    /// <summary>按顺序把 BGRA 帧写进管道。直通帧并行解压并复用缓冲；烘焙与管道写入重叠。</summary>
+    /// <param name="frames">只读帧源。</param>
+    /// <param name="stdin">由调用方负责关闭的输出流。</param>
+    /// <param name="matte">MP4 拍平用的底色，空值时直接写出。</param>
+    /// <param name="frameBytes">每帧的预期字节数。</param>
+    /// <param name="progress">报告已写入的帧数。</param>
+    /// <param name="ct">取消信号，停止提交新帧并等待正在读取的帧结束。</param>
+    /// <param name="sampleBuffer">可复用的透明度抽样缓冲。</param>
+    internal static void Feed(IReadOnlyList<CapturedFrame> frames, Stream stdin, Color? matte, int frameBytes,
+        IProgress<int>? progress, CancellationToken ct, byte[]? sampleBuffer = null)
     {
-        bool plain = frames is FrameSpoolList || frames is BakedFrameList { IsPlain: true };
-        if (plain) FeedParallel(frames, stdin, matte, frameBytes, progress, ct);
-        else FeedSerial(frames, stdin, matte, frameBytes, progress, ct);
-    }
+        bool plain = IsDirect(frames);
+        int depth = Math.Min(frames.Count, plain ? (frameBytes >= (16 << 20) ? 2 : 3) : 1);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pending = new Queue<(Task<byte[]> Work, byte[]? Buffer)>(depth);
 
-    /// <summary>多线程预取：按帧号分派给几个读帧线程，写入端按帧号顺序落管道，乱序只在内存里保留少量帧。
-    /// 纯直通帧直接解到复用缓冲里，长录制导出不再为每帧分配一次 4K 数组（40 帧 4K 少分配约 1.3 GB）。</summary>
-    /// <param name="frames">纯直通帧源。</param>
-    /// <param name="stdin">ffmpeg 的标准输入流。</param>
-    /// <param name="matte">拍平透明用的填充色；null = 原样喂。</param>
-    /// <param name="frameBytes">每帧应写出的字节数。</param>
-    /// <param name="progress">报告已写入帧数。</param>
-    /// <param name="ct">取消令牌。</param>
-    private static void FeedParallel(IReadOnlyList<CapturedFrame> frames, Stream stdin, Color? matte, int frameBytes,
-        IProgress<int>? progress, CancellationToken ct)
-    {
-        int workers = frameBytes >= (16 << 20) ? 2 : 3;
-        using var queue = new BlockingCollection<(int Index, byte[] Bgra, bool Reused)>(workers + 1);
-        using var feedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var buffers = new System.Collections.Concurrent.ConcurrentBag<byte[]>();
-        byte[] RentBuffer()
+        void Prefetch(int index, byte[]? buffer)
         {
-            if (buffers.TryTake(out var ready) && ready.Length >= frameBytes) return ready;
-            return GC.AllocateUninitializedArray<byte>(frameBytes);
-        }
-        Exception? failure = null;
-        int take = -1;
-        var readers = new Task[workers];
-        for (int w = 0; w < workers; w++)
-        {
-            readers[w] = Task.Run(() =>
+            pending.Enqueue((Task.Run(() =>
             {
-                try
+                stop.Token.ThrowIfCancellationRequested();
+                if (buffer != null && TryReadDirect(frames, index, buffer))
                 {
-                    while (true)
-                    {
-                        int index = Interlocked.Increment(ref take);
-                        if (index >= frames.Count) break;
-                        feedCts.Token.ThrowIfCancellationRequested();
-                        var buffer = RentBuffer();
-                        bool direct = matte is null && (frames is FrameSpoolList spool
-                            ? spool.TryReadInto(index, buffer, frameBytes)
-                            : frames is BakedFrameList baked && baked.TryReadPlainInto(index, buffer, frameBytes));
-                        if (direct)
-                        {
-                            queue.Add((index, buffer, true), feedCts.Token);
-                            continue;
-                        }
-                        // 需要烘焙/裁剪/拍平：退回逐帧读，复用缓冲归还池子。
-                        buffers.Add(buffer);
-                        var frame = BakedFrameList.Read(frames, index, feedCts.Token);
-                        byte[] bgra = matte is { } mt
-                            ? BgraImage.FlattenOver(frame, mt.R, mt.G, mt.B, assumeAlpha: true).Bgra
-                            : frame.Bgra;
-                        if (bgra.Length != frameBytes)
-                            throw new InvalidOperationException($"frame {index} size {bgra.Length} != {frameBytes}");
-                        queue.Add((index, bgra, false), feedCts.Token);
-                    }
+                    if (matte is { } color) BgraImage.FlattenPixels(buffer, buffer, color.R, color.G, color.B);
+                    return buffer;
                 }
-                catch (Exception ex) { failure ??= ex; feedCts.Cancel(); }
-            }, CancellationToken.None);
+
+                var frame = BakedFrameList.Read(frames, index, stop.Token);
+                if (frame.Bgra.Length != frameBytes)
+                    throw new InvalidOperationException($"frame {index} size {frame.Bgra.Length} != {frameBytes}");
+                return matte is { } mt ? BgraImage.FlattenOver(frame, mt.R, mt.G, mt.B, assumeAlpha: true).Bgra : frame.Bgra;
+            }, stop.Token), buffer));
         }
-        _ = Task.WhenAll(readers).ContinueWith(_ => { try { queue.CompleteAdding(); } catch (ObjectDisposedException) { } },
-            TaskScheduler.Default);
-        var pending = new Dictionary<int, (byte[] Bgra, bool Reused)>();
-        int expected = 0;
+
         try
         {
-            try
+            for (int index = 0; index < depth; index++)
             {
-                foreach (var (index, bgra, reused) in queue.GetConsumingEnumerable(ct))
-                {
-                    pending[index] = (bgra, reused);
-                    while (pending.Remove(expected, out var ready))
-                    {
-                        stdin.Write(ready.Bgra, 0, frameBytes);
-                        if (ready.Reused) buffers.Add(ready.Bgra);
-                        progress?.Report(++expected);
-                    }
-                }
+                byte[]? buffer = null;
+                if (plain)
+                    buffer = index == 0 && sampleBuffer?.Length == frameBytes
+                        ? sampleBuffer : GC.AllocateUninitializedArray<byte>(frameBytes);
+                Prefetch(index, buffer);
             }
-            finally
+
+            for (int index = 0; index < frames.Count; index++)
             {
-                feedCts.Cancel();
-                try { stdin.Flush(); } catch { }
-                try { stdin.Close(); } catch { }
-                try { Task.WaitAll(readers, 2000); } catch { }
+                var (work, buffer) = pending.Dequeue();
+                var pixels = work.GetAwaiter().GetResult();
+                ct.ThrowIfCancellationRequested();
+                int next = index + depth;
+                // 烘焙结果拥有独立像素，直通帧必须等写完才可复用缓冲。
+                if (next < frames.Count && buffer == null) Prefetch(next, null);
+                stdin.Write(pixels, 0, frameBytes);
+                if (next < frames.Count && buffer != null) Prefetch(next, buffer);
+                progress?.Report(index + 1);
             }
-            if (failure != null) throw failure;
         }
-        catch
+        finally
         {
-            feedCts.Cancel();
-            throw;
+            stop.Cancel();
+            foreach (var (work, _) in pending)
+                try { work.GetAwaiter().GetResult(); } catch { }
         }
     }
 
-    /// <summary>单线程预取：读帧/烘焙在独立任务里做，与管道写入重叠；队列深度固定。</summary>
-    /// <param name="frames">待编码帧。</param>
-    /// <param name="stdin">ffmpeg 的标准输入流。</param>
-    /// <param name="matte">拍平透明用的填充色；null = 原样喂。</param>
-    /// <param name="frameBytes">每帧应写出的字节数。</param>
-    /// <param name="progress">报告已写入帧数。</param>
-    /// <param name="ct">取消令牌。</param>
-    private static void FeedSerial(IReadOnlyList<CapturedFrame> frames, Stream stdin, Color? matte, int frameBytes,
-        IProgress<int>? progress, CancellationToken ct)
-    {
-        const int Depth = 4;
-        using var queue = new BlockingCollection<(byte[] Bgra, int Index)>(Depth);
-        using var feedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Exception? failure = null;
-        var producer = Task.Run(() =>
-        {
-            try
-            {
-                for (int i = 0; i < frames.Count; i++)
-                {
-                    feedCts.Token.ThrowIfCancellationRequested();
-                    var frame = BakedFrameList.Read(frames, i, feedCts.Token);
-                    byte[] bgra = matte is { } mt
-                        ? BgraImage.FlattenOver(frame, mt.R, mt.G, mt.B, assumeAlpha: true).Bgra
-                        : frame.Bgra;
-                    if (bgra.Length != frameBytes)
-                        throw new InvalidOperationException($"frame {i} size {bgra.Length} != {frameBytes}");
-                    queue.Add((bgra, i), feedCts.Token);
-                }
-            }
-            catch (Exception ex) { failure = ex; }
-            // 消费端放弃时队列可能已经释放，收尾本身不许再抛（否则变成无人观察的任务异常）。
-            finally { try { queue.CompleteAdding(); } catch (ObjectDisposedException) { } }
-        }, CancellationToken.None);
-        try
-        {
-            try
-            {
-                foreach (var (bgra, index) in queue.GetConsumingEnumerable(ct))
-                {
-                    stdin.Write(bgra, 0, frameBytes);
-                    progress?.Report(index + 1);
-                }
-            }
-            finally
-            {
-                feedCts.Cancel();
-                // 管道已断时 Flush/Close 会再抛一次：不能让它盖掉真正的失败原因。
-                try { stdin.Flush(); } catch { }
-                try { stdin.Close(); } catch { }
-                // 预取线程可能正卡在磁盘读或队列等待里：取消后等它自己收尾再释放队列。
-                try { producer.Wait(2000); } catch { }
-            }
-            if (failure != null) throw failure;
-        }
-        catch
-        {
-            feedCts.Cancel();
-            throw;
-        }
-    }
+    private static bool IsDirect(IReadOnlyList<CapturedFrame> frames) =>
+        frames is FrameSpoolList || frames is BakedFrameList { IsPlain: true };
+
+    private static bool TryReadDirect(IReadOnlyList<CapturedFrame> frames, int index, byte[] buffer) =>
+        frames is FrameSpoolList spool
+            ? spool.TryReadInto(index, buffer, buffer.Length)
+            : ((BakedFrameList)frames).TryReadPlainInto(index, buffer, buffer.Length);
 
     private static string Tail(string s)
     {

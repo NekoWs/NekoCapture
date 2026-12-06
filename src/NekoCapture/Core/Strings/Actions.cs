@@ -20,6 +20,8 @@ public static partial class K
         public static readonly Str EditLastVideoLabel = new("actions.editLastVideoLabel", "编辑录制", "Edit recording");
         public static readonly Str HelpOpenDesc = new("actions.helpOpenDesc", "打开使用说明窗口", "Opens the usage guide window");
         public static readonly Str HelpOpenLabel = new("actions.helpOpenLabel", "打开帮助", "Open Help");
+        public static readonly Str OpenHistoryDesc = new("actions.openHistoryDesc", "打开捕获历史窗口", "Opens the capture history window");
+        public static readonly Str OpenHistoryLabel = new("actions.openHistoryLabel", "捕获历史", "Capture History");
         public static readonly Str NotifyToastDesc = new("actions.notifyToastDesc", "显示本链静图浮窗，独立使用时显示上次截图", "Show this chain's still image as a toast; when used alone, show the last still");
         public static readonly Str NotifyToastLabel = new("actions.notifyToastLabel", "提示", "Notify");
         public static readonly Str OcrSelectionDesc = new("actions.ocrSelectionDesc", "识别当前范围的文字，预览或直接复制", "Recognize text in the region; preview or copy it.");

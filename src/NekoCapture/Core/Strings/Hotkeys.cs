@@ -17,9 +17,9 @@ public static partial class K
         public static readonly Str NudgeDown = new("hotkeys.nudgeDown", "向下微调", "Nudge down");
         public static readonly Str PickerNudgeTip = new("hotkeys.pickerNudgeTip", "点按移动鼠标 1 像素，长按连续移动", "Tap to move the pointer by 1 pixel; hold to keep moving.");
         public static readonly Str PresetBehaviors = new("hotkeys.presetBehaviors", "预设行为", "Behavior presets");
-        public static readonly Str PresetDual = new("hotkeys.presetDual", "双快捷键", "Two shortcuts");
+        public static readonly Str PresetDual = new("hotkeys.presetDual", "双键捕获", "Two capture keys");
         public static readonly Str PresetSeparate = new("hotkeys.presetSeparate", "选区与捕获", "Select, then capture");
-        public static readonly Str PresetSingle = new("hotkeys.presetSingle", "单快捷键", "One shortcut");
+        public static readonly Str PresetSingle = new("hotkeys.presetSingle", "单键捕获", "One capture key");
         public static readonly Str PresetCustom = new("hotkeys.presetCustom", "自定义", "Custom");
         public static readonly Str PresetHint = new("hotkeys.presetHint", "应用方案替换触发与行为，修改后存入自定义", "Apply to replace triggers and behaviors; edits are saved to Custom.");
         public static readonly Str PresetDualDesc = new("hotkeys.presetDualDesc", "两个快捷键分别进入截图与录制", "Two keys open capture or recording.");

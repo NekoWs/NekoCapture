@@ -11,6 +11,12 @@ public static partial class K
     {
         /// <summary>选区操作与工具的分组标题。</summary>
         public static readonly Str SelectionControls = new("settings.selectionControls", "选区操作", "Selection controls");
+        /// <summary>历史收集开关的默认状态与关闭行为。</summary>
+        public static readonly Str CaptureHistoryToggleHint = new("settings.captureHistoryToggleHint", "默认关闭。关闭后停止收集，仍可查看已有历史。", "Off by default. Turning it off stops collecting new entries. Existing entries remain available.");
+        /// <summary>历史保留数量的设置标签。</summary>
+        public static readonly Str CaptureHistoryLimit = new("settings.captureHistoryLimit", "最多保留条数", "Maximum entries");
+        /// <summary>历史保留数量的输入范围与裁剪规则。</summary>
+        public static readonly Str CaptureHistoryLimitHint = new("settings.captureHistoryLimitHint", "输入 {0} 至 {1}。降低上限时移除最早的条目。", "Enter a number from {0} to {1}. Lowering the limit removes the oldest entries.");
         /// <summary>吸附行为与窗口捕获的分组标题。</summary>
         public static readonly Str SelectionSnapping = new("settings.selectionSnapping", "吸附与窗口", "Snapping and windows");
         /// <summary>定格与延时设置的分组标题。</summary>

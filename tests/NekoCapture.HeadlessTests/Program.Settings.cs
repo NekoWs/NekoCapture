@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -31,6 +32,41 @@ static partial class Program
         var restored = new SettingsService().Current;
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
             "Settings changed after writing and reloading the profile.");
+
+        restored.Gestures.TriggerRevision = 1;
+        RemoveHistory(restored.Gestures.Bindings, restored.Gestures.Graph);
+        RemoveHistory(restored.Gestures.CustomScheme!.Bindings, restored.Gestures.CustomScheme.Graph);
+        var foreign = restored.Gestures.Graph.Add(GestureActions.HelpOpen);
+        foreign.Id = BehaviorPresets.History + ".2.node";
+        restored.Gestures.Graph.Flows.Add(new BehaviorFlow { Id = BehaviorPresets.History, Steps = [foreign.Id] });
+        restored.Gestures.Bindings.Add(new GestureBindingDto
+        {
+            Id = BehaviorPresets.History, EntryId = BehaviorPresets.History, Chord = "Ctrl+F7",
+        });
+        string danglingEntry = BehaviorPresets.History + ".1";
+        restored.Gestures.Bindings.Add(new GestureBindingDto
+        {
+            Id = "user.missingTarget", EntryId = danglingEntry, Chord = "Ctrl+F8",
+        });
+        File.WriteAllText(SettingsService.FilePath, JsonSerializer.Serialize(restored));
+        var upgraded = new SettingsService();
+        var current = upgraded.Current.Gestures;
+        var history = current.Bindings.Single(binding => binding.Chord == BehaviorPresets.HistoryChord);
+        Require(history.Id == BehaviorPresets.History + ".3" && history.EntryId == history.Id
+            && current.FlowActions(history.EntryId).SequenceEqual(new[] { GestureActions.OpenHistory }),
+            "Loading old settings with a history ID collision must add a distinct trigger that opens history.");
+        var original = current.Bindings.Single(binding => binding.Id == BehaviorPresets.History);
+        Require(original.Chord == "Ctrl+F7" && current.FlowActions(original.EntryId).SequenceEqual(new[] { GestureActions.HelpOpen })
+            && current.Graph.Flow(danglingEntry) == null,
+            "Migration must preserve the old binding and avoid reconnecting the dangling binding.");
+        var persisted = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsService.FilePath))!;
+        Require(persisted.Gestures.TriggerRevision == GestureConfig.CurrentTriggerRevision
+            && persisted.Gestures.Bindings.Any(binding => binding.Id == history.Id),
+            "The settings file must record the completed history shortcut migration.");
+        current.Bindings.Remove(history);
+        upgraded.Save(upgraded.Current);
+        Require(new SettingsService().Current.Gestures.Bindings.All(binding => binding.Id != history.Id),
+            "A history shortcut deleted in settings must stay deleted after reloading.");
     }
 
     static void TestSettingsDisclosure()

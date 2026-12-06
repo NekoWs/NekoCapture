@@ -133,6 +133,8 @@ public sealed partial class CaptureController
                 context.Text = null;
             }
             _lastSequence = sequence;
+            if (_settings.Current.RecordingHistoryEnabled && _products.History is { } history)
+                _ = history.AddVideo(sequence);
             try { await BackgroundWork.Run(() => { (previous?.Frames as IDisposable)?.Dispose(); return true; }); }
             catch (Exception error) { Trace.Log("previous recording release: " + error); }
             return success = !_disposed;

@@ -125,6 +125,7 @@ internal sealed class BakedFrameList : IReadOnlyList<CapturedFrame>, IDisposable
             return _state.Source switch
             {
                 FrameSpoolList spool => spool.TryReadInto(_start + index, destination, length),
+                BakedFrameList { IsPlain: true } baked => baked.TryReadPlainInto(_start + index, destination, length),
                 _ => CopyInto(_state.Source[_start + index], destination, length),
             };
         }

@@ -21,13 +21,23 @@ public static class ClipboardService
     public static async Task<bool> SetCaptureAsync(CapturedSequence seq, byte[] gifBytes, int frameIndex,
         CancellationToken cancellation = default)
     {
-        var frames = BakedFrameList.RetainRange(seq.Frames, 0, seq.Frames.Count);
-        using var lease = frames as IDisposable;
+        CapturedFrame frame;
+        try
+        {
+            var frames = BakedFrameList.RetainRange(seq.Frames, 0, seq.Frames.Count);
+            using var lease = frames as IDisposable;
+            frame = await BackgroundWork.Run(
+                () => BakedFrameList.Read(frames, Math.Clamp(frameIndex, 0, frames.Count - 1), cancellation),
+                cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception error) { Core.Trace.Log($"clipboard recording frame: {error}"); return false; }
+
         string path = Path.Combine(Path.GetTempPath(), "NekoCapture", $"capture-{Guid.NewGuid():N}.gif");
         bool success = await ClipboardBroker.WriteAsync(ClipboardWire.Capture, writer =>
         {
             writer.Write(path);
-            ClipboardWire.WriteFrame(writer, BakedFrameList.Read(frames, Math.Clamp(frameIndex, 0, frames.Count - 1), cancellation));
+            ClipboardWire.WriteFrame(writer, frame);
             writer.Write(gifBytes.Length); writer.Write(gifBytes);
         }, cancellation).ConfigureAwait(false);
         if (!success) try { File.Delete(path); } catch { }

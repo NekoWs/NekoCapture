@@ -35,7 +35,7 @@ public sealed partial class EditorWindow : Window
             var sequence = new CapturedSequence
             {
                 Frames = frames, Region = region, MonitorBounds = _seq.MonitorBounds,
-                MonitorDevice = _seq.MonitorDevice, Fps = _fps, DroppedFrames = _seq.DroppedFrames,
+                MonitorDevice = _seq.MonitorDevice, Fps = _fps, DroppedFrames = _seq.DroppedFrames, StartedAt = _seq.StartedAt,
             };
             var matte = HexColor.Parse(_settings.Current.VideoMatteColor);
             string verb = videoFmt == null ? "GIF" : videoFmt == VideoFormat.Mp4 ? "MP4" : "WebM";
@@ -45,7 +45,7 @@ public sealed partial class EditorWindow : Window
                 if (!_userClosed && !ct.IsCancellationRequested && ReferenceEquals(_commitCts, cancellation))
                     SetExportProgress(verb, done, frames.Count);
             }, System.Windows.Threading.DispatcherPriority.Background));
-            bool needsGif = !ManagedOutput || _settings.Current.AutoSaveCopy || outPath != null;
+            bool needsGif = !ManagedOutput || outPath != null;
             byte[]? gif = await BackgroundWork.Run(() =>
             {
                 if (Environment.GetEnvironmentVariable("NC_TEST_ENCODE_FAIL") == "1")
@@ -59,7 +59,7 @@ public sealed partial class EditorWindow : Window
                     if (videoFmt == null)
                     {
                         if (!needsGif) return (byte[]?)null;
-                        var delays = ComputeDelays(frames, _fps);
+                        var delays = FrameMetadata.GifDelays(frames, _fps, editorTiming: true);
                         if (temporary == null) bytes = GifEncoder.Encode(frames, delays, true, progress, ct);
                         else
                         {

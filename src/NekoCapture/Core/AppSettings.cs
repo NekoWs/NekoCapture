@@ -24,6 +24,20 @@ public sealed class AppSettings
     /// <summary>延时截图允许的最长等待时间，单位为秒。</summary>
     public const int DelayCaptureSecondsMax = 120;
 
+    /// <summary>每类捕获的最少保留数量。</summary>
+    public const int CaptureHistoryMinLimit = 1;
+    /// <summary>每类捕获的最多保留数量。</summary>
+    public const int CaptureHistoryMaxLimit = 100;
+
+    /// <summary>是否将新的截图写入捕获档案。</summary>
+    public bool ScreenshotHistoryEnabled { get; set; }
+    /// <summary>最多保留的截图数量。</summary>
+    public int ScreenshotHistoryLimit { get; set; } = 20;
+    /// <summary>是否将新的录制写入捕获档案。</summary>
+    public bool RecordingHistoryEnabled { get; set; }
+    /// <summary>最多保留的录制数量。</summary>
+    public int RecordingHistoryLimit { get; set; } = 10;
+
     public bool UseWgc { get; set; } = true;
 
     /// <summary>长按捕获帧率。</summary>
@@ -279,6 +293,8 @@ public bool EditableSelection { get; set; } = false;
     public void Normalize()
     {
         Fps = Math.Clamp(Fps, FpsMin, FpsMax);
+        ScreenshotHistoryLimit = Math.Clamp(ScreenshotHistoryLimit, CaptureHistoryMinLimit, CaptureHistoryMaxLimit);
+        RecordingHistoryLimit = Math.Clamp(RecordingHistoryLimit, CaptureHistoryMinLimit, CaptureHistoryMaxLimit);
         AgentStripFrames = Math.Clamp(AgentStripFrames, 2, 48);
         if (Theme is not ("system" or "light" or "dark")) Theme = "system";
         if (UiLanguage is not ("system" or "zh" or "en")) UiLanguage = "system";
@@ -391,16 +407,17 @@ public sealed partial class SettingsService
     public SettingsService()
     {
         Shared = this;
-        _current = Load();
+        _current = Load(out bool migrated);
         // 首启落盘默认配置：让用户可以直接编辑文件，也便于脚本切换主题
-        if (!File.Exists(FilePath)) Save(_current);
+        if (migrated || !File.Exists(FilePath)) Save(_current);
     }
 
     /// <summary>本次启动把「来自更新版本的配置」备份到的文件；没有发生备份时为 null。</summary>
     public static string? NewerConfigBackup { get; private set; }
 
-    private static AppSettings Load()
+    private static AppSettings Load(out bool migrated)
     {
+        migrated = false;
         if (!File.Exists(FilePath))
         {
             var defaults = new AppSettings(); defaults.Normalize(); return defaults;
@@ -418,6 +435,8 @@ public sealed partial class SettingsService
         if (version != AppSettings.CurrentConfigVersion)
             throw new InvalidDataException(Loc.T(K.Updates.ConfigUpgrade));
         var loaded = JsonSerializer.Deserialize<AppSettings>(json) ?? throw new InvalidDataException("Settings document is empty");
+        migrated = loaded.Gestures is { TriggerRevision: < GestureConfig.CurrentTriggerRevision } gestures
+            && gestures.Migrate();
         loaded.Normalize();
         return loaded;
     }
@@ -477,7 +496,12 @@ public sealed partial class SettingsService
     {
         lock (_writeGate)
         {
-            var loaded = Load();
+            var loaded = Load(out bool migrated);
+            if (migrated)
+            {
+                WriteAtomic(loaded);
+                _selfWriteUtc = DateTime.UtcNow;
+            }
             lock (_gate) { _current = loaded; _saveRevision++; }
         }
         Changed?.Invoke();

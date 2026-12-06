@@ -20,6 +20,12 @@ public static class BehaviorPresets
     public const string Separate = "separate";
     /// <summary>单快捷键进入选区，由模式按钮选择分支。</summary>
     public const string Single = "single";
+    /// <summary>捕获历史的默认触发与行为标识。</summary>
+    internal const string History = "default.history";
+    /// <summary>默认捕获历史快捷键。</summary>
+    internal const string HistoryChord = "Ctrl+Alt+Shift+H";
+    /// <summary>默认键位被占用时使用的捕获历史快捷键。</summary>
+    internal const string AlternateHistoryChord = "Ctrl+Win+Shift+H";
     /// <summary>界面中的方案顺序。</summary>
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { Dual, Separate, Single, Custom });
 
@@ -114,6 +120,37 @@ public static class BehaviorPresets
             if (id == Dual) Bind("record", GestureConfig.DefaultRecordKey, "Chord", flow, BehaviorPorts.Record);
         }
         TrayDefaults.Seed(scheme.Bindings, scheme.Graph);
+        SeedHistory(scheme.Bindings, scheme.Graph);
         return scheme;
+    }
+
+    /// <summary>加入捕获历史入口和触发，保留已有键位。</summary>
+    /// <param name="bindings">有序触发列表。</param>
+    /// <param name="graph">共享行为图。</param>
+    internal static void SeedHistory(List<GestureBindingDto> bindings, BehaviorGraph graph)
+    {
+        if (graph.Flows.Count >= BehaviorGraph.MaxFlows || graph.Nodes.Count >= BehaviorGraph.MaxNodes) return;
+
+        // 缺失的目标保持缺失，防止新增入口接通原本失效的调用。
+        var entryIds = graph.Flows.Select(flow => flow.Id)
+            .Concat(bindings.SelectMany(binding => new[] { binding.Id, binding.EntryId }))
+            .Concat(graph.Nodes.Where(node => node.Action == GestureActions.CallBehavior).Select(node => node.TargetId))
+            .ToHashSet(StringComparer.Ordinal);
+        var nodeIds = graph.Nodes.Select(node => node.Id)
+            .Concat(graph.Flows.SelectMany(flow => flow.Steps))
+            .Concat(graph.Nodes.SelectMany(node => node.Branches.Values.SelectMany(steps => steps)))
+            .ToHashSet(StringComparer.Ordinal);
+        string id = History;
+        for (int suffix = 1; entryIds.Contains(id) || nodeIds.Contains(id + ".node"); suffix++)
+            id = History + "." + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var history = graph.Add(GestureActions.OpenHistory);
+        history.Id = id + ".node";
+        graph.Flows.Add(new BehaviorFlow { Id = id, Steps = [history.Id] });
+        var assigned = bindings.Where(binding => binding.Source == TriggerSources.Keyboard)
+            .Select(binding => HotkeySpec.Parse(binding.Chord)).ToHashSet();
+        string chord = new[] { HistoryChord, AlternateHistoryChord, "Ctrl+Alt+Shift+J", "Ctrl+Alt+Shift+L", "Ctrl+Alt+Shift+Y" }
+            .FirstOrDefault(candidate => !assigned.Contains(HotkeySpec.Parse(candidate))) ?? "";
+        bindings.Add(new GestureBindingDto { Id = id, Chord = chord, EntryId = id });
     }
 }

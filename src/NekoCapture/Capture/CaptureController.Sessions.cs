@@ -1,6 +1,7 @@
 ﻿using NekoCapture.Capture;
 
 using NekoCapture.Core;
+using NekoCapture.Overlays;
 using GestureCore;
 
 namespace NekoCapture.Services;
@@ -14,6 +15,10 @@ public sealed partial class CaptureController
         internal CapturedSequence? Video;
         /// <summary>可继续拼接的长图缓存。</summary>
         internal (string Png, RectI Region, string Device)? Scroll;
+        /// <summary>各捕获会话共用的档案目录。</summary>
+        internal CaptureHistory? History;
+        /// <summary>各行为共享的查询窗口。</summary>
+        internal CaptureHistoryWindow? HistoryWindow;
     }
 
     private readonly SharedProducts _products = new();

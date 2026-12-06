@@ -9,7 +9,13 @@ internal static class ClipboardWire
     /// <summary>独立进程入口参数。</summary>
     internal const string Argument = "--clipboard-worker";
     /// <summary>协议标识及版本。</summary>
-    internal const int Magic = 0x46434301;
+    internal const int Magic = 0x46434302;
+    /// <summary>后台进程确认启动、负载就绪或操作完成。</summary>
+    internal const byte Ok = 1;
+    /// <summary>后台进程报告阶段错误。</summary>
+    internal const byte Error = 2;
+    /// <summary>主体进程授权已准备好的后台进程开始写入。</summary>
+    internal const byte Commit = 3;
     /// <summary>文本写入操作。</summary>
     internal const byte Text = 1;
     /// <summary>静图写入操作。</summary>

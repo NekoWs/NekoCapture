@@ -15,7 +15,6 @@ public static partial class K
         public static readonly Str RefreshContent = new("pin.refreshContent", "更新内容", "Refresh Content");
         public static readonly Str RefreshFailed = new("pin.refreshFailed", "更新失败", "Refresh failed");
         public static readonly Str Rotate = new("pin.rotate", "旋转 90°", "Rotate 90°");
-        public static readonly Str SaveAs = new("pin.saveAs", "另存为…", "Save As…");
         public static readonly Str Saved = new("pin.saved", "已保存", "Saved");
         public static readonly Str Updated = new("pin.updated", "已更新", "Updated");
     }

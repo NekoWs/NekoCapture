@@ -11,6 +11,8 @@ public static partial class K
     {
         public static readonly Str Copy = new("pin.copy", "复制", "Copy");
         public static readonly Str Save = new("editor.saveOutput", "保存", "Save");
+        /// <summary>使用新文件名保存产物。</summary>
+        public static readonly Str SaveAs = new("pin.saveAs", "另存为…", "Save As…");
         public static readonly Str Edit = new("commands.groupEditing", "编辑", "Editing");
         public static readonly Str LabelWithContext = new("palette.editingColor", "{0} · {1}", "{0} · {1}");
         public static readonly Str RecordStartLabel = new("actions.recordStartLabel", "开始录制", "Start Recording");
@@ -45,7 +47,11 @@ public static partial class K
         public static readonly Str RecognizeText = new("common.recognizeText", "识别文字", "Recognize Text");
         public static readonly Str RecognizeText2 = new("common.recognizeText2", "识别文字…", "Recognize Text…");
         public static readonly Str Recording = new("common.recording", "录制", "Recording");
+        /// <summary>录制历史的名称。</summary>
+        public static readonly Str RecordingHistory = new("common.recordingHistory", "录制历史", "Recording history");
         public static readonly Str SaveFailed = new("common.saveFailed", "保存失败", "Save failed");
+        /// <summary>截图历史的名称。</summary>
+        public static readonly Str ScreenshotHistory = new("common.screenshotHistory", "截图历史", "Screenshot history");
         public static readonly Str ScrollingCapture = new("common.scrollingCapture", "滚动截图", "Scrolling Capture");
         public static readonly Str Settings = new("common.settings", "设置", "Settings");
         public static readonly Str StartWithWindows = new("common.startWithWindows", "开机自启", "Start With Windows");

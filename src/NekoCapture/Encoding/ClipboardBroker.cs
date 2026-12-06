@@ -11,8 +11,12 @@ namespace NekoCapture.Encoding;
 internal static class ClipboardBroker
 {
     static readonly SemaphoreSlim Queue = new(1, 1);
-    static readonly TimeSpan Timeout = TimeSpan.FromSeconds(4);
+    static readonly TimeSpan AccessTimeout = TimeSpan.FromSeconds(4);
+    static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(8);
+    static readonly TimeSpan PreparationTimeout = TimeSpan.FromSeconds(20);
     static readonly CancellationTokenSource Shutdown = new();
+    static readonly object LogLock = new();
+    static Process? _uncleanWorker;
 
     static ClipboardBroker()
     {
@@ -52,22 +56,34 @@ internal static class ClipboardBroker
         var token = lifetime.Token;
         try
         {
-            if (!await Queue.WaitAsync(Timeout, token).ConfigureAwait(false)) return (false, null);
+            if (!await Queue.WaitAsync(AccessTimeout, token).ConfigureAwait(false))
+            {
+                LogFailure(operation, "queue timed out");
+                return (false, null);
+            }
             try
             {
+                if (_uncleanWorker is { } worker)
+                {
+                    if (!worker.HasExited) return (false, null);
+                    worker.Dispose();
+                    _uncleanWorker = null;
+                }
                 return await Task.Run(() => RunWorkerAsync(operation, write, token), token).ConfigureAwait(false);
             }
             finally { Queue.Release(); }
         }
         catch (OperationCanceledException) { return (false, null); }
-        catch (Exception error) { Trace.Log($"clipboard broker: {error}"); return (false, null); }
+        catch (Exception error)
+        {
+            LogFailure(operation, $"could not launch worker: {error.GetType().Name} (0x{error.HResult:X8})");
+            return (false, null);
+        }
     }
 
     static async Task<(bool Success, CapturedFrame? Frame)> RunWorkerAsync(byte operation,
         Action<BinaryWriter> write, CancellationToken cancellation)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(Timeout);
         string executable = Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe");
         var start = new ProcessStartInfo(executable)
         {
@@ -76,49 +92,136 @@ internal static class ClipboardBroker
         };
         start.ArgumentList.Add(ClipboardWire.Argument);
         start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Clipboard worker did not start");
-        try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
-        Task? exchange = null;
+        var process = Process.Start(start) ?? throw new InvalidOperationException("Clipboard worker did not start");
+        string stage = "startup";
+        string? failure = null;
+        bool cancelled = false;
+        bool completed = false;
         try
         {
-            var send = Task.Run(() =>
+            var writer = new BinaryWriter(process.StandardInput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
+            var reader = new BinaryReader(process.StandardOutput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
+            await RunStage(() => ReadCheckpoint(reader), StartupTimeout, cancellation).ConfigureAwait(false);
+            stage = operation == ClipboardWire.ReadImage ? "read image" : "prepare data";
+            CapturedFrame? frame = null;
+            await RunStage(() =>
             {
-                using var writer = new BinaryWriter(process.StandardInput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
+                cancellation.ThrowIfCancellationRequested();
                 writer.Write(ClipboardWire.Magic); writer.Write(operation);
                 write(writer);
                 writer.Flush();
-            });
-            var receive = Task.Run(() =>
+                ReadCheckpoint(reader);
+                if (operation == ClipboardWire.ReadImage && reader.ReadBoolean()) frame = ClipboardWire.ReadFrame(reader);
+            }, operation == ClipboardWire.ReadImage ? AccessTimeout : PreparationTimeout, cancellation).ConfigureAwait(false);
+            if (operation != ClipboardWire.ReadImage)
             {
-                using var reader = new BinaryReader(process.StandardOutput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
-                bool success = reader.ReadBoolean();
-                return (Success: success, Frame: success && operation == ClipboardWire.ReadImage ? ClipboardWire.ReadFrame(reader) : null);
-            });
-            exchange = Task.WhenAll(send, receive, process.WaitForExitAsync());
-            await exchange.WaitAsync(deadline.Token).ConfigureAwait(false);
-            return process.ExitCode == 0 ? await receive.ConfigureAwait(false) : (false, null);
+                stage = "write clipboard";
+                await RunStage(() =>
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    writer.Write(ClipboardWire.Commit);
+                    writer.Flush();
+                    ReadCheckpoint(reader);
+                }, AccessTimeout, cancellation).ConfigureAwait(false);
+            }
+            completed = true;
+            return (true, frame);
         }
         catch (OperationCanceledException)
         {
-            Trace.Log($"clipboard {(cancellation.IsCancellationRequested ? "cancelled" : "timed out")} operation={operation}");
+            cancelled = true;
+            return (false, null);
+        }
+        catch (TimeoutException)
+        {
+            failure = $"{stage} timed out";
+            return (false, null);
+        }
+        catch (Exception error)
+        {
+            string reason = error is InvalidDataException ? error.Message : $"{error.GetType().Name} (0x{error.HResult:X8})";
+            string exit = process.HasExited ? $", worker exit={process.ExitCode}" : "";
+            failure = $"{stage}: {reason}{exit}";
             return (false, null);
         }
         finally
         {
             try
             {
+                if (completed && !process.HasExited)
+                {
+                    try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
+                    catch (TimeoutException) { }
+                }
                 if (!process.HasExited)
                 {
                     process.Kill(entireProcessTree: true);
                     await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
                 }
             }
-            catch (Exception error) { Trace.Log($"clipboard worker cleanup: {error.Message}"); }
+            catch (Exception error)
+            {
+                if (!process.HasExited) _uncleanWorker = process;
+                string cleanup = $"worker cleanup: {error.GetType().Name} (0x{error.HResult:X8})";
+                failure = failure is null ? cleanup : $"{failure}, {cleanup}";
+            }
             try { process.StandardInput.Close(); } catch { }
             try { process.StandardOutput.Close(); } catch { }
-            if (exchange != null)
-                _ = exchange.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            if (!ReferenceEquals(_uncleanWorker, process)) process.Dispose();
+            if (failure != null) LogFailure(operation, failure);
+            else if (cancelled) Trace.Log($"clipboard operation={operation}: {stage} cancelled");
         }
+    }
+
+    static async Task RunStage(Action action, TimeSpan timeout, CancellationToken cancellation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(timeout);
+        var token = deadline.Token;
+        var task = Task.Run(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            action();
+        }, token);
+        try { await task.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            _ = task.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            cancellation.ThrowIfCancellationRequested();
+            throw new TimeoutException();
+        }
+    }
+
+    static void ReadCheckpoint(BinaryReader reader)
+    {
+        byte status = reader.ReadByte();
+        if (status == ClipboardWire.Ok) return;
+        if (status != ClipboardWire.Error) throw new InvalidDataException("Invalid clipboard worker response");
+        string stage = reader.ReadString();
+        int code = reader.ReadInt32();
+        string type = reader.ReadString();
+        throw new InvalidDataException($"worker {stage}: {type} (0x{code:X8})");
+    }
+
+    static void LogFailure(byte operation, string reason)
+    {
+        string message = $"clipboard operation={operation}: {reason}";
+        Trace.Log(message);
+        try
+        {
+            lock (LogLock)
+            {
+                string directory = ProductPaths.SettingsDirectory;
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, "clipboard.log");
+                string line = $"[{DateTimeOffset.Now:O}] {message}{Environment.NewLine}";
+                if (File.Exists(path) && new FileInfo(path).Length >= 128 * 1024) File.WriteAllText(path, line);
+                else File.AppendAllText(path, line);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
     }
 }

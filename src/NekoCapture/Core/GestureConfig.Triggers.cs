@@ -17,7 +17,10 @@ public sealed partial class GestureConfig
         Bindings.Add(binding); return binding;
     }
 
-    /// <summary>触发目录的数据版本，用于一次性加入托盘入口。</summary>
+    /// <summary>当前触发目录版本。</summary>
+    internal const int CurrentTriggerRevision = 2;
+
+    /// <summary>触发目录的数据版本，用于一次性加入默认入口。</summary>
     public int TriggerRevision { get; set; }
 
     /// <summary>制作触发调用的行为快照，应用每个动作的局部参数。</summary>
@@ -60,6 +63,13 @@ public sealed partial class GestureConfig
             TrayDefaults.Seed(Bindings, Graph);
             if (CustomScheme is { } saved) TrayDefaults.Seed(saved.Bindings, saved.Graph);
             TriggerRevision = 1; changed = true;
+        }
+        if (TriggerRevision < CurrentTriggerRevision)
+        {
+            BehaviorPresets.SeedHistory(Bindings, Graph);
+            if (CustomScheme is { } saved) BehaviorPresets.SeedHistory(saved.Bindings, saved.Graph);
+            TriggerRevision = CurrentTriggerRevision;
+            changed = true;
         }
         return changed;
     }

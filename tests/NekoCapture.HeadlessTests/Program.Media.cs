@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
 using NekoCapture.Core;
@@ -35,6 +37,23 @@ static partial class Program
         using var retainedReader = (FrameSpoolList)retained.Frames;
         root.Dispose();
         Require(File.Exists(path), "Disposing the original view must preserve the recording while a consumer holds it.");
+        using (var rawVideo = new MemoryStream())
+        {
+            VideoEncoder.Feed(retainedReader, rawVideo, null, first.Bgra.Length, null, default);
+            Require(rawVideo.ToArray().SequenceEqual(first.Bgra.Concat(last.Bgra)),
+                "Recording without a progress listener must send every original frame in order.");
+        }
+        using (var baked = BakedFrameList.Create(retainedReader, 0, 2, [], null))
+        using (var rawVideo = new MemoryStream())
+        {
+            var matte = System.Windows.Media.Color.FromRgb(12, 34, 56);
+            var progress = new FrameProgress();
+            VideoEncoder.Feed(baked, rawVideo, matte, first.Bgra.Length, progress, default);
+            var expected = BgraImage.FlattenOver(first, matte.R, matte.G, matte.B).Bgra
+                .Concat(BgraImage.FlattenOver(last, matte.R, matte.G, matte.B).Bgra);
+            Require(rawVideo.ToArray().SequenceEqual(expected) && progress.Values.SequenceEqual(new[] { 1, 2 }),
+                "Plain editor exports must preserve order and flatten transparent pixels without mutating the source.");
+        }
         using var export = retainedReader.Slice(1, 1);
         Require(retainedReader[0].Bgra.SequenceEqual(first.Bgra), "Compressed frame pixels differ after reading.");
         retainedReader.Dispose();
@@ -42,6 +61,12 @@ static partial class Program
             "A nested export must retain frame metadata and pixels after other views are disposed.");
         export.Dispose();
         Require(!File.Exists(path), "The frame store survived the last lease.");
+    }
+
+    sealed class FrameProgress : IProgress<int>
+    {
+        public List<int> Values { get; } = new();
+        public void Report(int value) => Values.Add(value);
     }
 
     static void TestScrollStitch()
@@ -83,6 +108,36 @@ static partial class Program
         var animation = new GifBitmapDecoder(bytes, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         Require(animation.Frames.Count == 2 && animation.Frames.All(frame => frame.PixelWidth == 12 && frame.PixelHeight == 8),
             "GIF must contain both frames at the recorded dimensions.");
+
+        string saved = Path.Combine(_output, "explicit-recording.gif");
+        File.WriteAllText(saved, "previous contents");
+        var bounds = new RectI(0, 0, first.W, first.H);
+        var sequence = new CapturedSequence { Frames = new[] { first, second }, Region = bounds, MonitorBounds = bounds, Fps = 25 };
+        SaveService.SaveSequenceAsAsync(sequence, saved, RecordFormat.Gif).GetAwaiter().GetResult();
+        using (var input = File.OpenRead(saved))
+        {
+            var decoded = new GifBitmapDecoder(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            Require(decoded.Frames.Count == 2, "Explicit save must publish the complete replacement recording.");
+        }
+        byte[] complete = File.ReadAllBytes(saved);
+        try
+        {
+            var empty = new CapturedSequence { Frames = [], Region = bounds, MonitorBounds = bounds };
+            SaveService.SaveSequenceAsAsync(empty, saved, RecordFormat.Gif).GetAwaiter().GetResult();
+            throw new InvalidOperationException("An empty recording must fail to save.");
+        }
+        catch (ArgumentException) { }
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        try
+        {
+            SaveService.SaveSequenceAsAsync(sequence, saved, RecordFormat.Gif, cancellation.Token).GetAwaiter().GetResult();
+            throw new InvalidOperationException("A canceled recording must fail to save.");
+        }
+        catch (OperationCanceledException) { }
+        Require(File.ReadAllBytes(saved).SequenceEqual(complete)
+            && !Directory.EnumerateFiles(_output, ".fc-save-*").Any(),
+            "A failed or canceled save must preserve the previous recording and clean temporary files.");
     }
 
     static void TestClipboardWire()
@@ -96,6 +151,73 @@ static partial class Program
         var decoded = ClipboardWire.ReadFrame(reader);
         Require(decoded.W == original.W && decoded.H == original.H && decoded.TimeMs == original.TimeMs
             && decoded.Bgra.SequenceEqual(original.Bgra), "Clipboard transport changed frame data.");
+        TestClipboardBusyRetry();
+        TestClipboardWorkerWithoutCommit();
+    }
+
+    static void TestClipboardBusyRetry()
+    {
+        int calls = 0;
+        ClipboardWorker.RetryBusy(() =>
+        {
+            if (++calls == 1) throw new COMException("Clipboard was busy.", unchecked((int)0x800401D0));
+        });
+        Require(calls == 2, "An unavailable clipboard must retry the current phase once.");
+
+        calls = 0;
+        var accessDenied = new COMException("Access denied.", unchecked((int)0x80070005));
+        try
+        {
+            ClipboardWorker.RetryBusy(() => { calls++; throw accessDenied; });
+            throw new InvalidOperationException("A permanent clipboard error must propagate.");
+        }
+        catch (COMException error)
+        {
+            Require(ReferenceEquals(error, accessDenied) && calls == 1, "A permanent clipboard error must not be retried.");
+        }
+    }
+
+    static void TestClipboardWorkerWithoutCommit()
+    {
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        };
+        start.ArgumentList.Add(ClipboardWire.Argument);
+        start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var worker = Process.Start(start) ?? throw new InvalidOperationException("Clipboard worker failed to start.");
+        var exchange = Task.Run(() =>
+        {
+            using var reader = new BinaryReader(worker.StandardOutput.BaseStream);
+            Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must acknowledge startup.");
+            var writer = new BinaryWriter(worker.StandardInput.BaseStream);
+            writer.Write(ClipboardWire.Magic);
+            writer.Write(ClipboardWire.Text);
+            writer.Write("Synthetic clipboard request");
+            writer.Flush();
+            Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must prepare text before authorization.");
+            worker.StandardInput.Close();
+            Require(reader.ReadByte() == ClipboardWire.Error && reader.ReadString() == "await commit",
+                "Closing the request without authorization must fail before clipboard access.");
+            Require(reader.ReadInt32() == new EndOfStreamException().HResult
+                && reader.ReadString() == nameof(EndOfStreamException), "Clipboard worker must report the failure type and HRESULT.");
+        });
+        try
+        {
+            Task.WhenAll(exchange, worker.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+            Require(worker.ExitCode == 1, "The incomplete clipboard request must exit with failure.");
+        }
+        finally
+        {
+            if (!worker.HasExited)
+            {
+                worker.Kill(entireProcessTree: true);
+                worker.WaitForExit(1000);
+            }
+        }
     }
 
     static void TestOcrResult()

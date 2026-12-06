@@ -40,6 +40,11 @@ public sealed class BehaviorNode
 /// <summary>共享节点、有序动作列表和入口组成的行为图。</summary>
 public sealed class BehaviorGraph
 {
+    /// <summary>单个行为图允许的最多入口数。</summary>
+    internal const int MaxFlows = 512;
+    /// <summary>单个行为图允许的最多动作节点数。</summary>
+    internal const int MaxNodes = 4096;
+
     /// <summary>全部可绑定的入口。</summary>
     public List<BehaviorFlow> Flows { get; set; } = new();
     /// <summary>全部动作节点。</summary>
@@ -75,7 +80,7 @@ public sealed class BehaviorGraph
     /// <returns>所选入口是否可执行。</returns>
     public bool IsValid(string? entryId = null)
     {
-        if (Nodes == null || Flows == null || Nodes.Count > 4096 || Flows.Count > 512
+        if (Nodes == null || Flows == null || Nodes.Count > MaxNodes || Flows.Count > MaxFlows
             || Nodes.Any(n => n == null || string.IsNullOrWhiteSpace(n.Id) || n.Branches == null)
             || Flows.Any(f => f == null || string.IsNullOrWhiteSpace(f.Id) || f.Steps == null)
             || Nodes.Select(n => n.Id).Distinct().Count() != Nodes.Count
