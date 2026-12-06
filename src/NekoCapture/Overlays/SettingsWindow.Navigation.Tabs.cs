@@ -72,7 +72,7 @@ public sealed partial class SettingsWindow
             Panel.SetZIndex(next.Rail, 1);
             next.Rail.Width = double.NaN;
             foreach (var chip in next.Chips) chip.Button.Focusable = true;
-            AnimateTabGroup(next, enter: true, animate: transition);
+            if (_settingsTabGroups.Count == 1) AnimateTabGroup(next, enter: true, animate: transition);
         }
         PaintSettingsTabs(false);
         AnimateSettingsTabStrip(transition);
@@ -126,7 +126,11 @@ public sealed partial class SettingsWindow
         var fade = CreateMotion(fromOpacity, opacity);
         if (!enter) fade.Completed += (_, _) =>
         {
-            if (group.Generation == generation) RemoveTabGroup(group);
+            if (group.Generation != generation) return;
+            RemoveTabGroup(group);
+            // 旧轨道完全退场后，再让最新一组进入。换页期间只有一组文字可见。
+            if (_settingsTabGroups.Count == 1 && _settingsTabGroup is { } next)
+                AnimateTabGroup(next, enter: true);
         };
         rail.ApplyAnimationClock(OpacityProperty, fade);
         Fluent.StartMotionClock(fade);
@@ -136,7 +140,7 @@ public sealed partial class SettingsWindow
 
         AnimationClock CreateMotion(double from, double to) => enter
             ? Fluent.NavigationMotion(from, to, Fluent.Motion.TabSelectionMs, delayMs).CreateClock()
-            : new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
+            : new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(Fluent.Motion.TabGroupExitMs))
             {
                 EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn),
                 FillBehavior = FillBehavior.Stop,

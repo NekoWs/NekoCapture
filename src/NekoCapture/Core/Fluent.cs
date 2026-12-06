@@ -29,6 +29,8 @@ public static partial class Fluent
         public const int NumberStaggerMs = 28;
         /// <summary>页签底色移动的时长。</summary>
         public const int TabSelectionMs = 250;
+        /// <summary>换组时旧页签为下一组让出轨道的时长。</summary>
+        internal const int TabGroupExitMs = 110;
         /// <summary>页面单个内容层的入场时长。</summary>
         public const int PageEntranceMs = 300;
         /// <summary>卡片内部单行的入场时长。</summary>

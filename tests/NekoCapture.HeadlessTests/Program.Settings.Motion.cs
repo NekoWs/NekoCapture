@@ -186,27 +186,41 @@ static partial class Program
                 var aboutTrack = TabRail(K.SettingsNavigation.Project);
                 Require(tabLayers.Children.Contains(tabTrack) && tabLayers.Children.Contains(aboutTrack)
                     && !tabTrack.IsHitTestVisible && aboutTrack.IsHitTestVisible
-                    && tabTrack.Opacity > 0.99 && aboutTrack.Opacity < 0.01
+                    && tabTrack.Opacity > 0.99 && aboutTrack.Opacity == 0
                     && Math.Abs(tabHost.Height - captureHeight) < 0.5,
-                    "A group switch must keep the outgoing rail visible and activate the incoming buttons immediately.");
-                AwaitFrame(() => tabTrack.Opacity is > 0 and < 1 && aboutTrack.Opacity is > 0 and < 1
+                    "A group switch must leave the outgoing rail visible and give control to the incoming rail at zero opacity.");
+                AwaitFrame(() => tabTrack.Opacity is > 0 and < 1 && aboutTrack.Opacity == 0
                     && tabHost.Height < captureHeight - 0.5);
                 double captureOpacity = tabTrack.Opacity;
-                double aboutOpacity = aboutTrack.Opacity;
                 double switchingHeight = tabHost.Height;
                 Click(Nav("capture"));
-                Require(ReferenceEquals(TabRail(K.SettingsNavigation.Selection), tabTrack) && !aboutTrack.IsHitTestVisible
-                    && Math.Abs(tabTrack.Opacity - captureOpacity) < 0.001 && Math.Abs(aboutTrack.Opacity - aboutOpacity) < 0.001
+                Require(ReferenceEquals(TabRail(K.SettingsNavigation.Selection), tabTrack)
+                    && tabLayers.Children.Count == 1 && !tabLayers.Children.Contains(aboutTrack)
+                    && Math.Abs(tabTrack.Opacity - captureOpacity) < 0.001
                     && Math.Abs(tabHost.Height - switchingHeight) < 0.5,
-                    "Reversing groups must reuse both rails and continue from their current opacity and strip height.");
+                    "Reversing during exit must discard the invisible pending rail and restore the old rail from its current opacity and height.");
                 AwaitFrame(() => tabLayers.Children.Count == 1 && tabLayers.Children.Contains(tabTrack)
                     && tabTrack.Opacity == 1 && Math.Abs(tabHost.Height - captureHeight) < 0.5);
 
+                Click(Nav("about"));
+                aboutTrack = TabRail(K.SettingsNavigation.Project);
+                AwaitFrame(() =>
+                {
+                    bool outgoingAttached = tabLayers.Children.Contains(tabTrack);
+                    Require(!outgoingAttached || aboutTrack.Opacity == 0,
+                        "The incoming rail must stay hidden until the outgoing rail detaches.");
+                    return !outgoingAttached && aboutTrack.Opacity is > 0 and < 1;
+                });
+                AwaitFrame(() => aboutTrack.Opacity == 1 && tabHost.Height < captureHeight - 0.5);
+                double aboutHeight = tabHost.Height;
+                Require(tabLayers.Children.Count == 1 && tabLayers.Children.Contains(aboutTrack),
+                    "A completed group handoff must leave only the incoming rail attached.");
+
                 Click(Nav("overview"));
-                Require(tabLayers.Children.Contains(tabTrack) && tabTrack.IsVisible && !tabTrack.IsHitTestVisible
-                    && tabTrack.Opacity > 0.99 && Math.Abs(tabHost.Height - captureHeight) < 0.5,
+                Require(tabLayers.Children.Contains(aboutTrack) && aboutTrack.IsVisible && !aboutTrack.IsHitTestVisible
+                    && aboutTrack.Opacity > 0.99 && Math.Abs(tabHost.Height - aboutHeight) < 0.5,
                     "A page without tabs must leave the outgoing rail visible while the strip closes.");
-                AwaitFrame(() => tabTrack.Opacity is > 0 and < 1 && tabHost.Height > 0 && tabHost.Height < captureHeight - 0.5);
+                AwaitFrame(() => aboutTrack.Opacity is > 0 and < 1 && tabHost.Height > 0 && tabHost.Height < aboutHeight - 0.5);
                 AwaitFrame(() => tabLayers.Children.Count == 0 && tabHost.Visibility == Visibility.Collapsed);
 
                 Click(Nav("capture"));
