@@ -182,7 +182,8 @@ public static partial class K
             "settings.recordingFrameRate",
             "录制帧率",
             "Recording frame rate");
-        public static readonly Str RecordWindowOnly = new("settings.recordWindowOnly", "只录窗口", "Record window only");
+        /// <summary>录制所选窗口本体的开关名称。</summary>
+        public static readonly Str RecordWindowOnly = new("settings.recordWindowOnly", "仅录所选窗口", "Record only the selected window");
         public static readonly Str RememberTheLastToolColor = new("settings.rememberTheLastToolColor", "记住工具样式", "Remember tool settings");
         public static readonly Str RunAsAdministratorTip = new("settings.runAsAdministratorTip", "显示当前权限；切换后重启应用", "Shows current privileges; switching restarts the app.");
         public static readonly Str AdministratorChanging = new("settings.administratorChanging", "正在切换权限…", "Switching privileges…");
@@ -297,7 +298,8 @@ public static partial class K
             "Usual: enough to open a menu");
         /// <summary>定格预抓与窗口本体捕获的联动说明。</summary>
         public static readonly Str WhenBothFreezeTheScreen = new("settings.whenBothFreezeTheScreen", "开启窗口本体捕获时预抓可见窗口。设为 0 时点击后实时抓取。", "Cache visible windows when whole-window capture is enabled. Use 0 to capture the window live when clicked.");
-        public static readonly Str WhenYouClickAWindow = new("settings.whenYouClickAWindow", "录制窗口本体，不受遮挡或移动影响", "Record the window independently of overlap or movement.");
+        /// <summary>说明选中窗口后的录制范围。</summary>
+        public static readonly Str WhenYouClickAWindow = new("settings.whenYouClickAWindow", "点击窗口后，画面随该窗口移动，遮挡它的窗口不会入镜。关闭时录制所选屏幕区域。", "Click a window to record it as it moves, excluding other windows that cover it. Turn this off to record the selected screen area.");
         public static readonly Str WhileYouDragOrHover = new("settings.whileYouDragOrHover", "显示像素、坐标与颜色；按 C 复制颜色", "Show pixels, coordinates, and color; press C to copy the color.");
         public static readonly Str Windows = new("settings.windows", "{0} 个", "{0} windows");
         public static readonly Str WindowsPreCapturedOnFreeze = new(

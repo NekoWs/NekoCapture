@@ -115,11 +115,9 @@ public bool EditableSelection { get; set; } = false;
     /// GIF 与 WebM 自带透明通道，这个设置对它们不起作用。</summary>
     public string VideoMatteColor { get; set; } = "#FFFFFF";
 
-    /// <summary>点击窗口时录制该窗口（默认开）：录制选区里点一个吸附到的窗口，录的是该窗口本体而非屏幕矩形——
-    /// 别的窗口盖上来、窗口挪位置都不会进画面，成片只有这一个窗口。
-    /// 产物保留 alpha：GIF 走 1 bit 透明，WebM 走 vp9 透明，MP4 按「边框填充色」拍平。
-    /// 关掉则按屏幕矩形录；WGC 按窗口取帧失败时也自动回退区域录制。</summary>
-    public bool RecordWindowClean { get; set; } = true;
+    /// <summary>启用后，点击吸附窗口时录制窗口本体，画面跟随窗口且排除遮挡。默认按屏幕区域录制。
+    /// 窗口捕获启动失败时回退到区域录制。GIF 和 WebM 保留透明区域，MP4 用边框填充色拍平。</summary>
+    public bool RecordWindowClean { get; set; }
 
     /// <summary>按下选区快捷键后是否显示上次选区的虚线框（关=干净屏，Enter 确认上次选区随之失效）。</summary>
     public bool ShowLastRegion { get; set; } = true;

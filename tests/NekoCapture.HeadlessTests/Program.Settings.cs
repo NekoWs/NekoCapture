@@ -21,6 +21,8 @@ static partial class Program
         var defaults = JsonSerializer.Deserialize<AppSettings>("{}")!;
         Require(defaults.RecordFormat == RecordFormat.WebM && defaults.FollowMonitorRefresh,
             "Missing recording settings must use WebM and follow the display refresh rate.");
+        Require(!defaults.RecordWindowClean,
+            "A profile without a window-only choice must record the selected screen region.");
         var previousProfile = JsonSerializer.Deserialize<AppSettings>(
             """{"ShowRecordingIndicator":false,"ShowRecordingBorder":false,"Fps":60}""")!;
         Require(!previousProfile.ShowRecordingBorder && previousProfile.Fps == 60
@@ -39,6 +41,7 @@ static partial class Program
             value.FollowMonitorRefresh = false;
             value.RecordFormat = RecordFormat.Gif;
             value.ShowRecordingBorder = false;
+            value.RecordWindowClean = true;
         });
         var restored = new SettingsService().Current;
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
@@ -46,6 +49,7 @@ static partial class Program
         Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh,
             "Explicit recording format and frame-rate choices must survive defaults and reloading.");
         Require(!restored.ShowRecordingBorder, "The outline setting must be persisted.");
+        Require(restored.RecordWindowClean, "An explicit window-only choice must be preserved.");
 
         restored.Gestures.TriggerRevision = 1;
         RemoveHistory(restored.Gestures.Bindings, restored.Gestures.Graph);
