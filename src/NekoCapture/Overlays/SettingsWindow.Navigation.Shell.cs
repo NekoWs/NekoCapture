@@ -108,11 +108,9 @@ public sealed partial class SettingsWindow
         _settingsTabHost = new Border { Child = _settingsTabRail, Margin = new Thickness(24, 0, 24, 0),
             Height = 0, Visibility = Visibility.Collapsed, ClipToBounds = true };
         DockPanel.SetDock(_settingsTabHost, Dock.Top); right.Children.Add(_settingsTabHost);
-        _settingsTabs.LayoutUpdated += (_, _) =>
-        {
-            SyncTabStripHeight();
-            PlaceTabIndicator(_settingsTabIndicator.IsMoving);
-        };
+        // 页签高度只随分组项与可用宽度变化；在 LayoutUpdated 中重新 Measure 会再安排一次布局。
+        right.SizeChanged += (_, args) => { if (args.WidthChanged) AnimateSettingsTabStrip(animate: false); };
+        _settingsTabs.LayoutUpdated += (_, _) => PlaceTabIndicator(_settingsTabIndicator.IsMoving);
 
         _settingsHost = new Grid { ClipToBounds = true };
         _settingsScroller = new ScrollViewer { Content = _settingsHost, Focusable = false,

@@ -99,6 +99,14 @@ static partial class Program
                     .All(button => button.TranslatePoint(new Point(button.ActualWidth, 0), root).X <= root.ActualWidth),
                     "Wrapped tabs must stay inside a narrow settings window.");
                 CaptureSettingsMotionFrame(root, scroller, language);
+                var tabTrack = (Border)((FrameworkElement)tabIndicator.Parent).Parent;
+                double wrappedHeight = tabTrack.ActualHeight;
+                Arrange(1000);
+                Require(tabTrack.ActualHeight < wrappedHeight,
+                    "The tab strip must take up fewer rows when settings gets wider.");
+                Arrange();
+                Require(Math.Abs(tabTrack.ActualHeight - wrappedHeight) < 0.5,
+                    "The tab strip must reserve enough room when settings narrows again.");
                 var selection = Body("selection");
                 Click(Nav("about"));
                 Click(Nav("overview"));
@@ -115,9 +123,9 @@ static partial class Program
 
                 StackPanel Body(string id) => VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, id));
 
-                void Arrange()
+                void Arrange(double width = 700)
                 {
-                    var size = new Size(700, 530);
+                    var size = new Size(width, 530);
                     root.Measure(size);
                     root.Arrange(new Rect(size));
                     root.UpdateLayout();

@@ -96,12 +96,6 @@ public sealed partial class SettingsWindow
         _settingsTabIndicator.MoveTo(new Rect(at, chip.Button.RenderSize), animate);
     }
 
-    private void SyncTabStripHeight()
-    {
-        if (!ReferenceEquals(SettingsTabIds(), _settingsTabIds)) return;
-        AnimateSettingsTabStrip(_settingsTabHost.HasAnimatedProperties);
-    }
-
     private void AnimateSettingsTabStrip(bool animate)
     {
         var host = _settingsTabHost;
