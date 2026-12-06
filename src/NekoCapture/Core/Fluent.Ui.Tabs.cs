@@ -57,13 +57,10 @@ public static partial class Fluent
             hover.Color = to;
             if (SystemParameters.ClientAreaAnimation && from != to)
                 hover.BeginAnimation(SolidColorBrush.ColorProperty,
-                    new ColorAnimation(from, to, TimeSpan.FromMilliseconds(Motion.HoverMs)) { FillBehavior = FillBehavior.Stop });
+                    new ColorAnimation(from, to, TimeSpan.FromMilliseconds(Motion.HoverMs))
+                    { FillBehavior = FillBehavior.Stop, EasingFunction = Motion.ElegantEase() });
         }
     }
-
-    /// <summary>建立前段响应及时、尾段平滑减速的导航曲线。</summary>
-    /// <returns>每条动画独立使用的曲线。</returns>
-    internal static KeySpline NavigationSpline() => new(0.22, 0.60, 0.32, 1.0);
 
     /// <summary>建立可错峰开始、首帧已有可见值的导航动画。</summary>
     /// <param name="from">初始值。</param>
@@ -78,7 +75,7 @@ public static partial class Fluent
         if (delayMs > 0)
             motion.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs))));
         motion.KeyFrames.Add(new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs + durationMs)),
-            NavigationSpline()));
+            Motion.ElegantSpline()));
         return motion;
     }
 

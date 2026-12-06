@@ -51,10 +51,12 @@ public static partial class Fluent
     /// <returns><c>TargetType=ToolTip</c> 的隐式样式，可直接作 <c>Resources[typeof(ToolTip)]</c> 的键值。</returns>
     public static Style ToolTipStyle()
     {
+        string duration = TimeSpan.FromMilliseconds(Motion.QuickMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
         string xaml = $"""
             <Style TargetType="ToolTip"
                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:motion="{Motion.ElegantXamlNamespace}">
               <Setter Property="OverridesDefaultStyle" Value="True"/>
               <Setter Property="HasDropShadow" Value="False"/>
               <Setter Property="FontSize" Value="12"/>
@@ -73,7 +75,7 @@ public static partial class Fluent
                       <EventTrigger RoutedEvent="FrameworkElement.Loaded">
                         <BeginStoryboard><Storyboard>
                           <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="Opacity"
-                                           From="0" To="1" Duration="0:0:0.14"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                           From="0" To="1" Duration="{duration}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                         </Storyboard></BeginStoryboard>
                       </EventTrigger>
                     </ControlTemplate.Triggers>
@@ -199,14 +201,15 @@ public static partial class Fluent
     /// <returns>可直接赋给 <c>ContextMenu.Resources</c> 的字典；每次调用重新解析，返回新实例。</returns>
     public static ResourceDictionary MenuResources()
     {
-        string enterDuration = TimeSpan.FromMilliseconds(Motion.QuickMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
-        string quickDuration = TimeSpan.FromMilliseconds(Motion.PressMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        string enterDuration = TimeSpan.FromMilliseconds(Motion.EnterMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        string quickDuration = TimeSpan.FromMilliseconds(Motion.QuickMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
         string hoverDuration = TimeSpan.FromMilliseconds(Motion.HoverMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
         string exitDuration = TimeSpan.FromMilliseconds(Motion.ExitMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
         string xaml = $"""
             <ResourceDictionary
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vector="{VectorNamespace}">
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vector="{VectorNamespace}"
+                xmlns:motion="{Motion.ElegantXamlNamespace}">
               <Style TargetType="ContextMenu">
                 <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI"/>
                 <Setter Property="OverridesDefaultStyle" Value="True"/>
@@ -215,9 +218,7 @@ public static partial class Fluent
                 <Setter Property="Template">
                   <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                      <!-- 外包透明 Border 右下留 24px：Popup 窗按模板 DesiredSize 开窗，
-                           BackEase 过冲(>1.0)与投影会被窗缘裁掉，Q 弹弹到一半被切；留白后完整。
-                           只留右下（缩放原点 0,0，过冲只向右下扩），卡片仍贴鼠标点，不留缝。 -->
+                      <!-- 外包透明边距容纳右下角投影，卡片左上角仍贴近指针。 -->
                       <Border Padding="0,0,24,24">
                         <Border x:Name="bd" CornerRadius="10" Background="{Hex(Theme.CardBg)}"
                                 BorderBrush="{Hex(Theme.Stroke)}" BorderThickness="1" Padding="4" MinWidth="176"
@@ -229,11 +230,11 @@ public static partial class Fluent
                             <EventTrigger RoutedEvent="FrameworkElement.Loaded">
                               <BeginStoryboard><Storyboard>
                                 <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="Opacity"
-                                                 From="0.55" To="1" Duration="{quickDuration}"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                                 From="0.55" To="1" Duration="{quickDuration}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                                 <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
-                                                 From="0.98" To="1" Duration="{enterDuration}"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.45" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                                 From="0.98" To="1" Duration="{enterDuration}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                                 <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
-                                                 From="0.98" To="1" Duration="{enterDuration}"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.45" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                                 From="0.98" To="1" Duration="{enterDuration}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                               </Storyboard></BeginStoryboard>
                             </EventTrigger>
                           </Border.Triggers>
@@ -286,8 +287,8 @@ public static partial class Fluent
                       <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" Placement="Right"
                              IsOpen="&#123;Binding IsSubmenuOpen, Mode=TwoWay, RelativeSource=&#123;RelativeSource TemplatedParent&#125;&#125;"
                              PlacementTarget="&#123;Binding RelativeSource=&#123;RelativeSource TemplatedParent&#125;&#125;"
-                             HorizontalOffset="-4" PopupAnimation="Fade">
-                        <Border CornerRadius="10" Background="{Hex(Theme.CardBg)}" BorderBrush="{Hex(Theme.Stroke)}"
+                             HorizontalOffset="-4">
+                        <Border x:Name="submenu" CornerRadius="10" Background="{Hex(Theme.CardBg)}" BorderBrush="{Hex(Theme.Stroke)}"
                                 BorderThickness="1" Padding="4" Margin="0,0,10,10">
                           <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="{(Theme.IsDark ? 0.4 : 0.15):0.00}"/></Border.Effect>
                           <ItemsPresenter/>
@@ -295,12 +296,18 @@ public static partial class Fluent
                       </Popup>
                       </Grid>
                       <ControlTemplate.Triggers>
+                        <Trigger Property="IsSubmenuOpen" Value="True">
+                          <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="submenu" Storyboard.TargetProperty="Opacity"
+                                From="0.35" To="1" Duration="{quickDuration}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                          </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                        </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                           <Trigger.EnterActions><BeginStoryboard><Storyboard>
-                            <ColorAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="{Hex(Theme.Hover)}" Duration="{hoverDuration}"/>
+                            <ColorAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="{Hex(Theme.Hover)}" Duration="{hoverDuration}"><ColorAnimation.EasingFunction><motion:ElegantEase/></ColorAnimation.EasingFunction></ColorAnimation>
                           </Storyboard></BeginStoryboard></Trigger.EnterActions>
                           <Trigger.ExitActions><BeginStoryboard><Storyboard>
-                            <ColorAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="Transparent" Duration="{exitDuration}"/>
+                            <ColorAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="Transparent" Duration="{exitDuration}"><ColorAnimation.EasingFunction><motion:ElegantEase/></ColorAnimation.EasingFunction></ColorAnimation>
                           </Storyboard></BeginStoryboard></Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="Icon" Value="&#123;x:Null&#125;">

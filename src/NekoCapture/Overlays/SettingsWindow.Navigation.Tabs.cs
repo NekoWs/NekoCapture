@@ -84,7 +84,7 @@ public sealed partial class SettingsWindow
         brush.Color = to;
         if (ms > 0 && from != to)
             brush.BeginAnimation(SolidColorBrush.ColorProperty,
-                new ColorAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { FillBehavior = FillBehavior.Stop });
+                new ColorAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { FillBehavior = FillBehavior.Stop, EasingFunction = Fluent.Motion.ElegantEase() });
     }
 
     private void PlaceTabIndicator(bool animate)

@@ -45,7 +45,7 @@ public sealed partial class SettingsWindow
                 _palettePreviewDark = dark;
                 PaintPalettePreview();
                 _paletteStage!.BeginAnimation(OpacityProperty, new DoubleAnimation(0.5, 1,
-                    TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)));
+                    TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
             });
         Grid.SetColumn(modes, 1);
         tools.Children.Add(modes);

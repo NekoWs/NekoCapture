@@ -15,7 +15,7 @@ public sealed partial class RegionPickerWindow
         => new(to, TimeSpan.FromMilliseconds(ms))
         {
             BeginTime = TimeSpan.FromMilliseconds(delay),
-            EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut },
+            EasingFunction = Core.Fluent.Motion.ElegantEase(),
         };
 
     /// <summary>已进入调整态的选区，单位为物理像素。</summary>

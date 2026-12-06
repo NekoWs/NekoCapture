@@ -87,7 +87,7 @@ public sealed partial class SettingsWindow
                 new Rect(0, contentTop, width, Math.Max(0, oldHeight - contentTop)), false, -direction * 10);
         var duration = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs));
         var height = new DoubleAnimation(oldHeight, targetHeight, duration)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            { EasingFunction = Fluent.Motion.ElegantEase() };
         height.Completed += (_, _) =>
         {
             if (state.Generation != generation) return;
@@ -185,16 +185,16 @@ public sealed partial class SettingsWindow
         public void Dismiss(bool shrink, double offset)
         {
             var duration = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.ExitMs));
-            var fade = new DoubleAnimation(0, duration);
+            var ease = Fluent.Motion.ElegantEase(EasingMode.EaseIn);
+            var fade = new DoubleAnimation(0, duration) { EasingFunction = ease };
             fade.Completed += (_, _) => Remove();
             _image.BeginAnimation(OpacityProperty, fade);
             var scale = new ScaleTransform(1, 1);
             var shift = new TranslateTransform();
             _image.RenderTransform = new TransformGroup { Children = { scale, shift } };
-            shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offset, duration));
+            shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offset, duration) { EasingFunction = ease });
             if (!shrink) return;
-            var small = new DoubleAnimation(0.8, duration)
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            var small = new DoubleAnimation(0.8, duration) { EasingFunction = ease };
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, small);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, small);
         }

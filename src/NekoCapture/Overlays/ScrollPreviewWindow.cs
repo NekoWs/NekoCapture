@@ -125,7 +125,7 @@ public sealed class ScrollPreviewWindow : Window
         if (Math.Abs(current - target) < 0.1) return;
         SetValue(property, target);
         BeginAnimation(property, new DoubleAnimation(current, target, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
-        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        { EasingFunction = Fluent.Motion.ElegantEase(), FillBehavior = FillBehavior.Stop });
     }
 
     /// <summary>淡出并关闭预览，重复调用无副作用。</summary>

@@ -370,7 +370,7 @@ public sealed partial class SettingsWindow : Window
             return false;
         }
 
-        /// <summary>候选卡入场：整张卡做一次弹性缩放，条目随后从右逐条滑进来。</summary>
+        /// <summary>候选卡入场：整张卡做一次缩放，条目随后从右逐条滑进来。</summary>
         /// <param name="card">卡片。</param>
         /// <param name="list">条目面板。</param>
         static void PlayPopIn(Border card, Panel list)
@@ -379,7 +379,7 @@ public sealed partial class SettingsWindow : Window
             var st = new ScaleTransform(0.9, 0.9);
             card.RenderTransform = st;
             var grow = new DoubleAnimation(0.9, 1.0, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs)))
-            { EasingFunction = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut } };
+            { EasingFunction = Fluent.Motion.ElegantEase() };
             st.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
             st.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
             int i = 0;
@@ -390,10 +390,11 @@ public sealed partial class SettingsWindow : Window
                 c.Opacity = 0;
                 var begin = TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs * 0.5 + i * RowStep.TotalMilliseconds);
                 c.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1,
-                    new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))) { BeginTime = begin });
+                    new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)))
+                    { BeginTime = begin, EasingFunction = Fluent.Motion.ElegantEase() });
                 tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(18, 0,
                     new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs)))
-                { BeginTime = begin, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                { BeginTime = begin, EasingFunction = Fluent.Motion.ElegantEase() });
                 i++;
             }
         }
@@ -419,15 +420,16 @@ public sealed partial class SettingsWindow : Window
                     if (c.RenderTransform is not TranslateTransform tt) continue;
                     var begin = TimeSpan.FromMilliseconds(i * (RowStep.TotalMilliseconds / 2));
                     c.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0,
-                        new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))) { BeginTime = begin });
+                        new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)))
+                        { BeginTime = begin, EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn) });
                     tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(tt.X, 18,
                         new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)))
-                    { BeginTime = begin, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } });
+                    { BeginTime = begin, EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn) });
                     i++;
                 }
             }
             var fade = new DoubleAnimation(1, 0, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.ExitMs)))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            { EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn) };
             fade.Completed += (_, _) =>
             {
                 if (generation != _pickerGeneration || !ReferenceEquals(_pop.Child, card)) return;

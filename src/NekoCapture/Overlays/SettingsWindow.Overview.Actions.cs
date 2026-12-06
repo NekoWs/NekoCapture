@@ -124,7 +124,7 @@ public sealed partial class SettingsWindow
             bool conflict = _settings.Current.Gestures.ConflictIds().Contains(binding.Id);
             entry.ToolTip = conflict ? Loc.T(K.Hotkeys.AnotherHotkeyAlreadyUsesThis) : null;
             stroke.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(conflict ? Theme.Danger : Theme.StrokeSoft,
-                TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
+                TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
         }
         _hotClashSync.Add(PaintConflict); PaintConflict(); _hotRows[binding.Id] = entry;
         return entry;

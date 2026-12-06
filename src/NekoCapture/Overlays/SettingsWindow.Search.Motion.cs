@@ -25,7 +25,7 @@ public sealed partial class SettingsWindow
             {
                 if (!animate) { brush.BeginAnimation(SolidColorBrush.ColorProperty, null); brush.Color = color; return; }
                 brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(brush.Color, color,
-                    TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
+                    TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
             }
             Paint(stroke, focused ? accent : Theme.StrokeField);
             Paint(fill, backing); Paint(ink, focused ? accent : Theme.TextDim);
@@ -49,10 +49,12 @@ public sealed partial class SettingsWindow
             }
             clear.Visibility = Visibility.Visible; clear.IsHitTestVisible = hasText;
             var duration = TimeSpan.FromMilliseconds(Fluent.Motion.StateMs);
-            placeholder.BeginAnimation(OpacityProperty, new DoubleAnimation(placeholder.Opacity, hasText ? 0 : 1, duration));
-            clear.BeginAnimation(OpacityProperty, new DoubleAnimation(clear.Opacity, hasText ? 1 : 0, duration));
+            placeholder.BeginAnimation(OpacityProperty, new DoubleAnimation(placeholder.Opacity, hasText ? 0 : 1, duration)
+                { EasingFunction = Fluent.Motion.ElegantEase() });
+            clear.BeginAnimation(OpacityProperty, new DoubleAnimation(clear.Opacity, hasText ? 1 : 0, duration)
+                { EasingFunction = Fluent.Motion.ElegantEase() });
             var width = new DoubleAnimation(clear.Width, targetWidth, duration)
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                { EasingFunction = Fluent.Motion.ElegantEase() };
             width.Completed += (_, _) =>
             {
                 if (generation != current) return;

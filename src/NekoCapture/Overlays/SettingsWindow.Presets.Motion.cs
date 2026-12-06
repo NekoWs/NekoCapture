@@ -15,13 +15,17 @@ public sealed partial class SettingsWindow
     {
         string duration = TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs).ToString("c", CultureInfo.InvariantCulture);
         return (ControlTemplate)XamlReader.Parse($$"""
-            <ControlTemplate TargetType="Button"
+            <ControlTemplate TargetType="Button" xmlns:motion="{{Fluent.Motion.ElegantXamlNamespace}}"
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
               <Grid>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
-                    <VisualStateGroup.Transitions><VisualTransition GeneratedDuration="{{duration}}"/></VisualStateGroup.Transitions>
+                    <VisualStateGroup.Transitions>
+                      <VisualTransition GeneratedDuration="{{duration}}">
+                        <VisualTransition.GeneratedEasingFunction><motion:ElegantEase/></VisualTransition.GeneratedEasingFunction>
+                      </VisualTransition>
+                    </VisualStateGroup.Transitions>
                     <VisualState x:Name="Normal"><Storyboard>
                       <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0"/>
                     </Storyboard></VisualState>
@@ -50,7 +54,7 @@ public sealed partial class SettingsWindow
             brush.BeginAnimation(SolidColorBrush.ColorProperty, null); brush.Color = target;
             if (card.IsLoaded && current != target)
                 brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(current, target,
-                    TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
+                    TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
         }
         Tint((SolidColorBrush)card.Background, selected ? Fluent.AccentOn(Theme.CardBg, 0.14) : Theme.CardBg);
         Tint((SolidColorBrush)card.BorderBrush, selected ? Theme.Accent : Theme.StrokeSoft);
@@ -69,7 +73,7 @@ public sealed partial class SettingsWindow
         host.ClipToBounds = true;
         var duration = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs));
         var height = new DoubleAnimation(previousHeight, host.DesiredSize.Height, duration)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            { EasingFunction = Fluent.Motion.ElegantEase() };
         height.Completed += (_, _) =>
         {
             if (generation != state.Generation) return;
@@ -79,7 +83,7 @@ public sealed partial class SettingsWindow
         foreach (FrameworkElement row in host.Children)
         {
             var shift = new TranslateTransform(0, 6); row.RenderTransform = shift;
-            var slide = new DoubleAnimation(0, duration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            var slide = new DoubleAnimation(0, duration) { EasingFunction = Fluent.Motion.ElegantEase() };
             slide.Completed += (_, _) => { if (ReferenceEquals(row.RenderTransform, shift)) row.RenderTransform = null; };
             shift.BeginAnimation(TranslateTransform.YProperty, slide);
         }

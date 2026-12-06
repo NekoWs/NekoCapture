@@ -137,7 +137,7 @@ public static partial class Fluent
             var roll = new DoubleAnimation(0, -direction * steps * step, TimeSpan.FromMilliseconds(Motion.NumberRollMs))
             {
                 BeginTime = TimeSpan.FromMilliseconds((first - place) * Motion.NumberStaggerMs),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+                EasingFunction = Motion.ElegantEase(EasingMode.EaseInOut),
             };
             shift.BeginAnimation(TranslateTransform.YProperty, roll);
         }
@@ -148,7 +148,7 @@ public static partial class Fluent
         }
         text.Opacity = 0; layer.Visibility = Visibility.Visible;
         combo.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(startWidth, targetWidth, duration)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } });
+            { EasingFunction = Motion.ElegantEase(EasingMode.EaseInOut) });
         var finish = new DoubleAnimation(1, 1, duration);
         finish.Completed += (_, _) => { if (state.Generation == generation) StopComboNumber(combo); };
         layer.BeginAnimation(UIElement.OpacityProperty, finish);
@@ -163,10 +163,10 @@ public static partial class Fluent
         Canvas.SetTop(cell, (text.ActualHeight - height) / 2);
         Canvas.SetLeft(cell, before.X); layer.Children.Add(cell);
         cell.BeginAnimation(Canvas.LeftProperty, new DoubleAnimation(before.X, after.X, duration)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } });
+            { EasingFunction = Motion.ElegantEase(EasingMode.EaseInOut) });
         if (existed != exists) cell.BeginAnimation(UIElement.OpacityProperty,
             new DoubleAnimation(existed ? 1 : 0, exists ? 1 : 0, duration)
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } });
+                { EasingFunction = Motion.ElegantEase(EasingMode.EaseInOut) });
         return cell;
     }
 

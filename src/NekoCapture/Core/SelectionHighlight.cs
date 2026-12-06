@@ -52,7 +52,7 @@ internal sealed class SelectionHighlight : FrameworkElement
         var slide = new RectAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
         slide.KeyFrames.Add(new DiscreteRectKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         slide.KeyFrames.Add(new SplineRectKeyFrame(destination,
-            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(Fluent.Motion.TabSelectionMs)), Fluent.NavigationSpline()));
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(Fluent.Motion.TabSelectionMs)), Fluent.Motion.ElegantSpline()));
         _motion = slide;
         slide.Completed += (_, _) =>
         {

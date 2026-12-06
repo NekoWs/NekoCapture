@@ -164,7 +164,7 @@ public sealed class RegionOutlineWindow : Window
             {
                 _fadeTimer!.Stop();
                 var a = new System.Windows.Media.Animation.DoubleAnimation(0, new System.Windows.Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.DissolveMs)))
-                { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut } };
+                { EasingFunction = Core.Fluent.Motion.ElegantEase(System.Windows.Media.Animation.EasingMode.EaseInOut) };
                 a.Completed += (_, _) => Dispatcher.Invoke(Hide);
                 BeginAnimation(OpacityProperty, a);
             };
@@ -183,7 +183,7 @@ public sealed class RegionOutlineWindow : Window
         UpdateStroke();
         var ca = new System.Windows.Media.Animation.ColorAnimation(AccentCol(0x60),
             new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.FlashMs)))
-        { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } };
+        { EasingFunction = Core.Fluent.Motion.ElegantEase() };
         b.BeginAnimation(SolidColorBrush.ColorProperty, ca);
     }
 

@@ -54,7 +54,7 @@ public sealed partial class SettingsWindow
                 options.Opacity = target;
                 options.BeginAnimation(OpacityProperty,
                     new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
-                    { FillBehavior = FillBehavior.Stop });
+                    { FillBehavior = FillBehavior.Stop, EasingFunction = Fluent.Motion.ElegantEase() });
             }));
         rows.Children.Add(options);
 

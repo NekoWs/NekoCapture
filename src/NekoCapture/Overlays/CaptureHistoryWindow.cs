@@ -213,7 +213,7 @@ internal sealed partial class CaptureHistoryWindow : Window
         int generation = ++_listTransition;
         var hide = new DoubleAnimation(_listSurface.Opacity, 0, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs / 2))
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn)
         };
         hide.Completed += (_, _) =>
         {
@@ -222,7 +222,7 @@ internal sealed partial class CaptureHistoryWindow : Window
             _listSurface.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1,
                 TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                EasingFunction = Fluent.Motion.ElegantEase()
             });
         };
         _listSurface.BeginAnimation(OpacityProperty, hide);
@@ -294,9 +294,9 @@ internal sealed partial class CaptureHistoryWindow : Window
         _outgoingPreview.Source = _preview.Source;
         _preview.Source = image;
         var duration = TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs);
-        var fade = new DoubleAnimation(0, 1, duration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var fade = new DoubleAnimation(0, 1, duration) { EasingFunction = Fluent.Motion.ElegantEase() };
         _preview.BeginAnimation(OpacityProperty, fade);
-        var exit = new DoubleAnimation(from, 0, duration);
+        var exit = new DoubleAnimation(from, 0, duration) { EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn) };
         int request = _previewRequest;
         exit.Completed += (_, _) => { if (request == _previewRequest) _outgoingPreview.Source = null; };
         _outgoingPreview.BeginAnimation(OpacityProperty, exit);

@@ -195,7 +195,7 @@ public sealed class ScrollHintWindow : Window
     /// <summary>拼接进度从当前比例轻微放大，回到静止比例。</summary>
     void PopProgress()
     {
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var ease = Fluent.Motion.ElegantEase();
         var pulse = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
         pulse.KeyFrames.Add(new DiscreteDoubleKeyFrame(_progressScale.ScaleX, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         pulse.KeyFrames.Add(new EasingDoubleKeyFrame(1.05,

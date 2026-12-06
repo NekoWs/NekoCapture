@@ -83,7 +83,7 @@ public static partial class Fluent
       </Grid>
     </Border>
     <Popup x:Name=""PART_Popup"" AllowsTransparency=""True"" Placement=""Bottom"" VerticalOffset=""-14"" HorizontalOffset=""-16""
-        IsOpen=""{{TemplateBinding IsDropDownOpen}}"" PopupAnimation=""Fade"">
+        IsOpen=""{{TemplateBinding IsDropDownOpen}}"">
       <Border Padding=""16"">
         <Border Background=""{hexPanel}"" BorderBrush=""{hexStroke}"" BorderThickness=""1"" CornerRadius=""6""
             MinWidth=""{{Binding ActualWidth, RelativeSource={{RelativeSource TemplatedParent}}}}"">
@@ -209,12 +209,12 @@ public static partial class Fluent
         {
             if (!popup.IsOpen) return;
             var duration = TimeSpan.FromMilliseconds(Motion.EnterMs);
-            var ease = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut };
+            var ease = Motion.ElegantEase();
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(scale.ScaleX, 1, duration) { EasingFunction = ease });
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(scale.ScaleY, 1, duration) { EasingFunction = ease });
             items.BeginAnimation(UIElement.OpacityProperty,
                 new DoubleAnimation(items.Opacity, 1, TimeSpan.FromMilliseconds(Motion.QuickMs))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                    { EasingFunction = Motion.ElegantEase() });
         }
         popup.Opened += (_, _) => Enter();
         popup.Closed += (_, _) =>

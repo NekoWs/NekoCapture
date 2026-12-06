@@ -38,7 +38,8 @@ public static partial class Fluent
         {
             Color target = row.IsMouseOver || row.IsKeyboardFocusWithin ? Theme.Hover : Colors.Transparent;
             if (animate) fill.BeginAnimation(SolidColorBrush.ColorProperty,
-                new ColorAnimation(target, TimeSpan.FromMilliseconds(Motion.HoverMs)));
+                new ColorAnimation(target, TimeSpan.FromMilliseconds(Motion.HoverMs))
+                { EasingFunction = Motion.ElegantEase() });
             else { fill.BeginAnimation(SolidColorBrush.ColorProperty, null); fill.Color = target; }
         }
         void Refresh() => Paint(false);

@@ -32,7 +32,6 @@ public sealed partial class EditorWindow
                 Placement = PlacementMode.Bottom,
                 StaysOpen = false,
                 AllowsTransparency = true,
-                PopupAnimation = PopupAnimation.Fade,
             };
             // 关板即收口：改过才写最近用色（点开没动不重排 recents）
             _colorPop.Closed += (_, _) =>

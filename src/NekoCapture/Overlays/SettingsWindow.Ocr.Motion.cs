@@ -46,7 +46,7 @@ public sealed partial class SettingsWindow
             _shift.BeginAnimation(TranslateTransform.XProperty, null);
             Host.Width = shown ? _width : 0; Host.Opacity = shown ? 1 : 0; _shift.X = shown ? 0 : -6;
             var duration = TimeSpan.FromMilliseconds(shown ? Fluent.Motion.EnterMs : Fluent.Motion.ExitMs);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var ease = Fluent.Motion.ElegantEase();
             var size = new DoubleAnimation(width, Host.Width, duration) { EasingFunction = ease };
             size.Completed += (_, _) => { if (_generation == generation) Finish(); };
             Host.BeginAnimation(WidthProperty, size);

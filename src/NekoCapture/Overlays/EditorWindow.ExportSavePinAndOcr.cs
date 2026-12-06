@@ -87,7 +87,7 @@ public sealed partial class EditorWindow : Window
             var shift = _snackShift ??= new TranslateTransform(0, 6);
             double y = shift.Y;
             var duration = TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var ease = Fluent.Motion.ElegantEase();
             _snackLeaving = false;
             snack.RenderTransform = shift;
             snack.Opacity = 1;
@@ -108,7 +108,7 @@ public sealed partial class EditorWindow : Window
                 int closing = _snackGen;
                 _snackLeaving = true;
                 var fade = new DoubleAnimation(snack.Opacity, 0, TimeSpan.FromMilliseconds(Fluent.Motion.DissolveMs))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }, FillBehavior = FillBehavior.Stop };
+                    { EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn), FillBehavior = FillBehavior.Stop };
                 fade.Completed += (_, _) =>
                 {
                     if (closing != _snackGen) return;
@@ -180,7 +180,7 @@ public sealed partial class EditorWindow : Window
         {
             b.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(busy ? 0.55 : 1.0,
                 new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs)))
-            { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
+            { EasingFunction = Fluent.Motion.ElegantEase() });
         }
     }
 

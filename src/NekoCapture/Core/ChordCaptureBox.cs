@@ -248,6 +248,6 @@ public sealed partial class ChordCaptureBox : Border
         Width = from;
         BeginAnimation(WidthProperty, new DoubleAnimation(from, target,
             new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)))
-        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        { EasingFunction = Fluent.Motion.ElegantEase() });
     }
 }

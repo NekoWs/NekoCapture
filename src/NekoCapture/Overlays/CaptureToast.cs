@@ -83,9 +83,11 @@ public sealed class CaptureToast : Window
         shell.Children.Add(card);
         shell.Children.Add(hoverEdge);
         card.MouseEnter += (_, _) => hoverEdge.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(1, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs))));
+            new DoubleAnimation(1, TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs))
+            { EasingFunction = Fluent.Motion.ElegantEase() });
         card.MouseLeave += (_, _) => hoverEdge.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))));
+            new DoubleAnimation(0, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
+            { EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn) });
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -162,7 +164,7 @@ public sealed class CaptureToast : Window
             onEdit();
         };
         Content = shell;
-        // 弹性入场：卡片从 0.85 放大到 1（BackEase 过冲），叠加 FadeIn 的淡入+上浮
+        // 卡片放大与窗口淡入、上浮同时播放。
         ContentRendered += (_, _) => Fluent.PopIn(card);
 
         // 键盘等价（Enter/Esc）：浮窗不抢焦点，WPF 焦点路由收不到键——直接在 HWND 层处理消息

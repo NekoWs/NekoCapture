@@ -26,7 +26,7 @@ public static partial class Fluent
         layer.Add(ad);
         var fade = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(Motion.ThemeMs))
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            EasingFunction = Motion.ElegantEase(),
         };
         fade.Completed += (_, _) => layer.Remove(ad);
         ad.Surface.BeginAnimation(UIElement.OpacityProperty, fade);

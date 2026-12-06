@@ -183,11 +183,11 @@ public sealed partial class SettingsWindow
         var popup = new Popup
         {
             Child = card, PlacementTarget = target, Placement = PlacementMode.Bottom, StaysOpen = false,
-            AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade,
+            AllowsTransparency = true,
         };
         popup.Closed += (_, _) => { if (ReferenceEquals(_trayIconPopup, popup)) _trayIconPopup = null; };
         _trayIconPopup = popup;
-        popup.IsOpen = true;
+        Fluent.OpenPopup(popup);
     }
 
     /// <summary>选中一枚图标：只改这一行的字形，整页不重建，列表因此不会闪。</summary>
@@ -256,7 +256,7 @@ public sealed partial class SettingsWindow
         return button;
     }
 
-    /// <summary>新增一枚菜单项：重建列表后让新行自己弹一下，不重播整列的入场。</summary>
+    /// <summary>新增一枚菜单项：重建列表后只让新行播放入场动画，不重播整列的入场。</summary>
     private void AddTrayMenuItem()
     {
         _settings.Mutate(settings => settings.Gestures.AddTrayMenu(Loc.T(K.Triggers.NewMenuItem)));

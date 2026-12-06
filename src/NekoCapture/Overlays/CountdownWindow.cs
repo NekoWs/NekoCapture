@@ -209,7 +209,7 @@ public sealed class CountdownWindow : Window
         Fluent.FadeIn(this, Fluent.Motion.EnterMs, 8, offscreenFirstFrame: true);
     }
 
-    /// <summary>刷新倒计时数字：每个数字弹入（0.6→1.0 BackEase 轻微过冲），与下拉/Toast 同款 PopIn 手感。</summary>
+    /// <summary>刷新倒计时数字，并从 0.6 缩放到原尺寸。</summary>
     /// <param name="n">剩余秒数，原样显示；本方法不做递减与「到 0 就截」判定——那是调用方的状态机。</param>
     public void SetNumber(int n)
     {
@@ -218,7 +218,7 @@ public sealed class CountdownWindow : Window
         _num.RenderTransformOrigin = new Point(0.5, 0.5);
         _num.RenderTransform = st;
         var a = new DoubleAnimation(1.0, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.SpringMs)))
-        { EasingFunction = new BackEase { Amplitude = 0.55, EasingMode = EasingMode.EaseOut } };
+        { EasingFunction = Fluent.Motion.ElegantEase() };
         st.BeginAnimation(ScaleTransform.ScaleXProperty, a);
         st.BeginAnimation(ScaleTransform.ScaleYProperty, a);
     }

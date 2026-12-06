@@ -181,7 +181,8 @@ public sealed partial class SettingsWindow
             var foreground = label.Foreground;
             var brush = new SolidColorBrush(Theme.Accent); label.Foreground = brush;
             var fade = new ColorAnimation(Theme.Accent, (foreground as SolidColorBrush)?.Color ?? Theme.Text,
-                TimeSpan.FromMilliseconds(Fluent.Motion.StateMs * 5));
+                TimeSpan.FromMilliseconds(Fluent.Motion.StateMs * 5))
+                { EasingFunction = Fluent.Motion.ElegantEase() };
             fade.Completed += (_, _) => { if (ReferenceEquals(label.Foreground, brush)) label.Foreground = foreground; };
             brush.BeginAnimation(SolidColorBrush.ColorProperty, fade);
         });

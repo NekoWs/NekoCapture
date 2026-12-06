@@ -67,7 +67,7 @@ public sealed partial class SettingsWindow
             using (var drawing = _visual.RenderOpen())
                 foreach (var glyph in incoming) drawing.DrawDrawing(glyph);
 
-            double step = Math.Min(7, Fluent.Motion.PageStaggerMs / (double)Math.Max(1, incoming.Count - 1));
+            double step = Math.Min(Fluent.Motion.PageStaggerMs * 0.2, Fluent.Motion.PageStaggerMs / (double)Math.Max(1, incoming.Count - 1));
             int generation = _generation;
             for (int i = 0; i < incoming.Count; i++)
             {

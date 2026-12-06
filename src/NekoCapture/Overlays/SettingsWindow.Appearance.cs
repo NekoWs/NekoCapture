@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
@@ -38,10 +39,12 @@ public sealed partial class SettingsWindow : Window
         nw.Width = oldw.ActualWidth; nw.Height = oldw.ActualHeight;
         nw.Opacity = 0;
         nw.Show();
-        var fo = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(NekoCapture.Core.Fluent.Motion.ExitMs + 20));
+        var fo = new DoubleAnimation(0, TimeSpan.FromMilliseconds(Fluent.Motion.ExitMs))
+            { EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn) };
         fo.Completed += (_, _) => oldw.Close();
         oldw.BeginAnimation(OpacityProperty, fo);
-        nw.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(NekoCapture.Core.Fluent.Motion.ThemeMs)));
+        nw.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(Fluent.Motion.ThemeMs))
+            { EasingFunction = Fluent.Motion.ElegantEase() });
     }
 
     /// <summary>上一次看到的深浅档：只有深浅互换才需要幕布，逐枚改色不必挡视线。</summary>

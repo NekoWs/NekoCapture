@@ -39,8 +39,8 @@ public sealed partial class SettingsWindow
         incoming.Visibility = Visibility.Visible;
         if (changed)
         {
-            Fluent.FadeTabContent(_settingsSummary, transition, delayMs: 12, initialOpacity: 0.24);
-            Fluent.FadeTabContent(_settingsAddBehavior, transition, delayMs: 12, initialOpacity: 0.24);
+            Fluent.FadeTabContent(_settingsSummary, transition, delayMs: Fluent.Motion.PageStaggerMs / 3.0, initialOpacity: 0.24);
+            Fluent.FadeTabContent(_settingsAddBehavior, transition, delayMs: Fluent.Motion.PageStaggerMs / 3.0, initialOpacity: 0.24);
             if (transition) AnimatePageEntrance(incoming);
         }
         RestoreSettingsScroll(target.Id, incoming, generation, afterLayout);
@@ -69,7 +69,7 @@ public sealed partial class SettingsWindow
             Start(lift);
         }
 
-        double step = Math.Min(16, Fluent.Motion.PageStaggerMs / (double)Math.Max(1, modules.Count - 1));
+        double step = Math.Min(Fluent.Motion.PageStaggerMs * 0.45, Fluent.Motion.PageStaggerMs / (double)Math.Max(1, modules.Count - 1));
         for (int i = 0; i < modules.Count; i++)
         {
             var module = modules[i];
@@ -77,9 +77,9 @@ public sealed partial class SettingsWindow
             Fade(module, Fluent.Motion.PageEntranceMs, delay);
             if (module is not Border { Child: StackPanel content }) continue;
             var rows = content.Children.OfType<FrameworkElement>().Where(EntersWithPage).ToArray();
-            double rowStep = Math.Min(10, 30.0 / Math.Max(1, rows.Length - 1));
+            double rowStep = Math.Min(Fluent.Motion.PageStaggerMs * 0.28, Fluent.Motion.PageStaggerMs * 0.83 / Math.Max(1, rows.Length - 1));
             for (int row = 0; row < rows.Length; row++)
-                Fade(rows[row], Fluent.Motion.PageRowEntranceMs, delay + 18 + rowStep * row);
+                Fade(rows[row], Fluent.Motion.PageRowEntranceMs, delay + Fluent.Motion.PageStaggerMs / 2.0 + rowStep * row);
         }
 
         void Fade(FrameworkElement element, int duration, double delay)

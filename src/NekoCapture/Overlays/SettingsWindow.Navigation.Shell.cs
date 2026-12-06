@@ -219,6 +219,6 @@ public sealed partial class SettingsWindow
         Canvas.SetTop(_selBar, top);
         if (ms > 0 && double.IsFinite(from))
             _selBar.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(from, top, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
-                { FillBehavior = FillBehavior.Stop, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                { FillBehavior = FillBehavior.Stop, EasingFunction = Fluent.Motion.ElegantEase() });
     }
 }

@@ -68,7 +68,8 @@ public sealed partial class EditorWindow
         {
             _activeToolLabel.Text = name;
             if (IsLoaded)
-                _activeToolLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)));
+                _activeToolLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
+                { EasingFunction = Fluent.Motion.ElegantEase() });
         }
         bool style = _sel != null || _tool is not (Tool.Browse or Tool.Select or Tool.Crop);
         bool text = _tool == Tool.Text || _sel?.Kind is AnnKind.Text or AnnKind.Number;
@@ -252,7 +253,7 @@ public sealed partial class EditorWindow
         panel.Visibility = Visibility.Visible;
         var fade = new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
         {
-            EasingFunction = new CubicEase { EasingMode = visible ? EasingMode.EaseOut : EasingMode.EaseIn },
+            EasingFunction = Fluent.Motion.ElegantEase(visible ? EasingMode.EaseOut : EasingMode.EaseIn),
             FillBehavior = FillBehavior.Stop,
         };
         if (!visible) fade.Completed += (_, _) =>

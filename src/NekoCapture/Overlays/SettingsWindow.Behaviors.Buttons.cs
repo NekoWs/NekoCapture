@@ -49,7 +49,7 @@ public sealed partial class SettingsWindow
             </Storyboard></VisualState>
             """;
         var template = (ControlTemplate)XamlReader.Parse($$"""
-            <ControlTemplate TargetType="Button"
+            <ControlTemplate TargetType="Button" xmlns:motion="{{Fluent.Motion.ElegantXamlNamespace}}"
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
               <Border x:Name="surface" CornerRadius="10" BorderBrush="{TemplateBinding BorderBrush}"
@@ -57,9 +57,15 @@ public sealed partial class SettingsWindow
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualStateGroup.Transitions>
-                      <VisualTransition To="MouseOver" GeneratedDuration="{{Duration(Fluent.Motion.HoverMs)}}"/>
-                      <VisualTransition To="Pressed" GeneratedDuration="{{Duration(Fluent.Motion.PressMs)}}"/>
-                      <VisualTransition GeneratedDuration="{{Duration(Fluent.Motion.ExitMs)}}"/>
+                      <VisualTransition To="MouseOver" GeneratedDuration="{{Duration(Fluent.Motion.HoverMs)}}">
+                        <VisualTransition.GeneratedEasingFunction><motion:ElegantEase/></VisualTransition.GeneratedEasingFunction>
+                      </VisualTransition>
+                      <VisualTransition To="Pressed" GeneratedDuration="{{Duration(Fluent.Motion.PressMs)}}">
+                        <VisualTransition.GeneratedEasingFunction><motion:ElegantEase/></VisualTransition.GeneratedEasingFunction>
+                      </VisualTransition>
+                      <VisualTransition GeneratedDuration="{{Duration(Fluent.Motion.ExitMs)}}">
+                        <VisualTransition.GeneratedEasingFunction><motion:ElegantEase/></VisualTransition.GeneratedEasingFunction>
+                      </VisualTransition>
                     </VisualStateGroup.Transitions>
                     {{State("Normal", rest)}}
                     {{State("MouseOver", hover)}}

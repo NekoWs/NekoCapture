@@ -74,7 +74,7 @@ public sealed partial class EditorWindow
         {
             foreach (var property in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
                 scale.BeginAnimation(property, new DoubleAnimation(value, TimeSpan.FromMilliseconds(duration))
-                { EasingFunction = Fluent.Spring(0.45) });
+                { EasingFunction = Fluent.Motion.ElegantEase() });
         }
     }
 
@@ -180,7 +180,8 @@ public sealed partial class EditorWindow
         void AddHover(RoutedEvent routedEvent, double value, int duration)
         {
             var storyboard = new Storyboard();
-            var animation = new DoubleAnimation(value, TimeSpan.FromMilliseconds(duration));
+            var animation = new DoubleAnimation(value, TimeSpan.FromMilliseconds(duration))
+            { EasingFunction = Fluent.Motion.ElegantEase(value > 0 ? EasingMode.EaseOut : EasingMode.EaseIn) };
             Storyboard.SetTargetName(animation, "Hover");
             Storyboard.SetTargetProperty(animation, new PropertyPath(OpacityProperty));
             storyboard.Children.Add(animation);

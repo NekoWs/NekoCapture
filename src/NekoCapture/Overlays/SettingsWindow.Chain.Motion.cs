@@ -55,13 +55,13 @@ public sealed partial class SettingsWindow
                 {
                     var brush = new SolidColorBrush(stroke); chip.BorderBrush = brush;
                     brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(old.Stroke, stroke,
-                        TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
+                        TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
                 }
                 if (!changed) continue;
                 var position = chip.TranslatePoint(new Point(), Root);
                 var shift = RowTransforms(chip).Item1;
                 var duration = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs));
-                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                var ease = Fluent.Motion.ElegantEase();
                 shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(old.At.X - position.X, 0, duration) { EasingFunction = ease });
                 shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(old.At.Y - position.Y, 0, duration) { EasingFunction = ease });
             }
@@ -73,7 +73,7 @@ public sealed partial class SettingsWindow
             Root.Measure(new Size(Math.Max(1, Root.ActualWidth), double.PositiveInfinity));
             double target = Root.DesiredSize.Height;
             var grow = new DoubleAnimation(oldHeight, target, TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs))
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                { EasingFunction = Fluent.Motion.ElegantEase() };
             grow.Completed += (_, _) =>
             {
                 if (generation != _chipMotionGeneration) return;
@@ -82,7 +82,7 @@ public sealed partial class SettingsWindow
             Root.BeginAnimation(HeightProperty, grow);
         }
 
-        /// <summary>新芯片入场：交给共用的卡片入场曲线，与托盘行、菜单项同一套弹性。</summary>
+        /// <summary>新芯片入场：交给共用的卡片入场曲线，与托盘行、菜单项共用缓动。</summary>
         /// <param name="chip">要入场的芯片。</param>
         static void EnterChip(Border chip) => PopIn(chip, TimeSpan.Zero, 0.82);
     }

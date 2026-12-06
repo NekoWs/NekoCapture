@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
@@ -71,7 +70,7 @@ public sealed partial class SettingsWindow
         Color backing = Theme.NavBg;
         Color selected = Fluent.TabSelectionColor;
         return (Style)XamlReader.Parse($$"""
-            <Style TargetType="TabItem"
+            <Style TargetType="TabItem" xmlns:motion="{{Fluent.Motion.ElegantXamlNamespace}}"
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
               <Setter Property="Padding" Value="10,0"/>
@@ -95,10 +94,14 @@ public sealed partial class SettingsWindow
                       <Trigger Property="IsMouseOver" Value="True">
                         <Setter TargetName="label" Property="TextElement.Foreground" Value="{{Theme.Text}}"/>
                         <Trigger.EnterActions><BeginStoryboard><Storyboard>
-                          <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="1" Duration="{{duration}}"/>
+                          <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="1" Duration="{{duration}}">
+                            <DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction>
+                          </DoubleAnimation>
                         </Storyboard></BeginStoryboard></Trigger.EnterActions>
                         <Trigger.ExitActions><BeginStoryboard><Storyboard>
-                          <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="0" Duration="{{duration}}"/>
+                          <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="0" Duration="{{duration}}">
+                            <DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction>
+                          </DoubleAnimation>
                         </Storyboard></BeginStoryboard></Trigger.ExitActions>
                       </Trigger>
                       <Trigger Property="IsSelected" Value="True">

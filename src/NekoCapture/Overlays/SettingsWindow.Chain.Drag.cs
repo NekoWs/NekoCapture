@@ -13,7 +13,7 @@ using NekoCapture.Core;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>动作卡片的装饰层拖动、占位与弹性落入。</summary>
+/// <summary>动作卡片的装饰层拖动、占位与缓动落位。</summary>
 public sealed partial class SettingsWindow
 {
     sealed partial class ChainEditor
@@ -130,7 +130,7 @@ public sealed partial class SettingsWindow
                 tt.Item1.X = dx;
                 tt.Item1.Y = dy;
                 var d = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs));
-                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                var ease = Fluent.Motion.ElegantEase();
                 tt.Item1.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, d) { EasingFunction = ease });
                 tt.Item1.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, d) { EasingFunction = ease });
             }
@@ -267,7 +267,7 @@ public sealed partial class SettingsWindow
                 tt.Item1.X = at.X - _grab.X - slot.X;
                 tt.Item1.Y = at.Y - _grab.Y - slot.Y;
                 var d = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.SpringMs));
-                var ease = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
+                var ease = Fluent.Motion.ElegantEase();
                 tt.Item1.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(tt.Item1.X, 0, d) { EasingFunction = ease });
                 tt.Item1.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(tt.Item1.Y, 0, d) { EasingFunction = ease });
             }

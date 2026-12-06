@@ -332,7 +332,7 @@ public sealed partial class SettingsWindow : Window
         var popup = new Popup
         {
             Child = Fluent.PopupCard(view), Placement = PlacementMode.Bottom,
-            StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade,
+            StaysOpen = false, AllowsTransparency = true,
             PlacementTarget = target,
         };
         _palPop = popup; _palView = view;
@@ -346,7 +346,7 @@ public sealed partial class SettingsWindow : Window
             view.Changed -= PreviewSwatch;
             if (ReferenceEquals(_palPop, popup)) CommitSwatch();
         };
-        popup.IsOpen = true;
+        Fluent.OpenPopup(popup);
     }
 
     /// <summary>拖动中的即时生效：只改全局调色板，不落盘、不重建窗口。</summary>

@@ -17,7 +17,8 @@ public static partial class Fluent
         string duration = TimeSpan.FromMilliseconds(Motion.StateMs).ToString("c", CultureInfo.InvariantCulture);
         string xaml = $$"""
             <ControlTemplate TargetType="CheckBox" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vector="{{VectorNamespace}}">
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vector="{{VectorNamespace}}"
+                xmlns:motion="{{Motion.ElegantXamlNamespace}}">
               <Grid Background="Transparent" MinHeight="28" SnapsToDevicePixels="True" UseLayoutRounding="True">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Border x:Name="box" Width="20" Height="20" CornerRadius="5" BorderThickness="1.5"
@@ -36,14 +37,14 @@ public static partial class Fluent
                   <Setter TargetName="box" Property="Background" Value="{{Theme.Accent}}"/>
                   <Setter TargetName="box" Property="BorderBrush" Value="{{Theme.Accent}}"/>
                   <Trigger.EnterActions><BeginStoryboard><Storyboard>
-                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="Opacity" To="1" Duration="{{duration}}"/>
-                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="{{duration}}"/>
-                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="{{duration}}"/>
+                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="Opacity" To="1" Duration="{{duration}}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="{{duration}}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="{{duration}}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                   </Storyboard></BeginStoryboard></Trigger.EnterActions>
                   <Trigger.ExitActions><BeginStoryboard><Storyboard>
-                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="Opacity" To="0" Duration="{{duration}}"/>
-                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.7" Duration="{{duration}}"/>
-                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.7" Duration="{{duration}}"/>
+                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="Opacity" To="0" Duration="{{duration}}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.7" Duration="{{duration}}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="mark" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.7" Duration="{{duration}}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                   </Storyboard></BeginStoryboard></Trigger.ExitActions>
                 </Trigger>
                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="{{Theme.Accent}}"/></Trigger>
@@ -59,7 +60,7 @@ public static partial class Fluent
         string duration = TimeSpan.FromMilliseconds(Motion.DissolveMs).ToString("c", CultureInfo.InvariantCulture);
         return (ControlTemplate)XamlReader.Parse($$"""
             <ControlTemplate TargetType="ProgressBar" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:motion="{{Motion.ElegantXamlNamespace}}">
               <Grid x:Name="PART_Track" ClipToBounds="True">
                 <Border Background="{TemplateBinding Background}" CornerRadius="3"/>
                 <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3" HorizontalAlignment="Left"/>
@@ -68,7 +69,9 @@ public static partial class Fluent
                 <Trigger Property="IsIndeterminate" Value="True">
                   <Trigger.EnterActions><BeginStoryboard x:Name="busy"><Storyboard>
                     <DoubleAnimation Storyboard.TargetName="PART_Indicator" Storyboard.TargetProperty="Opacity"
-                        From="0.35" To="1" Duration="{{duration}}" AutoReverse="True" RepeatBehavior="Forever"/>
+                        From="0.35" To="1" Duration="{{duration}}" AutoReverse="True" RepeatBehavior="Forever">
+                      <DoubleAnimation.EasingFunction><motion:ElegantEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
                   </Storyboard></BeginStoryboard></Trigger.EnterActions>
                   <Trigger.ExitActions><StopStoryboard BeginStoryboardName="busy"/></Trigger.ExitActions>
                 </Trigger>

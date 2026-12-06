@@ -155,7 +155,8 @@ public sealed partial class SettingsWindow : Window
             var b = new SolidColorBrush(track.BorderBrush is SolidColorBrush cur ? cur.Color : t);
             track.BorderBrush = b;
             b.BeginAnimation(SolidColorBrush.ColorProperty,
-                new ColorAnimation(t, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs))));
+                new ColorAnimation(t, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs)))
+                { EasingFunction = Fluent.Motion.ElegantEase() });
         }
         g.MouseEnter += (_, _) => { hovered = true; SetStroke(); };
         g.MouseLeave += (_, _) => { hovered = false; SetStroke(); };
@@ -344,7 +345,6 @@ public sealed partial class SettingsWindow : Window
                     Child = Fluent.PopupCard(_matteView),
                     Placement = PlacementMode.Top,
                     AllowsTransparency = true,
-                    PopupAnimation = PopupAnimation.Fade,
                 };
                 // 松板才落盘：拖动中只让色片实时跟色，避免每个像素都写一次设置
                 _mattePop.Closed += (_, _) =>

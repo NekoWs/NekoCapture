@@ -59,21 +59,21 @@ public static partial class Fluent
             RenderTransformOrigin = new Point(0.5, 0.5),
         };
         b.RenderTransform = new ScaleTransform(1, 1);
-        // 弹性手感：hover 轻微放大、按下明显回缩、松手用 BackEase 过冲弹回——比纯 CubicEase 更有生命力
-        b.MouseEnter += (_, _) => AnimateScale(b, 1.08, Motion.HoverMs, Spring(0.4));
+        // 悬停轻微放大，按下回缩，松手平滑回到悬停尺寸。
+        b.MouseEnter += (_, _) => AnimateScale(b, 1.08, Motion.HoverMs);
         b.PreviewMouseLeftButtonDown += (_, _) => AnimateScale(b, 0.9, Motion.PressMs);
-        b.MouseUp += (_, _) => AnimateScale(b, 1.08, Motion.SpringMs, Spring(0.7));
+        b.MouseUp += (_, _) => AnimateScale(b, 1.08, Motion.SpringMs);
         b.MouseLeave += (_, _) => AnimateScale(b, 1, Motion.QuickMs);
         ApplyKeyboardFocus(b);
         return b;
     }
 
 
-    static void AnimateScale(UIElement el, double to, int ms, EasingFunctionBase? ease = null)
+    static void AnimateScale(UIElement el, double to, int ms)
     {
         if (el.RenderTransform is not ScaleTransform st) return;
         var dur = new Duration(TimeSpan.FromMilliseconds(ms));
-        var ef = ease ?? new CubicEase { EasingMode = EasingMode.EaseOut };
+        var ef = Motion.ElegantEase();
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
         {
             var a = new DoubleAnimation(to, dur) { EasingFunction = ef };
@@ -82,15 +82,17 @@ public static partial class Fluent
         }
     }
 
-    /// <summary>图标按钮的模板：底色由 TemplateBinding 透传，上面叠一层悬停高亮
-    /// （Opacity 进 0.11s、出 0.16s），按下时高亮层换成 Theme.Press 底色。</summary>
+    /// <summary>图标按钮的模板：底色由 TemplateBinding 透传，悬停高亮平滑淡入，按下时使用按压底色。</summary>
     /// <returns>已 Seal 的可复用 ControlTemplate；每次调用重新解析 XAML 得到新实例。</returns>
     public static ControlTemplate IconButtonTemplate()
     {
+        string hover = TimeSpan.FromMilliseconds(Motion.HoverMs).ToString("c");
+        string exit = TimeSpan.FromMilliseconds(Motion.QuickMs).ToString("c");
         string xaml = $"""
             <ControlTemplate TargetType="Button"
                              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                             xmlns:motion="{Motion.ElegantXamlNamespace}">
               <Grid>
                 <Border x:Name="bd" CornerRadius="7" Background="TBD"/>
                 <Border x:Name="ho" CornerRadius="7" Background="{Hex(Theme.Hover)}" Opacity="0"/>
@@ -100,13 +102,13 @@ public static partial class Fluent
                 <EventTrigger RoutedEvent="UIElement.MouseEnter">
                   <BeginStoryboard><Storyboard>
                     <DoubleAnimation Storyboard.TargetName="ho" Storyboard.TargetProperty="Opacity"
-                                     To="1" Duration="0:0:0.11"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                     To="1" Duration="{hover}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                   </Storyboard></BeginStoryboard>
                 </EventTrigger>
                 <EventTrigger RoutedEvent="UIElement.MouseLeave">
                   <BeginStoryboard><Storyboard>
                     <DoubleAnimation Storyboard.TargetName="ho" Storyboard.TargetProperty="Opacity"
-                                     To="0" Duration="0:0:0.16"/>
+                                     To="0" Duration="{exit}"><DoubleAnimation.EasingFunction><motion:ElegantEase EasingMode="EaseInOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
                   </Storyboard></BeginStoryboard>
                 </EventTrigger>
                 <Trigger Property="IsPressed" Value="True">
@@ -250,7 +252,7 @@ public static partial class Fluent
     public static void OpenPopSticky(Popup pop, UIElement hostEl)
     {
         pop.StaysOpen = true;
-        pop.IsOpen = true;
+        OpenPopup(pop);
         var popEl = (UIElement)pop.Child;
         System.Windows.Input.MouseButtonEventHandler up = null!;
         up = (_, _) =>
@@ -261,6 +263,26 @@ public static partial class Fluent
         };
         hostEl.AddHandler(System.Windows.Input.Mouse.PreviewMouseUpEvent, up, true);
         popEl.AddHandler(System.Windows.Input.Mouse.PreviewMouseUpEvent, up, true);
+    }
+
+    /// <summary>打开弹层，使用主题统一的内容淡入。</summary>
+    /// <param name="pop">具有现成内容的弹层。</param>
+    internal static void OpenPopup(Popup pop)
+    {
+        if (pop.IsOpen) return;
+        pop.PopupAnimation = PopupAnimation.None;
+        if (pop.Child is { } content)
+        {
+            content.BeginAnimation(UIElement.OpacityProperty, null);
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                var clock = new DoubleAnimation(0, content.Opacity, TimeSpan.FromMilliseconds(Motion.EnterMs))
+                { EasingFunction = Motion.ElegantEase(), FillBehavior = FillBehavior.Stop }.CreateClock();
+                content.ApplyAnimationClock(UIElement.OpacityProperty, clock);
+                clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+            }
+        }
+        pop.IsOpen = true;
     }
 
     /// <summary>细轨道 + 圆形滑块的滑杆样式，配色由调用方指定（如滑杆底色与强调色不同于主题默认时）。</summary>
@@ -275,7 +297,8 @@ public static partial class Fluent
         string xaml = $"""
             <ControlTemplate TargetType="Slider"
                              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                             xmlns:motion="{Motion.ElegantXamlNamespace}">
               <Grid VerticalAlignment="Center" Height="26">
                 <Border Height="3" CornerRadius="2" Background="{track}"/>
                 <Track x:Name="PART_Track">
@@ -310,16 +333,16 @@ public static partial class Fluent
                             <Trigger Property="IsMouseOver" Value="True">
                               <Trigger.EnterActions>
                                 <BeginStoryboard><Storyboard>
-                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Width" To="16" Duration="{enter}"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.6" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
-                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Height" To="16" Duration="{enter}"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.6" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
-                                  <DoubleAnimation Storyboard.TargetName="halo" Storyboard.TargetProperty="Opacity" To="0.25" Duration="{enter}"/>
+                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Width" To="16" Duration="{enter}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Height" To="16" Duration="{enter}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                  <DoubleAnimation Storyboard.TargetName="halo" Storyboard.TargetProperty="Opacity" To="0.25" Duration="{enter}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                                 </Storyboard></BeginStoryboard>
                               </Trigger.EnterActions>
                               <Trigger.ExitActions>
                                 <BeginStoryboard><Storyboard>
-                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Width" To="13" Duration="{exit}"/>
-                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Height" To="13" Duration="{exit}"/>
-                                  <DoubleAnimation Storyboard.TargetName="halo" Storyboard.TargetProperty="Opacity" To="0" Duration="{exit}"/>
+                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Width" To="13" Duration="{exit}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                  <DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="Height" To="13" Duration="{exit}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                  <DoubleAnimation Storyboard.TargetName="halo" Storyboard.TargetProperty="Opacity" To="0" Duration="{exit}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                                 </Storyboard></BeginStoryboard>
                               </Trigger.ExitActions>
                             </Trigger>
@@ -341,7 +364,7 @@ public static partial class Fluent
 
     #region 开关：滑钮平滑滑动 + 轨道渐变色
 
-    /// <summary>开关的一次状态切换：滑钮滑到目标位（BackEase 轻回弹），轨道底色与描边同步淡变，
+    /// <summary>开关的一次状态切换：滑钮平滑滑到目标位，轨道底色与描边同步淡变，
     /// 滑钮在开态的 accent 实底上反白、关态回到白色。</summary>
     /// <param name="knob">滑钮；无 RenderTransform 时本方法补一个 TranslateTransform。
     /// 底色是 <see cref="System.Windows.Shapes.Shape"/> 时本方法一并动画它的 Fill。</param>
@@ -360,20 +383,22 @@ public static partial class Fluent
         tt.X = from;
         var anim = new DoubleAnimation(from, to, new Duration(TimeSpan.FromMilliseconds(Motion.StateMs)))
         {
-            EasingFunction = Spring(0.5),
+            EasingFunction = Motion.ElegantEase(EasingMode.EaseInOut),
         };
         tt.BeginAnimation(TranslateTransform.XProperty, anim);
         if (track.Background is SolidColorBrush bgOld)
         {
             var bg = new SolidColorBrush(bgOld.Color);
             track.Background = bg;
-            bg.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(on ? Theme.Accent : Theme.TrackBg, new Duration(TimeSpan.FromMilliseconds(Motion.StateMs))));
+            bg.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(on ? Theme.Accent : Theme.TrackBg, TimeSpan.FromMilliseconds(Motion.StateMs))
+            { EasingFunction = Motion.ElegantEase() });
         }
         if (track.BorderBrush is SolidColorBrush bbOld)
         {
             var bb = new SolidColorBrush(bbOld.Color);
             track.BorderBrush = bb;
-            bb.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(on ? Theme.Accent : Theme.Stroke, new Duration(TimeSpan.FromMilliseconds(Motion.StateMs))));
+            bb.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(on ? Theme.Accent : Theme.Stroke, TimeSpan.FromMilliseconds(Motion.StateMs))
+            { EasingFunction = Motion.ElegantEase() });
         }
         // 滑钮落在哪块底色上就反着走：开态轨道是 accent 实心，恒白滑钮压在浅色 accent 上只有 1.3:1，
         // 看着像没开；关态轨道是 TrackBg，滑钮保持白色。状态本身仍只靠轨道底色表达。
@@ -382,7 +407,8 @@ public static partial class Fluent
             var fill = new SolidColorBrush(fillOld.Color);
             sh.Fill = fill;
             fill.BeginAnimation(SolidColorBrush.ColorProperty,
-                new ColorAnimation(on ? OnAccentColor(Theme.Accent) : Colors.White, new Duration(TimeSpan.FromMilliseconds(Motion.StateMs))));
+                new ColorAnimation(on ? OnAccentColor(Theme.Accent) : Colors.White, TimeSpan.FromMilliseconds(Motion.StateMs))
+                { EasingFunction = Motion.ElegantEase() });
         }
     }
     #endregion
@@ -398,12 +424,14 @@ public static partial class Fluent
         Color to = on ? Theme.Accent : Colors.Transparent;
         var holder = b.Background is SolidColorBrush cur ? new SolidColorBrush(cur.Color) : new SolidColorBrush(Colors.Transparent);
         b.Background = holder;
-        holder.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, new Duration(TimeSpan.FromMilliseconds(Motion.StateMs))));
+        holder.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, TimeSpan.FromMilliseconds(Motion.StateMs))
+        { EasingFunction = Motion.ElegantEase() });
         // 反白图标与底色同步淡变（StateMs：这是状态切换，不是 hover）
         var fgFrom = b.Foreground is SolidColorBrush curFg ? curFg.Color : Theme.Text;
         var fg = new SolidColorBrush(fgFrom);
         b.Foreground = fg;
-        fg.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(on ? OnAccentColor(Theme.Accent) : Theme.Text, new Duration(TimeSpan.FromMilliseconds(Motion.StateMs))));
+        fg.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(on ? OnAccentColor(Theme.Accent) : Theme.Text, TimeSpan.FromMilliseconds(Motion.StateMs))
+        { EasingFunction = Motion.ElegantEase() });
     }
     #endregion
 
@@ -439,7 +467,8 @@ public static partial class Fluent
                 cur = nb;
             }
             ours = cur;
-            cur.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, new Duration(TimeSpan.FromMilliseconds(ms))));
+            cur.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, TimeSpan.FromMilliseconds(ms))
+            { EasingFunction = Motion.ElegantEase() });
         }
         void RefreshTheme()
         {

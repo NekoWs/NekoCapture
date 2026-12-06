@@ -501,24 +501,24 @@ public sealed partial class RegionPickerWindow : Window
                 // 这里不渐显、也不压暗——压暗那一下是可见的"整屏黑"，而拖选一开始它才有用。
                 _canvas.Opacity = 1;
                 _canvas.BeginAnimation(OpacityProperty, null);
-                _hint.BeginAnimation(OpacityProperty, MaskAnim(1, 120, 0));
+                _hint.BeginAnimation(OpacityProperty, MaskAnim(1, Core.Fluent.Motion.HoverMs, 0));
             }
             else
             {
                 _canvas.Opacity = 0;
-                _canvas.BeginAnimation(OpacityProperty, MaskAnim(1, 150, 0));
-                _hint.BeginAnimation(OpacityProperty, MaskAnim(1, 220, 320)); // 提示滞后入场，不打扰
+                _canvas.BeginAnimation(OpacityProperty, MaskAnim(1, Core.Fluent.Motion.QuickMs, 0));
+                _hint.BeginAnimation(OpacityProperty, MaskAnim(1, Core.Fluent.Motion.EnterMs, Core.Fluent.Motion.StaggerMs)); // 提示滞后入场，不打扰
             }
-            if (_freezeBg != null && !_opaqueFreeze) _freezeBg.BeginAnimation(OpacityProperty, MaskAnim(1, 150, 0)); // 定格背景与遮罩同步淡入
+            if (_freezeBg != null && !_opaqueFreeze) _freezeBg.BeginAnimation(OpacityProperty, MaskAnim(1, Core.Fluent.Motion.QuickMs, 0)); // 定格背景与遮罩同步淡入
             if (_existing != null)
             {
                 _prev.Opacity = 0;
                 _prev.RenderTransformOrigin = new Point(0.5, 0.5);
                 var st = new ScaleTransform(0.98, 0.98);
                 _prev.RenderTransform = st;
-                _prev.BeginAnimation(OpacityProperty, MaskAnim(1, 190, 90));
-                st.BeginAnimation(ScaleTransform.ScaleXProperty, MaskAnim(1, 190, 90));
-                st.BeginAnimation(ScaleTransform.ScaleYProperty, MaskAnim(1, 190, 90));
+                _prev.BeginAnimation(OpacityProperty, MaskAnim(1, Core.Fluent.Motion.EnterMs, Core.Fluent.Motion.PressMs));
+                st.BeginAnimation(ScaleTransform.ScaleXProperty, MaskAnim(1, Core.Fluent.Motion.EnterMs, Core.Fluent.Motion.PressMs));
+                st.BeginAnimation(ScaleTransform.ScaleYProperty, MaskAnim(1, Core.Fluent.Motion.EnterMs, Core.Fluent.Motion.PressMs));
             }
             // 这里不 Activate、不抢键盘焦点——选区窗是非激活窗，键由 HotkeyManager 全局钩子代收（见 OnPickerKey）。
             if (!_warmup) StartSession();

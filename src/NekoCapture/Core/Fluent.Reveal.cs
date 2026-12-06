@@ -156,7 +156,7 @@ public static partial class Fluent
     private static DoubleAnimation RevealAnimation(double from, double to, int ms, EasingMode easing, TimeSpan? delay = null)
     {
         var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms))
-            { EasingFunction = new CubicEase { EasingMode = easing } };
+            { EasingFunction = Motion.ElegantEase(easing) };
         if (delay is { } begin) animation.BeginTime = begin;
         return animation;
     }

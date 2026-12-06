@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using NekoCapture.Capture;
@@ -19,6 +20,16 @@ static partial class Program
 {
     static void TestSettingsPageMotion()
     {
+        var entry = Fluent.Motion.ElegantEase();
+        var exit = Fluent.Motion.ElegantEase(EasingMode.EaseIn);
+        var spline = Fluent.Motion.ElegantSpline();
+        for (int i = 0; i <= 10; i++)
+        {
+            double time = i / 10.0;
+            Require(Math.Abs(entry.Ease(time) - spline.GetSplineProgress(time)) < 0.001
+                && Math.Abs(entry.Ease(time) + exit.Ease(1 - time) - 1) < 0.001,
+                "Programmatic easing, key frames and exit easing must follow the same curve.");
+        }
         var settings = SettingsService.Shared ?? new SettingsService();
         foreach (string language in new[] { Loc.PrefZh, Loc.PrefEn })
         {

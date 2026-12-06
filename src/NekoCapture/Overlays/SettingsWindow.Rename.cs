@@ -50,7 +50,7 @@ public sealed partial class SettingsWindow
         {
             var target = box.IsKeyboardFocusWithin ? Theme.Accent : box.IsMouseOver ? Theme.Stroke : Theme.StrokeField;
             stroke.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(target,
-                TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
+                TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
         }
         box.MouseEnter += (_, _) => Paint(); box.MouseLeave += (_, _) => Paint();
         box.GotKeyboardFocus += (_, _) => Paint(); box.LostKeyboardFocus += (_, _) => Paint();

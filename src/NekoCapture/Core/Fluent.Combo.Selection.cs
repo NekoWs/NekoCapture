@@ -92,7 +92,7 @@ public static partial class Fluent
         }
         var shift = new TranslateTransform(); strip.RenderTransform = shift;
         var animation = new DoubleAnimation(0, -direction * steps * height, TimeSpan.FromMilliseconds(Motion.EnterMs))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            { EasingFunction = Motion.ElegantEase() };
         animation.Completed += (_, _) => { if (state.Generation == generation) StopComboRoll(state); };
         shift.BeginAnimation(TranslateTransform.YProperty, animation);
     }

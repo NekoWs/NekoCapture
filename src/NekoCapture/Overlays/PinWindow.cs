@@ -94,7 +94,7 @@ public sealed class PinWindow : Window
         };
         border.RenderTransformOrigin = new Point(0.5, 0.5);
         _card = border;
-        Opacity = 0; // 入场动画首帧前即隐形（避免缩放起始态闪一帧）；ContentRendered 后淡入+落图
+        Opacity = 0; // 首帧前保持隐藏，ContentRendered 后开始淡入和缩放。
         // 贴图内轻提示浮层（识别文字等反馈用；贴图无独立 snackbar），默认隐藏，Flash 淡入淡出
         _snackText = new TextBlock
         {
@@ -231,13 +231,13 @@ public sealed class PinWindow : Window
         Loaded += (_, _) => _open.Add(this);
         Closed += (_, _) => { _open.Remove(this); _closed = true; _refreshTimer?.Stop(); }; // 关窗后刷新不得再复活本窗
 
-        // 入场=淡入 + 卡片从 0.82 缩放「落图」带轻微回弹（BackEase），像把图钉到桌面
+        // 窗口淡入时，卡片从初始缩放恢复原尺寸。
         ContentRendered += (_, _) =>
         {
-            Core.Fluent.FadeIn(this, Core.Fluent.Motion.HoverMs);
+            Core.Fluent.FadeIn(this, Core.Fluent.Motion.EnterMs);
             PlayDrop();
-            // 淡入后 200ms 记一次 Opacity：贴图停在 Opacity=0 时整窗隐形且无任何报错，只能靠这条日志归因
-            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            // 入场结束后记录可见值，用于诊断窗口未显示。
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Core.Fluent.Motion.EnterMs) };
             t.Tick += (_, __) => { t.Stop(); Core.Trace.Log($"pin shown opacity={Opacity:F2}"); };
             t.Start();
         };
@@ -258,14 +258,13 @@ public sealed class PinWindow : Window
         Opacity = cur;
     }
 
-    /// <summary>入场「落图」——卡片从 0.94 缩放到 1，BackEase 过冲 0.25，配合淡入像把图钉到桌面。</summary>
-    /// <remarks>幅度不能再大：起始更小或过冲更强时，大图闪一下会被当成缩放渲染故障。</remarks>
+    /// <summary>入场时将卡片从 0.94 恢复到原尺寸，与窗口淡入同步。</summary>
     void PlayDrop()
     {
         if (_card == null) return;
         var st = new ScaleTransform(0.94, 0.94);
         _card.RenderTransform = st;
-        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 };
+        var ease = Core.Fluent.Motion.ElegantEase();
         var dur = new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.EnterMs));
         var sx = new DoubleAnimation(0.94, 1.0, dur) { EasingFunction = ease };
         var sy = new DoubleAnimation(0.94, 1.0, dur) { EasingFunction = ease };
@@ -274,16 +273,16 @@ public sealed class PinWindow : Window
     }
 
     bool _closingOut;
-    /// <summary>退场动画——淡出 + 轻微收缩（与入场呼应、幅度小），130ms 后真正 Close。
+    /// <summary>窗口淡出并轻微收缩，达到退场时长后关闭。
     /// 双击/Esc/右键菜单关闭统一走这里；「关闭全部贴图」保持即时关（批量不排队演动画）。</summary>
     void CloseAnimated()
     {
         if (_closingOut) return;
         _closingOut = true;
         CommitOpacity();
-        var dur = new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.QuickMs));
-        var ease = new CircleEase { EasingMode = EasingMode.EaseIn };
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, dur) { EasingFunction = ease });
+        var duration = TimeSpan.FromMilliseconds(Core.Fluent.Motion.ExitMs);
+        var ease = Core.Fluent.Motion.ElegantEase(EasingMode.EaseIn);
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, duration) { EasingFunction = ease });
         if (_card != null)
         {
             if (_card.RenderTransform is not ScaleTransform st)
@@ -291,12 +290,16 @@ public sealed class PinWindow : Window
                 st = new ScaleTransform(1, 1);
                 _card.RenderTransform = st;
             }
-            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, dur) { EasingFunction = ease });
-            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, dur) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, duration) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, duration) { EasingFunction = ease });
         }
-        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(130) };
-        t.Tick += (_, __) => { t.Stop(); Close(); };
-        t.Start();
+        var closeTimer = new DispatcherTimer { Interval = duration };
+        closeTimer.Tick += (_, _) =>
+        {
+            closeTimer.Stop();
+            if (!_closed) Close();
+        };
+        closeTimer.Start();
     }
 
     void ApplyScale()
@@ -528,13 +531,13 @@ public sealed class PinWindow : Window
         _snack.Visibility = Visibility.Visible;
         _snack.BeginAnimation(OpacityProperty, new DoubleAnimation(1,
             new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.HoverMs)))
-        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        { EasingFunction = Core.Fluent.Motion.ElegantEase() });
         _snackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
         _snackTimer.Tick += (_, _) =>
         {
             _snackTimer!.Stop();
             var fade = new DoubleAnimation(0, new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.ExitMs)))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            { EasingFunction = Core.Fluent.Motion.ElegantEase(EasingMode.EaseIn) };
             fade.Completed += (_, _) => _snack.Visibility = Visibility.Collapsed;
             _snack.BeginAnimation(OpacityProperty, fade);
         };

@@ -43,7 +43,7 @@ public sealed partial class SettingsWindow
         row.RenderTransform = transform;
         row.ClipToBounds = true;
         var span = TimeSpan.FromMilliseconds(Fluent.Motion.StateMs);
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var ease = Fluent.Motion.ElegantEase();
         var shrink = new DoubleAnimation(row.ActualHeight, 0, span) { EasingFunction = ease };
         shrink.Completed += (_, _) =>
         {

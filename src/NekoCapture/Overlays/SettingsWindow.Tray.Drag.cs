@@ -10,7 +10,7 @@ using NekoCapture.Services;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>托盘菜单行的拖动排序：按住行体拖动、邻行让位、松手带弹性落位。</summary>
+/// <summary>托盘菜单行的拖动排序：按住行体拖动、邻行让位、松手后缓动落位。</summary>
 public sealed partial class SettingsWindow
 {
     /// <summary>拖起时的放大倍率。</summary>
@@ -117,12 +117,12 @@ public sealed partial class SettingsWindow
             if (Math.Abs(at - want) < 0.5) continue;
             shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(want,
                 new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            { EasingFunction = Fluent.Motion.ElegantEase() });
         }
     }
 
-    /// <summary>松手：先按目标槽位换好顺序，再给每行补一个「原位置减新位置」的位移并让它弹回 0，
-    /// 被拖的那一行带过冲，其余行同步归零。元素本身已经落在新位置，落位那一刻不会跳。</summary>
+    /// <summary>松手：先按目标槽位换好顺序，再给每行补一个「原位置减新位置」的位移并让它缓动归零。
+    /// 被拖的行沿用自己的落位时长。元素本身已经落在新位置，落位那一刻不会跳。</summary>
     /// <param name="e">鼠标参数。</param>
     private void EndTrayDrag(MouseButtonEventArgs e)
     {
@@ -155,9 +155,7 @@ public sealed partial class SettingsWindow
             int ms = landed ? Fluent.Motion.SpringMs : Fluent.Motion.StateMs;
             var settle = new DoubleAnimation(0, new Duration(TimeSpan.FromMilliseconds(ms)))
             {
-                EasingFunction = landed
-                    ? new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }
-                    : new CubicEase { EasingMode = EasingMode.EaseOut },
+                EasingFunction = Fluent.Motion.ElegantEase(),
             };
             if (landed) settle.Completed += (_, _) => ResetTrayRows();
             shift.BeginAnimation(TranslateTransform.YProperty, settle);

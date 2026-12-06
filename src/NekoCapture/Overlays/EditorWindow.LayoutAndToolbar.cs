@@ -119,7 +119,10 @@ public sealed partial class EditorWindow : Window
             swatch.BorderBrush = next;
             next.BeginAnimation(SolidColorBrush.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(
                 brush.Color, to, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
-                { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+                {
+                    EasingFunction = Fluent.Motion.ElegantEase(),
+                    FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop
+                });
         }
         // 自定义槽位选中 = 调色板反白（与宽度/工具同一选中语言）
         if (_paletteBtn != null) Fluent.HighlightBtn(_paletteBtn, _colorIdx == Swatches.Length);
@@ -210,7 +213,6 @@ public sealed partial class EditorWindow : Window
                 Placement = PlacementMode.Bottom,
                 StaysOpen = false,
                 AllowsTransparency = true,
-                PopupAnimation = PopupAnimation.Fade,
             };
             // 滑杆拖动只改默认值（实时预览），关闭弹层时一次性把最终粗细应用到选中项（单条撤销）
             _widthPop.Closed += (_, _) => RestyleSelected(null, CurWidth);

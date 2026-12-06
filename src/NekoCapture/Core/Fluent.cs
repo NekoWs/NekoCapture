@@ -20,40 +20,60 @@ public static partial class Fluent
 
     #region 窗口淡入
 
-    /// <summary>全站动效令牌：入场 cubic-out，退场 cubic-in，节奏统一（对标 Fluent Dependency/Transient）。</summary>
+    /// <summary>界面动效时长与统一缓动。入场逐渐减速，退场以镜像曲线收束。</summary>
     public static class Motion
     {
         /// <summary>数字滚轮完成一次减速滚动的时长。</summary>
-        public const int NumberRollMs = 420;
+        public const int NumberRollMs = 500;
         /// <summary>相邻数位开始滚动的间隔。</summary>
-        public const int NumberStaggerMs = 24;
+        public const int NumberStaggerMs = 28;
         /// <summary>页签底色移动的时长。</summary>
-        public const int TabSelectionMs = 175;
+        public const int TabSelectionMs = 250;
         /// <summary>页面单个内容层的入场时长。</summary>
-        public const int PageEntranceMs = 215;
+        public const int PageEntranceMs = 300;
         /// <summary>卡片内部单行的入场时长。</summary>
-        public const int PageRowEntranceMs = 165;
+        public const int PageRowEntranceMs = 235;
         /// <summary>页面首末内容层开始淡入的最大间隔。</summary>
-        public const int PageStaggerMs = 36;
-        public const int EnterMs = 190;      // 弹出层/浮层入场
-        public const int EditorEnterMs = 240; // 编辑器入场（大表面稍慢半拍）
-        public const int ExitMs = 150;       // 退场（比入场快 = 更干脆）
-        public const int StaggerMs = 110;    // 分层错位间隔
-        public const int HoverMs = 110;      // hover 反馈
-        public const int StateMs = 150;      // 状态切换（开关/选中），与 Exit 同速
-        public const int ThemeMs = 260;      // 主题交叉淡入，也是换色幕布的淡出时长
-        public const int SpringMs = 260;     // 弹性回弹（松手/入场的 settling，BackEase 过冲）
-        public const int PressMs = 70;       // 按压下沉：必须短于 hover，按压要跟手
-        public const int QuickMs = 120;      // 即时短程过渡：按了就要看到的淡入/回位
-        public const int DissolveMs = 320;   // 瞬时提示退场：非交互响应，慢一点才不抢注意力
-        public const int FlashMs = 450;      // 捕获完成描边余晖的单向往落（不分档，避免看到跳变）
-    }
+        public const int PageStaggerMs = 60;
+        /// <summary>弹出层与浮层的入场时长。</summary>
+        public const int EnterMs = 270;
+        /// <summary>编辑器等大型表面的入场时长。</summary>
+        public const int EditorEnterMs = 335;
+        /// <summary>窗口及内容的退场时长。</summary>
+        public const int ExitMs = 205;
+        /// <summary>分层内容的入场间隔。</summary>
+        public const int StaggerMs = 140;
+        /// <summary>悬停反馈时长。</summary>
+        public const int HoverMs = 145;
+        /// <summary>开关与选中控件的状态切换时长。</summary>
+        public const int StateMs = 215;
+        /// <summary>主题交叉淡入时长。</summary>
+        public const int ThemeMs = 335;
+        /// <summary>松手后的回位时长。</summary>
+        public const int SpringMs = 330;
+        /// <summary>按压反馈时长。</summary>
+        public const int PressMs = 85;
+        /// <summary>交互中短程回位或淡入的时长。</summary>
+        public const int QuickMs = 165;
+        /// <summary>短时提示的淡出时长。</summary>
+        public const int DissolveMs = 390;
+        /// <summary>捕获反馈描边回到常态色的时长。</summary>
+        public const int FlashMs = 500;
 
-    /// <summary>弹性缓动工厂：BackEase 过冲回弹，用于松手/入场的「弹一下」手感。
-    /// 受限滑轨指示器等不可越界处勿用（那里用单调 CubicEase）。</summary>
-    /// <param name="amp">过冲幅度，越大弹得越明显；0 退化为无过冲。</param>
-    /// <returns>新建的 <c>BackEase</c>（EaseOut）；每次调用返回新实例，可安全并发动画。</returns>
-    public static EasingFunctionBase Spring(double amp = 0.6) => new BackEase { Amplitude = amp, EasingMode = EasingMode.EaseOut };
+        /// <summary>随程序实际程序集解析模板使用的缓动类型。</summary>
+        internal static string ElegantXamlNamespace { get; } =
+            $"clr-namespace:NekoCapture.Core;assembly={typeof(ElegantEase).Assembly.GetName().Name}";
+
+        /// <summary>创建优雅缓动，可用于视觉入场、退场及双向过渡。</summary>
+        /// <param name="mode">入场用 EaseOut，出场用 EaseIn，双向位置调整用 EaseInOut。</param>
+        /// <returns>可供 WPF 动画使用的缓动实例。</returns>
+        public static EasingFunctionBase ElegantEase(EasingMode mode = EasingMode.EaseOut) =>
+            new ElegantEase { EasingMode = mode };
+
+        /// <summary>创建与优雅入场缓动相同的关键帧曲线。</summary>
+        /// <returns>新的 WPF 贝塞尔曲线。</returns>
+        internal static KeySpline ElegantSpline() => new(0.28, 0.50, 0.37, 1);
+    }
 
     /// <summary>真无框窗口：WindowStyle=None 的 WPF 窗口仍保留 DWM 非客户区（顶部白条）。
     /// WindowChrome（WPF 官方方案，内部处理 WM_NCCALCSIZE）让客户区覆盖整窗，白条不绘制，
@@ -200,7 +220,7 @@ public static partial class Fluent
         w.Closing += (_, e) => { if (_fadingOut.Contains(w)) e.Cancel = true; }; // 动画期间任何 Close 一律拦下
         var cur = w.Opacity; // 先取当前有效值（PopupEnter 把基础值设成了 0，清动画后会闪没）
         var dur = new Duration(TimeSpan.FromMilliseconds(Motion.ExitMs));
-        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var ease = Motion.ElegantEase(EasingMode.EaseIn);
         var a = new DoubleAnimation(cur, 0.0, dur) { EasingFunction = ease };
         a.Completed += (_, _) => { _fadingOut.Remove(w); w.Close(); };
         w.BeginAnimation(UIElement.OpacityProperty, null);
@@ -218,7 +238,7 @@ public static partial class Fluent
         }
     }
 
-    /// <summary>窗口淡入：Opacity 0→1（CubicEase Out），可选自下方 risePx 抬起。
+    /// <summary>窗口淡入：Opacity 0→1，可选自下方 risePx 抬起。
     /// 分层窗（AllowsTransparency）走独立分支：它自创建即 per-pixel alpha，首帧没有黑/白闪，
     /// 且 DWM 合成下 WPF 不调 UpdateLayeredWindow——手工 SetLayeredWindowAttributes(alpha=0)
     /// 永远不会被 WPF 清掉，用了就是整窗永久隐形。该分支只淡入，risePx 与 offscreenFirstFrame 不生效。
@@ -262,7 +282,7 @@ public static partial class Fluent
             if (!pending) return;
             CancelPendingEntrance(w);
             var dur = new Duration(TimeSpan.FromMilliseconds(ms));
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var ease = Motion.ElegantEase();
             w.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, dur) { EasingFunction = ease, BeginTime = lead });
             if (layered || w.Content is not FrameworkElement fe) return;
             if (scaleContent && HasNoTransform(fe))
@@ -372,7 +392,7 @@ public static partial class Fluent
     /// <param name="el">目标元素。</param>
     public static void Springy(FrameworkElement el) => BgHover(el);
 
-    /// <summary>入场「弹一下」：元素从 from 缩放弹性放大到 1（BackEase 过冲），用于浮层/toast 的弹性登场。
+    /// <summary>元素从 from 缩放到 1，用于浮层和提示的入场。
     /// 只缩放元素自身（在其窗口边界内），不位移故不会越出宿主窗口。</summary>
     /// <param name="el">登场元素；RenderTransform 被替换为 ScaleTransform。</param>
     /// <param name="from">起始缩放倍率，小于 1 才有「放大进场」感。</param>
@@ -383,7 +403,7 @@ public static partial class Fluent
         el.RenderTransformOrigin = new Point(0.5, 0.5);
         var st = new ScaleTransform(from, from);
         el.RenderTransform = st;
-        var a = new DoubleAnimation(1, new Duration(TimeSpan.FromMilliseconds(ms))) { EasingFunction = Spring(0.55) };
+        var a = new DoubleAnimation(1, new Duration(TimeSpan.FromMilliseconds(ms))) { EasingFunction = Motion.ElegantEase() };
         a.Freeze();
         st.BeginAnimation(ScaleTransform.ScaleXProperty, a);
         st.BeginAnimation(ScaleTransform.ScaleYProperty, a);
@@ -426,7 +446,7 @@ public static partial class Fluent
             // From 显式给 0：leadMs 期间动画尚未进入活动期，默认 FillBehavior 会把起始值顶住，
             // 属性从第一帧起就归动画所有——期间任何对 Opacity 的本地赋值都盖不过它。
             var fade = new DoubleAnimation(0, 1, dur)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, BeginTime = begin };
+            { EasingFunction = Motion.ElegantEase(), BeginTime = begin };
             fade.Freeze();
             el.BeginAnimation(UIElement.OpacityProperty, fade);
             if (risePx <= 0 && riseX == 0) continue;
@@ -459,7 +479,7 @@ public static partial class Fluent
             if (risePx > 0)
             {
                 var rise = new DoubleAnimation(0, dur)
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, BeginTime = begin };
+                { EasingFunction = Motion.ElegantEase(), BeginTime = begin };
                 rise.Completed += (_, __) => ClearTransform();
                 rise.Freeze();   // 回调必须赶在冻结前挂上：冻结后挂事件按「修改」处理
                 tt.BeginAnimation(TranslateTransform.YProperty, rise);
@@ -467,7 +487,7 @@ public static partial class Fluent
             if (riseX != 0)
             {
                 var side = new DoubleAnimation(0, dur)
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, BeginTime = begin };
+                { EasingFunction = Motion.ElegantEase(), BeginTime = begin };
                 side.Completed += (_, __) => ClearTransform();
                 side.Freeze();
                 tt.BeginAnimation(TranslateTransform.XProperty, side);
@@ -572,4 +592,20 @@ public static partial class Fluent
 
     #endregion
 
+}
+
+/// <summary>供 WPF 模板使用的优雅缓动，默认使用入场减速。</summary>
+public sealed class ElegantEase : EasingFunctionBase
+{
+    // EaseOut 由 WPF 镜像 EaseInCore；控制点与 Motion.ElegantSpline 的入场曲线镜像对应。
+    private readonly KeySpline _entryMirror = new(0.63, 0, 0.72, 0.50);
+
+    /// <summary>建立单调减速的入场缓动。</summary>
+    public ElegantEase() => EasingMode = EasingMode.EaseOut;
+
+    /// <inheritdoc/>
+    protected override Freezable CreateInstanceCore() => new ElegantEase();
+
+    /// <inheritdoc/>
+    protected override double EaseInCore(double normalizedTime) => _entryMirror.GetSplineProgress(normalizedTime);
 }

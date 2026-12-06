@@ -133,7 +133,7 @@ public sealed partial class SettingsWindow : Window
         var popup = new Popup
         {
             Child = Fluent.PopupCard(view), Placement = PlacementMode.Bottom,
-            AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade,
+            AllowsTransparency = true,
             PlacementTarget = target, StaysOpen = false,
         };
         _accentView = view; _accentPop = popup;
@@ -141,7 +141,7 @@ public sealed partial class SettingsWindow : Window
         view.Color = _accentOriginal;
         view.Changed += c => Theme.PreviewAccent(Color.FromRgb(c.R, c.G, c.B));
         popup.Closed += (_, _) => { if (ReferenceEquals(_accentPop, popup)) CommitPaletteAccent(); };
-        popup.IsOpen = true;
+        Fluent.OpenPopup(popup);
     }
 
     private void CommitPaletteAccent()

@@ -33,7 +33,8 @@ public sealed partial class ChordCaptureBox
         void Paint(SolidColorBrush brush, Color target)
         {
             if (animate) brush.BeginAnimation(SolidColorBrush.ColorProperty,
-                new ColorAnimation(target, TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs)));
+                new ColorAnimation(target, TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs))
+                { EasingFunction = Fluent.Motion.ElegantEase() });
             else { brush.BeginAnimation(SolidColorBrush.ColorProperty, null); brush.Color = target; }
         }
     }

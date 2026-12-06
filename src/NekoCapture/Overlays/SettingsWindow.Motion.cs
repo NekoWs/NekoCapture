@@ -30,7 +30,7 @@ public sealed partial class SettingsWindow : Window
         return (shift, scale);
     }
 
-    /// <summary>列表小卡片的入场：从 <paramref name="from"/> 倍弹到原大，同时淡入。
+    /// <summary>列表小卡片的入场：从 <paramref name="from"/> 倍缩放到原大，同时淡入。
     /// 动作芯片、托盘行与菜单项共用这一条曲线，改一处就是改全部。</summary>
     /// <param name="el">要入场的元素。</param>
     /// <param name="begin">起跳时间，同批元素据此逐项错开。</param>
@@ -44,24 +44,24 @@ public sealed partial class SettingsWindow : Window
         scale.ScaleY = from;
         el.BeginAnimation(UIElement.OpacityProperty, null);
         el.Opacity = 0;
-        var spring = new DoubleAnimation(from, 1, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.SpringMs)))
+        var grow = new DoubleAnimation(from, 1, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.SpringMs)))
         {
             BeginTime = begin,
-            EasingFunction = Fluent.Spring(0.45),
+            EasingFunction = Fluent.Motion.ElegantEase(),
         };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, spring);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, spring);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
         el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1,
-            new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))) { BeginTime = begin });
+            new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))) { BeginTime = begin, EasingFunction = Fluent.Motion.ElegantEase() });
     }
 
-    /// <summary>缩放动画：抬起与放回共用一条节拍，过冲小一点，卡片不弹过头。</summary>
+    /// <summary>缩放动画：抬起与放回共用时长和缓动。</summary>
     /// <param name="to">目标倍率。</param>
     /// <returns>已配好时长的缩放动画。</returns>
     static DoubleAnimation ScaleTo(double to) => new(to, new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)))
-    { EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
+    { EasingFunction = Fluent.Motion.ElegantEase() };
 
-    /// <summary>把入场留下的透明度与缩放清零：不走动画的重建路径用，否则元素会停在弹到一半的样子。</summary>
+    /// <summary>把入场留下的透明度与缩放清零：不走动画的重建路径用，否则元素会停在缩放过程中的状态。</summary>
     /// <param name="el">要复位的元素。</param>
     static void PopReset(FrameworkElement el)
     {
@@ -100,7 +100,8 @@ public sealed partial class SettingsWindow : Window
         bd.Loaded += (_, _) => { Theme.Changed -= RefreshTheme; Theme.Changed += RefreshTheme; RefreshTheme(); };
         bd.Unloaded += (_, _) => Theme.Changed -= RefreshTheme;
         void TintBg(Color to, int ms) => bg.BeginAnimation(SolidColorBrush.ColorProperty,
-            new ColorAnimation(to, new Duration(TimeSpan.FromMilliseconds(ms))));
+            new ColorAnimation(to, new Duration(TimeSpan.FromMilliseconds(ms)))
+            { EasingFunction = Fluent.Motion.ElegantEase() });
         bd.MouseEnter += (_, _) => { inside = true; TintBg(Hover(), Fluent.Motion.HoverMs); };
         bd.MouseLeave += (_, _) => { inside = false; TintBg(Rest(), Fluent.Motion.ExitMs); };
         bd.PreviewMouseLeftButtonDown += (_, _) =>
