@@ -3,29 +3,18 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using NekoCapture.Capture;
 using NekoCapture.Native;
-using Loc = NekoCapture.Core.Loc;
-using K = NekoCapture.Core.K;
 
 namespace NekoCapture.Overlays;
 
 /// <summary>
 /// 捕获范围轮廓：点击穿透、不抢焦点，描边位于捕获范围外。
-/// 范围与 REC 徽标按自身界面捕获开关决定是否通过 WDA 排除；
+/// 按自身界面捕获开关决定是否通过 WDA 排除；
 /// 普通模式排除失败时保持隐藏。
 /// </summary>
 public sealed class RegionOutlineWindow : Window
 {
     private readonly Border _border;
     private bool _captureExcluded;
-    private bool _borderVisible = true;
-
-    // REC 徽标：按住超过点按阈值才出现——"还在按 = 正在录"一眼看懂，附实时时长
-    private readonly Border _recBadge;
-    private readonly System.Windows.Shapes.Ellipse _recDot;
-    private readonly TextBlock _recText;
-    private readonly System.Windows.Threading.DispatcherTimer _recTimer;
-    private System.Diagnostics.Stopwatch? _recClock;
-    private double _recElapsedSeconds;
 
     /// <summary>
     /// 构造轮廓窗：无边框、点击穿透、不抢焦点、不进任务栏，并在句柄建好而尚未上屏时就打上 WDA 排除标记
@@ -54,44 +43,7 @@ public sealed class RegionOutlineWindow : Window
             SnapsToDevicePixels = true,
         };
 
-        _recDot = new System.Windows.Shapes.Ellipse
-        {
-            Width = 9, Height = 9,
-            Fill = Brushes.White, // 红底上红点会糊掉，白点才是经典录制符号
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
-        };
-        _recText = new TextBlock
-        {
-            Text = "REC 0:00.0",
-            FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        _recBadge = new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(0xD9, 0xC8, 0x1A, 0x1A)),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(8, 3, 10, 4),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 8, 8, 0),
-            Visibility = Visibility.Collapsed,
-            Child = new StackPanel { Orientation = Orientation.Horizontal },
-        };
-        ((StackPanel)_recBadge.Child).Children.Add(_recDot);
-        ((StackPanel)_recBadge.Child).Children.Add(_recText);
-
-        var root = new Grid();
-        root.Children.Add(_border);
-        root.Children.Add(_recBadge);
-        Content = root;
-
-        _recTimer = new System.Windows.Threading.DispatcherTimer
-        { Interval = TimeSpan.FromMilliseconds(100) };
-        _recTimer.Tick += (_, _) => UpdateRecText();
+        Content = _border;
 
         // 先把 HWND 建好（此刻还未上屏），再打上"不进捕获"，避免第一帧被录进去
         new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
@@ -189,80 +141,14 @@ public sealed class RegionOutlineWindow : Window
         return Color.FromArgb(a, c.R, c.G, c.B);
     }
 
-    /// <summary>立即隐藏：停 REC 徽标、停在途淡出动画，直接 Hide()，不播退场动画。</summary>
+    /// <summary>立即隐藏并停止在途淡出动画。</summary>
     /// <remarks>起录与开选区前必须走这里——残留的半透明边框会和选区窗叠着闪，且可能被截进首帧。</remarks>
     public void HideSilently()
     {
-        StopRecBadge();
         // 停掉在途的淡出动画，否则下次 Show 会被它的 Completed→Hide 拽掉
         _fadeTimer?.Stop();
         BeginAnimation(OpacityProperty, null);
         Hide();
-    }
-
-    /// <summary>录制指示徽标：录制进行中由控制器点亮，红点脉冲 + 实时时长。</summary>
-    public void StartRecBadge() => StartRecBadge(0);
-
-    /// <summary>显示录制徽标并继续显示实际录制时长。</summary>
-    /// <param name="elapsedSeconds">打开徽标时已录制的秒数。</param>
-    internal void StartRecBadge(double elapsedSeconds)
-    {
-        if (_recBadge.Visibility == Visibility.Visible) { UpdateRecText(); return; }
-        _recElapsedSeconds = elapsedSeconds;
-        _recClock = System.Diagnostics.Stopwatch.StartNew();
-        UpdateRecText();
-        _recTimer.Start();
-        _recBadge.Visibility = Visibility.Visible;
-        _recBadge.BeginAnimation(OpacityProperty, null);
-        _recBadge.Opacity = 0;
-        _recBadge.BeginAnimation(OpacityProperty,
-            new System.Windows.Media.Animation.DoubleAnimation(1,
-                new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.EnterMs)))
-            { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
-        // 红点 1s 呼吸脉冲（录制进行感）
-        var pulse = new System.Windows.Media.Animation.DoubleAnimation(1, 0.35,
-            new Duration(TimeSpan.FromSeconds(1)))
-        { AutoReverse = true, RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever };
-        _recDot.BeginAnimation(OpacityProperty, pulse);
-    }
-
-    /// <summary>停掉 REC 计时与红点脉冲并收起徽标；轮廓边框的显隐与位置不受影响。</summary>
-    public void StopRecBadge()
-    {
-        _recTimer?.Stop();
-        _recClock = null;
-        _recDot.BeginAnimation(OpacityProperty, null);
-        if (_recBadge != null) _recBadge.Visibility = Visibility.Collapsed;
-    }
-
-    /// <summary>录制结束→编辑器构造这段 UI 冻结期，把 REC 徽标转成「处理中…」并停掉计时刷新
-    /// （否则 _recTimer 每 100ms 会把文案覆盖回 REC 计时）。调用方随后强制刷新一帧再进编辑器。</summary>
-    public void SetRecProcessing()
-    {
-        if (_recBadge.Visibility != Visibility.Visible) return;
-        _recTimer?.Stop();
-        _recClock = null;
-        _recDot.BeginAnimation(OpacityProperty, null);
-        _recDot.Opacity = 1;
-        _recBadge.BeginAnimation(OpacityProperty, null);
-        _recBadge.Opacity = 1;
-        _recBadge.Visibility = Visibility.Visible;
-        _recText.Text = Loc.T(K.Capture.Working);
-    }
-
-    /// <summary>设置轮廓描边的显隐。</summary>
-    /// <param name="visible">是否绘制两物理像素的描边；不影响 REC 徽标。</param>
-    public void SetBorderVisible(bool visible)
-    {
-        _borderVisible = visible;
-        UpdateStroke();
-    }
-
-    void UpdateRecText()
-    {
-        if (_recClock == null) return;
-        double t = _recElapsedSeconds + _recClock.Elapsed.TotalSeconds;
-        _recText.Text = $"REC {(int)(t / 60)}:{t % 60:00.0}";
     }
 
     System.Windows.Threading.DispatcherTimer? _fadeTimer;
@@ -305,7 +191,7 @@ public sealed class RegionOutlineWindow : Window
         new(Stroke / dpi.DpiScaleX, Stroke / dpi.DpiScaleY, Stroke / dpi.DpiScaleX, Stroke / dpi.DpiScaleY);
 
     private void UpdateStroke() =>
-        _border.BorderThickness = _borderVisible ? StrokeThickness(VisualTreeHelper.GetDpi(this)) : new Thickness(0);
+        _border.BorderThickness = StrokeThickness(VisualTreeHelper.GetDpi(this));
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {

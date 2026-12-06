@@ -5,26 +5,30 @@ namespace NekoCapture.Capture;
 /// <summary>独占一次录制的后端与帧仓；启动、停录与释放在后台串行执行。</summary>
 internal sealed class RecordingSession : IDisposable
 {
-    private readonly LiveCapture _live = new();
+    private readonly LiveCapture _live;
     private FrameSpool? _spool;
     private WgcLiveCapture? _wgc;
     private readonly Selection _selection;
     private readonly MonitorInfo _monitor;
     private readonly int _fps;
+    private readonly Action _faulted;
     private bool _includeCursor;
+    private bool _captureWindow;
+    private bool _windowShadow;
     private readonly System.Diagnostics.Stopwatch _clock = new();
 
     /// <summary>创建独立帧仓并连接捕获回调。</summary>
     /// <param name="selection">本次捕获范围。</param>
     /// <param name="monitor">目标显示器。</param>
     /// <param name="fps">实际录制帧率。</param>
-    /// <param name="faulted">磁盘不足或写帧失败的通知，不得阻塞捕获线程。</param>
+    /// <param name="faulted">采集异常、磁盘不足或写帧失败的通知，不得阻塞捕获线程。</param>
     internal RecordingSession(Selection selection, MonitorInfo monitor, int fps, Action faulted)
     {
         _selection = selection; _monitor = monitor; _fps = fps;
+        _faulted = faulted;
         var spool = _spool = new FrameSpool();
+        _live = new LiveCapture(spool);
         spool.DiskLow += _ => faulted();
-        _live.FrameSampled += spool.Add;
         _live.Faulted += _ => faulted();
     }
 
@@ -41,7 +45,8 @@ internal sealed class RecordingSession : IDisposable
             try
             {
                 if (_selection.LockedToWindow && TryStartWgc(_selection, cursor, shadow)) return;
-                if (TryStartWgc(_selection.WithWindowHonor(false), cursor, shadow)) return;
+                if (WindowCapture.Intersect(_selection.Bounds, _monitor.Bounds).Equals(_selection.Bounds) &&
+                    TryStartWgc(_selection.WithWindowHonor(false), cursor, shadow)) return;
             }
             catch (Exception ex) { Trace.Log("wgc unavailable: " + ex.Message); }
         }
@@ -55,11 +60,13 @@ internal sealed class RecordingSession : IDisposable
         WgcLiveCapture? capture = null;
         try
         {
-            capture = new WgcLiveCapture();
-            capture.FrameSampled += _spool!.Add;
+            capture = new WgcLiveCapture(_spool!);
+            capture.Faulted += _ => _faulted();
             if (selection.LockedToWindow) capture.StartWindow(selection.Window, _monitor, _fps, cursor, shadow);
             else capture.Start(_monitor, selection.Bounds, _fps, cursor);
             _wgc = capture;
+            _captureWindow = selection.LockedToWindow;
+            _windowShadow = shadow;
             Trace.Log(selection.LockedToWindow ? "capture backend=wgc-window" : "capture backend=wgc");
             return true;
         }
@@ -77,14 +84,17 @@ internal sealed class RecordingSession : IDisposable
     {
         _clock.Stop();
         _live.Stop();
+        int readbackDropped = 0;
         if (_wgc is { } capture)
         {
             try { capture.Stop(); capture.Dispose(); }
             catch (Exception ex) { Trace.Log("wgc stop: " + ex); }
             finally { _wgc = null; }
-            Trace.Log($"wgc stats delivered={capture.Delivered} kept={capture.KeptThrottle} missed={capture.FramesMissed} dur={_clock.ElapsedMilliseconds}ms");
+            readbackDropped = (int)Math.Min(capture.ReadbackDropped, int.MaxValue);
+            Trace.Log($"wgc stats delivered={capture.Delivered} kept={capture.KeptThrottle} missed={capture.FramesMissed} readbackDropped={readbackDropped} dur={_clock.ElapsedMilliseconds}ms");
         }
         IReadOnlyList<CapturedFrame>? frames = null;
+        var region = _selection.Bounds;
         try
         {
             if (_spool is { } spool)
@@ -95,13 +105,22 @@ internal sealed class RecordingSession : IDisposable
             if (frames == null || frames.Count == 0)
             {
                 (frames as IDisposable)?.Dispose(); frames = null;
-                if (LiveCapture.Grab(_selection.Bounds, _includeCursor) is not { } frame) return null;
-                frames = new[] { frame };
+                if (_captureWindow)
+                {
+                    var still = WindowCapture.Grab(_selection.Window, _windowShadow);
+                    frames = new[] { still.Frame };
+                    region = still.Region;
+                }
+                else
+                {
+                    if (LiveCapture.Grab(region, _includeCursor) is not { } frame) return null;
+                    frames = new[] { frame };
+                }
             }
             return new CapturedSequence
             {
-                Frames = frames, Region = _selection.Bounds, MonitorBounds = _monitor.Bounds,
-                MonitorDevice = _selection.DeviceName, Fps = _fps, DroppedFrames = 0,
+                Frames = frames, Region = region, MonitorBounds = _monitor.Bounds,
+                MonitorDevice = _selection.DeviceName, Fps = _fps, DroppedFrames = readbackDropped,
             };
         }
         catch { (frames as IDisposable)?.Dispose(); throw; }

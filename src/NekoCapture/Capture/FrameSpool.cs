@@ -7,19 +7,9 @@ using NekoCapture.Core;
 namespace NekoCapture.Capture;
 
 /// <summary>
-/// 磁盘暂存帧仓：录制无时长上限，帧按到达顺序落盘、不驻留内存，
-/// 编辑器经 <see cref="OpenReader"/> 拿到的惰性列表按需回读。
-/// 4K@60fps BGRA≈2GB/s——纯内存必 OOM；NVMe 顺写扛得住这个带宽，且 OS 文件缓存
-/// 让"刚录完立刻回读"接近内存速度（回放顺序读同样命中缓存）。
-/// 帧以 Brotli 快速档压缩后落盘（屏幕内容通常 20–30 倍），压缩收益不足 3% 的帧原样存：
-/// 4K 一分钟从几十 GB 降到百 MB 级，回读时解压比省下的磁盘 I/O 更便宜。
-/// 压缩与写盘在独立后台线程串行执行，捕获线程只做一次拷贝并入有界队列——
-/// 编码器再慢也不会把帧堆在内存里。写线程跟不上捕获节奏且收益有限时暂停压缩、原样落盘，
-/// 收益够高则降到快速档继续压缩，避免原始帧把磁盘写满。
-/// 磁盘护栏：每 30 帧查一次剩余空间，低于 <see cref="MinFreeBytes"/> 触发一次
-/// <see cref="DiskLow"/>，控制器就地停录——已录内容照常进编辑器，绝不静默丢帧。
-/// 文件带格式魔数；记录格式自描述（w/h/time/长度 + 压缩标志），崩溃残留可识别；
-/// 启动时清理过期 spool 文件。
+/// 磁盘暂存帧仓。录制后端填入池化像素缓冲并移交至有界队列，后台写线程按序压缩和写盘。
+/// <see cref="OpenReader"/> 完成写入后移交惰性帧列表，读取方按需回读像素。
+/// 磁盘空间低或写入失败时触发 <see cref="DiskLow"/>，由控制器结束录制。
 /// </summary>
 public sealed class FrameSpool : IDisposable
 {
@@ -61,7 +51,7 @@ public sealed class FrameSpool : IDisposable
     private long _pos;
     private int _spaceCheckIn = 30;
     private bool _diskLowFired;
-    private bool _faulted;
+    private volatile bool _faulted;
     private volatile bool _abandoned;
     private int _finished;
 
@@ -102,12 +92,28 @@ public sealed class FrameSpool : IDisposable
     /// <param name="f">帧。<c>Bgra</c> 在本方法返回后即可复用，后台线程持有的是拷贝。</param>
     public void Add(CapturedFrame f)
     {
-        if (_faulted || _abandoned || Volatile.Read(ref _finished) != 0) return;
+        if (!AcceptingFrames) return;
         int length = f.Bgra.Length;
         if (length <= 0) return;
         byte[] buffer = RentBuffer(length);
         Buffer.BlockCopy(f.Bgra, 0, buffer, 0, length);
-        try { _queue.Add(new Job(buffer, length, f.W, f.H, f.TimeMs)); }
+        Enqueue(buffer, f.W, f.H, f.TimeMs);
+    }
+
+    /// <summary>移交录制后端已填好的完整像素缓冲。调用后由帧仓负责归还缓冲，包括拒绝入队时。</summary>
+    /// <param name="frame">由 <see cref="RentBuffer"/> 租来的精确像素缓冲及帧元数据；提交后不得再访问其像素。</param>
+    internal void AddOwned(CapturedFrame frame) => Enqueue(frame.Bgra, frame.W, frame.H, frame.TimeMs);
+
+    private bool AcceptingFrames => !_faulted && !_abandoned && Volatile.Read(ref _finished) == 0;
+
+    private void Enqueue(byte[] buffer, int width, int height, double timeMs)
+    {
+        if (!AcceptingFrames || buffer.Length == 0)
+        {
+            ReturnBuffer(buffer);
+            return;
+        }
+        try { _queue.Add(new Job(buffer, buffer.Length, width, height, timeMs)); }
         catch (InvalidOperationException) { ReturnBuffer(buffer); }
     }
 
@@ -147,30 +153,30 @@ public sealed class FrameSpool : IDisposable
         lock (_poolGate) _freeBuffers.Clear();
     }
 
-    /// <summary>租一块不小于给定长度的精确缓冲：优先复用写线程归还的同类块，否则按需分配。
-    /// 不用共享 ArrayPool——它按 2 的幂分桶，33MB 的 4K 帧会被租成 64MB，录制时白占一倍内存。</summary>
+    /// <summary>租用精确长度的录制缓冲，优先复用写线程归还的同尺寸块。
+    /// 数组内容可能来自上一帧，提交前必须完整覆盖。</summary>
     /// <param name="length">需要的字节数。</param>
-    /// <returns>长度不小于 <paramref name="length"/> 的缓冲。</returns>
-    private byte[] RentBuffer(int length)
+    /// <returns>与 <paramref name="length"/> 等长的像素缓冲。</returns>
+    internal byte[] RentBuffer(int length)
     {
         lock (_poolGate)
         {
             while (_freeBuffers.Count > 0)
             {
                 var buffer = _freeBuffers.Pop();
-                if (buffer.Length >= length) return buffer;
+                if (buffer.Length == length) return buffer;
             }
         }
         return GC.AllocateUninitializedArray<byte>(length);
     }
 
-    /// <summary>归还写线程用完的帧缓冲；只留少量同类块，避免换分辨率后旧尺寸长期占内存。</summary>
+    /// <summary>归还未提交或写完的帧缓冲。只保留有界数量，写线程结束后直接释放。</summary>
     /// <param name="buffer">要归还的缓冲。</param>
-    private void ReturnBuffer(byte[] buffer)
+    internal void ReturnBuffer(byte[] buffer)
     {
         lock (_poolGate)
         {
-            if (_freeBuffers.Count < QueueDepth + 1) _freeBuffers.Push(buffer);
+            if (AcceptingFrames && _freeBuffers.Count < QueueDepth + 1) _freeBuffers.Push(buffer);
         }
     }
 
@@ -310,7 +316,11 @@ public sealed class FrameSpool : IDisposable
                 try { DiskLow?.Invoke(-1); } catch { }
             }
         }
-        finally { try { _queue.CompleteAdding(); } catch (ObjectDisposedException) { } }
+        finally
+        {
+            _queue.CompleteAdding();
+            while (_queue.TryTake(out _)) { }
+        }
     }
 
     /// <summary>卷剩余字节；查询失败返回 -1（视为不拦）。</summary>
@@ -344,7 +354,7 @@ public sealed class FrameSpool : IDisposable
     }
 
     /// <summary>写线程的一帧任务：池化缓冲、有效字节数与帧元数据。</summary>
-    /// <param name="Buffer">从 ArrayPool 租到的像素拷贝，写线程负责归还。</param>
+    /// <param name="Buffer">待写入的池化像素，写线程负责归还。</param>
     /// <param name="Length">像素字节数（W*H*4）。</param>
     /// <param name="W">帧宽，物理像素。</param>
     /// <param name="H">帧高，物理像素。</param>

@@ -17,8 +17,12 @@ namespace NekoCapture.Capture;
 public sealed class WgcLiveCapture : IDisposable
 {
     /// <summary>约每 1000/fps 毫秒一帧（帧到达节流）。</summary>
-    /// <value>在 WGC 的 FrameArrived 回调线程上同步调用，且调用期间一直持着 <c>_frameGate</c>——回调里做耗时工作会直接丢帧。</value>
+    /// <value>在回读线程同步通知。订阅方应尽快返回，以免帧池填满。</value>
     public event Action<CapturedFrame>? FrameSampled;
+
+    /// <summary>起录成功后发生错误时在回读线程通知控制器收尾。</summary>
+    /// <value>接收方应尽快返回。初始化错误由启动方法抛出。</value>
+    internal event Action<Exception>? Faulted;
 
     static WgcLiveCapture()
     {
@@ -32,9 +36,17 @@ public sealed class WgcLiveCapture : IDisposable
         catch { }
     }
 
-    private readonly object _gate = new();
-    private volatile bool _running;
-    private System.Diagnostics.Stopwatch _clock = new();
+    private readonly FrameSpool? _spool;
+    private CaptureRun? _run;
+    private double _startQpcMs;
+    private WgcNative.Readback? _readback;
+
+    /// <summary>创建向公开取帧事件交付的 WGC 捕获。</summary>
+    public WgcLiveCapture() { }
+
+    /// <summary>创建直接将帧缓冲交给帧仓的 WGC 捕获。</summary>
+    /// <param name="spool">本次会话的帧仓。</param>
+    internal WgcLiveCapture(FrameSpool spool) => _spool = spool;
     private Direct3D11CaptureFramePool? _pool;
     private GraphicsCaptureSession? _session;
     private GraphicsCaptureItem? _item;
@@ -60,7 +72,7 @@ public sealed class WgcLiveCapture : IDisposable
     private bool _includeCursor = true;
     private bool _keepAll;
     private double _dueMs;
-    private readonly object _frameGate = new();
+    private long _readbackDropped;
     private long _frameLost;
     private long _delivered;   // 诊断：TryGetNextFrame 成功数（= WGC 投递率，与拷贝无关）
     private long _keptThrottle; // 诊断：过节流数（= 采样率）
@@ -69,13 +81,14 @@ public sealed class WgcLiveCapture : IDisposable
     /// <value>异常完整文本；只在拷贝/解码抛异常时写入，下一次异常覆盖它。</value>
     public string? LastLoopError { get; private set; }
     /// <summary>TryGetNextFrame 空返回次数。</summary>
-    /// <value>回调比投递慢时的背压表现，不等于产物丢帧（产物丢帧看节流）。线程安全读。</value>
-    public long FramesMissed => _frameLost;
+    /// <value>取帧通知合并后可能没有可取帧。线程安全读。</value>
+    public long FramesMissed => Interlocked.Read(ref _frameLost);
+    /// <summary>因回读缓冲满或驱动仍忙而跳过的采样数。</summary>
+    internal long ReadbackDropped => Interlocked.Read(ref _readbackDropped);
     /// <summary>TryGetNextFrame 成功取到的帧数。</summary>
     /// <value>反映 WGC 的真实投递率，与是否过节流、是否拷贝成功无关。线程安全读。</value>
     public long Delivered => Interlocked.Read(ref _delivered);
-    /// <summary>通过帧率节流、真正交给 <see cref="FrameSampled"/> 的帧数。</summary>
-    /// <value>即实际采样率；与 <see cref="Delivered"/> 的差就是被节流丢掉的部分。线程安全读。</value>
+    /// <summary>实际交付的捕获帧数。线程安全读。</summary>
     public long KeptThrottle => Interlocked.Read(ref _keptThrottle);
     /// <summary>窗口模式下收到的 0 宽高空帧数。</summary>
     /// <value>这类帧不画进产物也不定画布；它一直涨说明目标窗始终没画出内容。线程安全读。</value>
@@ -86,32 +99,22 @@ public sealed class WgcLiveCapture : IDisposable
     /// <param name="monitor">目标显示器。WGC 只能整显示器捕获，这里用它的 Bounds 当帧原点，再从中裁出 region。</param>
     /// <param name="region">虚拟桌面物理像素区域，须完全落在 <paramref name="monitor"/>.Bounds 内；
     /// 越界不在本方法报错，而是首帧拷贝时抛异常并停掉本后端。</param>
-    /// <param name="fps">目标帧率，先钳到 AppSettings 上下限；不低于显示器刷新率时全保不丢帧。</param>
+    /// <param name="fps">目标帧率，先钳到 AppSettings 上下限；不低于显示器刷新率时跳过帧率节流。</param>
     /// <param name="includeCursor">帧里是否画鼠标指针；系统不支持该开关时按系统默认。</param>
     /// <exception cref="TimeoutException">初始化线程 5s 内没有返回。该线程是后台线程，被弃在 WinRT 调用里也不会拖住进程退出。</exception>
     public void Start(MonitorInfo monitor, RectI region, int fps, bool includeCursor = true)
     {
         Stop();
+        if (_run is not null) throw new InvalidOperationException("Previous WGC capture is still stopping");
         _region = region;
         _monOrigin = monitor.Bounds;
+        _refreshDevice = monitor.DeviceName;
         _targetFps = Math.Clamp(fps, AppSettings.FpsMin, AppSettings.FpsMax);
         _includeCursor = includeCursor;
         _intervalMs = FpsThrottle.IntervalMs(_targetFps);
         _dueMs = 0;
 
-        Exception? initErr = null;
-        using var done = new ManualResetEventSlim();
-        var initThread = new Thread(() =>
-        {
-            try { Init(monitor); }
-            catch (Exception e) { initErr = e; }
-            finally { Wake.Set(done); }
-        }) { IsBackground = true, Name = "WgcInit" }; // 后台线程：初始化卡在 WinRT 里时也不能拖住进程退出
-        initThread.Start();
-        if (!done.Wait(5000))
-            throw new TimeoutException("wgc init timeout");
-        if (initErr != null)
-            throw initErr;
+        StartCapture(() => Init(monitor.ResolveHMonitor(), _refreshDevice));
     }
 
     /// <summary>按窗口本体起录。帧就是这一个窗口：别的窗口盖在它上面、它被挪到屏幕另一处，画面里都只有它。
@@ -127,6 +130,7 @@ public sealed class WgcLiveCapture : IDisposable
     public void StartWindow(IntPtr hwnd, MonitorInfo monitor, int fps, bool includeCursor = true, bool includeShadow = false)
     {
         Stop();
+        if (_run is not null) throw new InvalidOperationException("Previous WGC capture is still stopping");
         if (hwnd == IntPtr.Zero) throw new ArgumentException("hwnd=0");
         _windowMode = true;
         _targetFps = Math.Clamp(fps, AppSettings.FpsMin, AppSettings.FpsMax);
@@ -137,25 +141,40 @@ public sealed class WgcLiveCapture : IDisposable
         _shadowMargin = includeShadow ? WindowCapture.ShadowMargin(hwnd) : 0;
         _refreshDevice = monitor.DeviceName;
 
-        Exception? initErr = null;
-        using var done = new ManualResetEventSlim();
-        var initThread = new Thread(() =>
+        StartCapture(() => Init(hwnd, _refreshDevice));
+    }
+
+    private void StartCapture(Action initialize)
+    {
+        LastLoopError = null;
+        SystemBorderSuppressed = null;
+        _delivered = _keptThrottle = _frameLost = _emptyFrames = _readbackDropped = 0;
+        var run = new CaptureRun();
+        run.Thread = new Thread(() => CaptureLoop(run, initialize))
         {
-            try { InitWindow(hwnd); }
-            catch (Exception e) { initErr = e; }
-            finally { Wake.Set(done); }
-        }) { IsBackground = true, Name = "WgcInit" }; // 后台线程：初始化卡在 WinRT 里时也不能拖住进程退出
-        initThread.Start();
-        if (!done.Wait(5000))
+            IsBackground = true,
+            Name = "WgcCapture",
+        };
+        _run = run;
+        run.Thread.Start();
+        if (!run.Initialized.Task.Wait(5000))
+        {
+            Stop();
             throw new TimeoutException("wgc init timeout");
-        if (initErr != null)
-            throw initErr;
+        }
+        if (run.Initialized.Task.Result is { } error)
+        {
+            Stop();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+        }
     }
 
-    private void InitWindow(IntPtr hwnd)
+    private void Init(IntPtr handle, string refreshDevice)
     {
-        _deviceAbi = WgcNative.CreateDirect3DDevice();
-        _item = WgcNative.CreateItemForWindow(hwnd);
+        if (handle == IntPtr.Zero) throw new InvalidOperationException("hmonitor=0");
+        _deviceAbi = WgcNative.CreateDirect3DDevice(out bool hardware);
+        _readback = new WgcNative.Readback(_deviceAbi);
+        _item = _windowMode ? WgcNative.CreateItemForWindow(handle) : WgcNative.CreateItemForMonitor(handle);
 
         var insp = new WinRT.IInspectable(WinRT.ComWrappersSupport.GetObjectReferenceForInterface(_deviceAbi));
         _device = WinRT.CastExtensions.As<Windows.Graphics.DirectX.Direct3D11.IDirect3DDevice>(insp);
@@ -163,182 +182,313 @@ public sealed class WgcLiveCapture : IDisposable
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
             _device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, _poolSize);
         _session = _pool.CreateCaptureSession(_item);
-        try { _session.IsCursorCaptureEnabled = _includeCursor; } catch { } // 系统不支持该开关时抛，忽略即保持系统默认
-        if (!TrySuppressSystemBorder()) { /* 已记录原因 */ }
+        try { _session.IsCursorCaptureEnabled = _includeCursor; } catch { }
+        TrySuppressSystemBorder();
 
-        int refresh = DisplayRefresh.RateOf(_refreshDevice);
-        _keepAll = refresh > 0 && _targetFps >= refresh;
-        Trace.Log($"wgc window fps={_targetFps} refresh={refresh} keepAll={_keepAll} item={_poolSize.Width}x{_poolSize.Height}");
-        _pool.FrameArrived += OnFrameArrived;
-
-        _session.StartCapture();
-
-        _running = true;
-        _clock = System.Diagnostics.Stopwatch.StartNew();
-    }
-
-    private void Init(MonitorInfo monitor)
-    {
-        IntPtr hmon = monitor.ResolveHMonitor();
-        if (hmon == IntPtr.Zero) throw new InvalidOperationException("hmonitor=0");
-
-        // 1) D3D11 设备 → WinRT IDirect3DDevice
-        _deviceAbi = WgcNative.CreateDirect3DDevice();
-
-        // 2) 显示器捕获项
-        _item = WgcNative.CreateItemForMonitor(hmon);
-
-        var insp = new WinRT.IInspectable(WinRT.ComWrappersSupport.GetObjectReferenceForInterface(_deviceAbi));
-        _device = WinRT.CastExtensions.As<Windows.Graphics.DirectX.Direct3D11.IDirect3DDevice>(insp);
-        _poolSize = _item.Size;
-        _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-            _device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, _poolSize);
-        _session = _pool.CreateCaptureSession(_item);
-        try { _session.IsCursorCaptureEnabled = _includeCursor; } catch { } // 系统不支持该开关时抛，忽略即保持系统默认
-
-        // Windows 11 的系统级捕获提示边框（#FFD11C，绕整个被捕获显示器）：
-        // 它只按"被捕获对象"画，而 WGC 只能整显示器捕获 —— 于是永远全屏，
-        // 与用户选的录制范围无关，且长时间录制期间一直亮着。
-        // 关闭它，改由 RegionOutlineWindow 按真实范围显示轮廓（WDA_EXCLUDEFROMCAPTURE 保证不入镜）。
-        // 需要系统/用户授权（Win10 或未授权会抛），失败即保持系统默认行为。
-        if (!TrySuppressSystemBorder()) { /* 已记录原因 */ }
-
-        // 事件驱动取帧：FrameArrived 按显示器真实刷新节奏回调，不受 Sleep 粒度（~15ms）限制——
-        // 自己按间隔轮询会把帧率天花板压在 60fps。目标帧率≥刷新率时全保（录满），否则按时间节流丢帧。
-        int refresh = DisplayRefresh.RateOf(monitor.DeviceName);
+        int refresh = DisplayRefresh.RateOf(refreshDevice);
         _keepAll = refresh > 0 && _targetFps >= refresh;
         Trace.Log($"wgc fps={_targetFps} refresh={refresh} keepAll={_keepAll} interval={_intervalMs:F2}ms");
-        _pool.FrameArrived += OnFrameArrived;
-
-        _session.StartCapture();
-
-        _running = true;
-        _clock = System.Diagnostics.Stopwatch.StartNew();
+        if (refresh > _targetFps || (hardware && refresh > 60))
+            ConfigureSourceRate(refresh);
     }
 
-    private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
+    private void ConfigureSourceRate(int refresh)
     {
-        if (!_running) return;
-        // 串行化：拷贝耗时可能超过帧间隔，重叠回调在锁上排队，池(3 缓冲)自然背压丢帧。
-        lock (_frameGate)
+        // 合成器按刷新边界产帧。硬件高刷显式请求刷新周期；手动低帧率留出节拍容差。
+        double refreshCount = Math.Max(1, Math.Floor((double)refresh / _targetFps));
+        var interval = TimeSpan.FromMilliseconds(Math.Max(1, refreshCount * 1000 / refresh - 0.5));
+        try
         {
-            if (!_running) return;
-            using var frame = sender.TryGetNextFrame();
-            if (frame is null) { Interlocked.Increment(ref _frameLost); return; }
-            Interlocked.Increment(ref _delivered);
+            var actual = WgcNative.SetMinimumUpdateInterval(_session!, interval);
+            Trace.Log($"wgc source interval={actual.TotalMilliseconds:F2}ms");
+        }
+        catch (COMException ex) when (ex.HResult == unchecked((int)0x80004002)) { }
+        catch (Exception ex) { Trace.Log($"wgc source interval: {ex.Message.Split('\n')[0]}"); }
+    }
 
-            long now = _clock.ElapsedMilliseconds;
-            if (!FpsThrottle.ShouldKeep(now, _intervalMs, _keepAll, ref _dueMs))
-                return; // 未到采样时刻：丢弃（frame 随 using 释放）
-            Interlocked.Increment(ref _keptThrottle);
+    private void CaptureLoop(CaptureRun run, Action initialize)
+    {
+        using var first = new ReadbackSlot();
+        using var second = new ReadbackSlot();
+        var available = new Queue<ReadbackSlot>([first, second]);
+        var pending = new Queue<ReadbackSlot>(2);
+        var waitHandles = new WaitHandle[] { run.Wake, first.Ready };
+        void SignalFrame(Direct3D11CaptureFramePool sender, object args) => run.Signal();
 
-            SizeInt32? resized = null;
-            try { resized = CopyAndEmit(frame); }
-            catch (Exception ex)
+        try
+        {
+            initialize();
+            if (run.Stopping) return;
+            _pool!.FrameArrived += SignalFrame;
+            _startQpcMs = System.Diagnostics.Stopwatch.GetTimestamp() *
+                (1000.0 / System.Diagnostics.Stopwatch.Frequency);
+            _session!.StartCapture();
+            run.Initialized.TrySetResult(null);
+            SizeInt32? resize = null;
+
+            while (!run.Stopping)
+            {
+                if (resize is { } newSize && pending.Count == 0)
+                {
+                    RecreatePool(newSize);
+                    resize = null;
+                }
+                if (pending.TryPeek(out var oldest))
+                {
+                    waitHandles[1] = oldest.Ready;
+                    if (WaitHandle.WaitAny(waitHandles) == 1)
+                    {
+                        pending.Dequeue();
+                        ReadCompletedFrame(oldest);
+                        available.Enqueue(oldest);
+                        continue;
+                    }
+                }
+                else run.Wake.WaitOne();
+
+                if (run.Stopping) break;
+                if (resize is not null) continue;
+                // 唤醒可合并，按帧池容量排空一批，之后继续处理已完成的回读。
+                for (int i = 0; i < 3 && !run.Stopping; i++)
+                {
+                    if (pending.TryPeek(out var ready) && ready.Ready.WaitOne(0))
+                    {
+                        pending.Dequeue();
+                        ReadCompletedFrame(ready);
+                        available.Enqueue(ready);
+                    }
+                    var frame = _pool.TryGetNextFrame();
+                    if (frame is null)
+                    {
+                        if (i == 0) Interlocked.Increment(ref _frameLost);
+                        break;
+                    }
+                    bool retained = false;
+                    try
+                    {
+                        Interlocked.Increment(ref _delivered);
+                        resize = QueueFrame(frame, available, pending, out retained);
+                    }
+                    finally
+                    {
+                        if (!retained) frame.Dispose();
+                    }
+                    if (resize is not null) break;
+                }
+            }
+
+            DrainPendingFrames(pending);
+        }
+        catch (Exception ex)
+        {
+            if (!run.Initialized.TrySetResult(ex))
             {
                 LastLoopError = ex.ToString();
                 Trace.Log($"wgc frame: {ex.Message.Split('\n')[0]}");
-                _running = false; // 触发回退语义：停止本后端
+                if (!run.Stopping)
+                    try { Faulted?.Invoke(ex); } catch { }
             }
-
-            // 窗口被拉伸/最大化：帧尺寸变了，池按新尺寸重建，否则新尺寸的帧进不来。
-            // 本帧已按画布裁切进产物，产物尺寸全程一致。
-            if (resized is { } sz) RecreatePool(sz);
         }
-    }
-
-    private SizeInt32? CopyAndEmit(Direct3D11CaptureFrame frame)
-    {
-        return CopyViaSoftwareBitmap(frame);
-    }
-
-    private void Emit(byte[] bgra, int w, int h)
-    {
-        // 产物契约是 Bgra 长度恒等于 W*H*4：0 宽高或长度对不上的帧不进事件，
-        // 否则按 W*H 取像素的下游（暂存、编码、遮挡判定）一律越界。
-        if (w < 1 || h < 1 || bgra.Length != (long)w * h * 4) { Interlocked.Increment(ref _emptyFrames); return; }
-        double t = _clock.ElapsedMilliseconds;
-        FrameSampled?.Invoke(new CapturedFrame { Bgra = bgra, W = w, H = h, TimeMs = t });
-    }
-
-    private SizeInt32? CopyViaSoftwareBitmap(Direct3D11CaptureFrame frame)
-    {
-        using var sb = Windows.Graphics.Imaging.SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface).GetAwaiter().GetResult();
-        if (sb.BitmapPixelFormat != Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8)
-            throw new NotSupportedException($"pixel format {sb.BitmapPixelFormat}");
-
-        int fw = sb.PixelWidth, fh = sb.PixelHeight;
-        using var bb = sb.LockBuffer(Windows.Graphics.Imaging.BitmapBufferAccessMode.Read);
-        using var reference = bb.CreateReference();
-        IntPtr data = WgcNative.ReferenceBytes(reference);
-
-        if (_windowMode)
+        finally
         {
-            // 窗口正在创建或重排时 WGC 会递来 0 宽高的空帧：它不是画面，
-            // 既不能拿它定画布，也不能进产物——按 W*H 取像素的下游一律越界。
-            if (fw < 1 || fh < 1) { Interlocked.Increment(ref _emptyFrames); return null; }
-            CopyWindowFrame(data, fw, fh);
-            return fw == _poolSize.Width && fh == _poolSize.Height ? null : new SizeInt32(fw, fh);
+            if (_pool is { } pool)
+            {
+                try { pool.FrameArrived -= SignalFrame; } catch { }
+            }
+            CloseCapture();
+            run.Wake.Dispose();
         }
-
-        // region 为虚拟桌面绝对坐标，转监视器内坐标（帧覆盖整个监视器）
-        int rx = _region.X - _monOrigin.X, ry = _region.Y - _monOrigin.Y;
-        if (rx < 0 || ry < 0 || rx + _region.W > fw || ry + _region.H > fh)
-            throw new NotSupportedException($"region {_region} outside frame {fw}x{fh}");
-
-        int stride = fw * 4; // SoftwareBitmap(Bgra8) 单平面连续
-        var bgra = new byte[_region.W * 4 * _region.H];
-        int rowBytes = _region.W * 4;
-        for (int y = 0; y < _region.H; y++)
-            Marshal.Copy(data + (ry + y) * stride + rx * 4, bgra, y * rowBytes, rowBytes);
-
-        Emit(bgra, _region.W, _region.H);
-        return null;
     }
 
-    /// <summary>窗口模式：整帧拷进首帧定下的画布（窗口拉大就裁掉超出部分，缩小则留一圈透明），
-    /// 开投影时先把合成好的投影铺在底、本体盖上去。透明处保持透明：GIF 与 WebM 带透明通道，
-    /// 不支持透明的容器由编码端按用户选的填充色拍平，不在取帧这一步替用户决定底色。</summary>
-    /// <param name="data">帧缓冲首字节指针，归 WGC 所有、只读。</param>
-    /// <param name="fw">帧宽（像素），随窗口尺寸变。</param>
-    /// <param name="fh">帧高（像素）。</param>
-    private void CopyWindowFrame(IntPtr data, int fw, int fh)
+    private void DrainPendingFrames(Queue<ReadbackSlot> pending)
+    {
+        // 最多给在途 GPU 工作一个很短的采样周期，停录不受设备阻塞影响。
+        long deadline = Environment.TickCount64 + (long)Math.Clamp(Math.Ceiling(_intervalMs), 1, 16);
+        while (pending.TryDequeue(out var slot) &&
+            slot.Ready.WaitOne((int)Math.Max(0, deadline - Environment.TickCount64)))
+            ReadCompletedFrame(slot);
+    }
+
+    private SizeInt32? QueueFrame(Direct3D11CaptureFrame frame, Queue<ReadbackSlot> available,
+        Queue<ReadbackSlot> pending, out bool retained)
+    {
+        retained = false;
+        var size = frame.ContentSize;
+        if (size.Width <= 0 || size.Height <= 0)
+        {
+            Interlocked.Increment(ref _emptyFrames);
+            return null;
+        }
+        SizeInt32? resized = _windowMode && (size.Width != _poolSize.Width || size.Height != _poolSize.Height)
+            ? size : null;
+        int width = Math.Min(size.Width, _poolSize.Width), height = Math.Min(size.Height, _poolSize.Height);
+        if (_windowMode && _canvasW > 0)
+        {
+            width = Math.Min(width, _canvasW - 2 * _shadowMargin);
+            height = Math.Min(height, _canvasH - 2 * _shadowMargin);
+        }
+        var crop = _windowMode ? new RectI(0, 0, width, height)
+            : new RectI(_region.X - _monOrigin.X, _region.Y - _monOrigin.Y, _region.W, _region.H);
+        if (crop.X < 0 || crop.Y < 0 || crop.X + crop.W > width || crop.Y + crop.H > height || crop.W < 1 || crop.H < 1)
+            throw new NotSupportedException($"region {crop} outside frame {width}x{height}");
+
+        double captureMs = Math.Max(0, frame.SystemRelativeTime.TotalMilliseconds - _startQpcMs);
+        long capturedMs = (long)captureMs;
+        if (!FpsThrottle.ShouldKeep(capturedMs, _intervalMs, _keepAll, ref _dueMs))
+            return resized;
+        if (!available.TryDequeue(out var slot))
+        {
+            Interlocked.Increment(ref _readbackDropped);
+            return resized;
+        }
+
+        slot.EnsureTexture(_readback!, crop.W, crop.H);
+        slot.TimeMs = captureMs;
+        _readback!.QueueCopy(frame.Surface, slot.Texture, crop, slot.Ready);
+        slot.NotificationPending = true;
+        // 在 GPU 完成裁剪前保留源帧，防止帧池重新使用其表面。
+        slot.Source = frame;
+        retained = true;
+        pending.Enqueue(slot);
+        return resized;
+    }
+
+    private void ReadCompletedFrame(ReadbackSlot slot)
+    {
+        slot.NotificationPending = false;
+        slot.ReleaseSource();
+        byte[]? bgra = null;
+        try
+        {
+            if (!_readback!.TryMapRead(slot.Texture, out var data, out int stride))
+            {
+                Interlocked.Increment(ref _readbackDropped);
+                return;
+            }
+            try
+            {
+                if (_windowMode)
+                    CopyWindowFrame(data, stride, slot.Width, slot.Height, out bgra);
+                else
+                {
+                    bgra = AllocateBuffer(slot.Width * 4 * slot.Height);
+                    CopyRows(data, stride, bgra, slot.Width * 4, slot.Height, slot.Width * 4);
+                }
+            }
+            finally { _readback.UnmapRead(slot.Texture); }
+            if (bgra is null) return;
+
+            var frame = new CapturedFrame
+            {
+                Bgra = bgra,
+                W = _windowMode ? _canvasW : slot.Width,
+                H = _windowMode ? _canvasH : slot.Height,
+                TimeMs = slot.TimeMs,
+            };
+            bgra = null; // 交付后所有权由接收方持有。
+            if (_spool is { } spool) spool.AddOwned(frame);
+            else FrameSampled?.Invoke(frame);
+            Interlocked.Increment(ref _keptThrottle);
+        }
+        finally
+        {
+            if (bgra is not null) _spool?.ReturnBuffer(bgra);
+        }
+    }
+
+    private byte[] AllocateBuffer(int length)
+        => _spool?.RentBuffer(length) ?? GC.AllocateUninitializedArray<byte>(length);
+
+    private static void CopyRows(IntPtr src, int srcStride, byte[] dst, int dstStride, int height,
+        int rowBytes, int dstOffset = 0)
+    {
+        if (srcStride == rowBytes && dstStride == rowBytes)
+        {
+            Marshal.Copy(src, dst, dstOffset, rowBytes * height);
+            return;
+        }
+        for (int y = 0; y < height; y++)
+            Marshal.Copy(src + y * srcStride, dst, dstOffset + y * dstStride, rowBytes);
+    }
+
+    private sealed class CaptureRun
+    {
+        public readonly AutoResetEvent Wake = new(false);
+        public readonly TaskCompletionSource<Exception?> Initialized = new();
+        public volatile bool Stopping;
+        public Thread Thread = null!;
+
+        public void Signal()
+        {
+            try { Wake.Set(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private sealed class ReadbackSlot : IDisposable
+    {
+        public readonly AutoResetEvent Ready = new(false);
+        public IntPtr Texture { get; private set; }
+        public int Width { get; private set; }
+        public int Height { get; private set; }
+        public double TimeMs { get; set; }
+        public bool NotificationPending { get; set; }
+        public Direct3D11CaptureFrame? Source { get; set; }
+
+        public void ReleaseSource()
+        {
+            var source = Source;
+            Source = null;
+            source?.Dispose();
+        }
+
+        public void EnsureTexture(WgcNative.Readback device, int width, int height)
+        {
+            if (Texture != IntPtr.Zero && Width == width && Height == height) return;
+            var previous = Texture;
+            Texture = device.CreateStaging(width, height);
+            if (previous != IntPtr.Zero) Marshal.Release(previous);
+            Width = width;
+            Height = height;
+        }
+
+        public void Dispose()
+        {
+            ReleaseSource();
+            if (Texture != IntPtr.Zero) Marshal.Release(Texture);
+            if (!NotificationPending || Ready.WaitOne(0))
+            {
+                Ready.Dispose();
+                return;
+            }
+            // DXGI 仍持有原生事件句柄。等通知发出再关闭，线程池等待不阻塞停录。
+            ThreadPool.UnsafeRegisterWaitForSingleObject(Ready, static (state, _) => ((AutoResetEvent)state!).Dispose(),
+                Ready, Timeout.Infinite, executeOnlyOnce: true);
+        }
+    }
+
+    private void CopyWindowFrame(IntPtr data, int stride, int fw, int fh, out byte[] bgra)
     {
         int m = _shadowMargin;
         if (_canvasW == 0) { _canvasW = fw + 2 * m; _canvasH = fh + 2 * m; }
         int cw = _canvasW, ch = _canvasH;
-        // Stop 把画布清零与取帧线程并发：清零那一瞬间这一帧已经没有落脚处，丢掉比产出一张 0×0 帧好
-        if (cw < 1 || ch < 1) { Interlocked.Increment(ref _emptyFrames); return; }
         int copyW = Math.Min(fw, cw - 2 * m), copyH = Math.Min(fh, ch - 2 * m);
-        if (copyW < 1 || copyH < 1) { Interlocked.Increment(ref _emptyFrames); return; }
-
-        var bgra = new byte[cw * 4 * ch];
+        bgra = AllocateBuffer(cw * 4 * ch);
         if (m > 0)
         {
-            // 投影按首帧轮廓合成一次就够：窗口轮廓在一段录制里不变，逐帧重算实测 60ms 一帧。
-            _shadowOverlay ??= BuildShadow(cw, ch, data, fw, copyW, copyH, m);
+            _shadowOverlay ??= BuildShadow(cw, ch, data, stride, copyW, copyH, m);
             Buffer.BlockCopy(_shadowOverlay, 0, bgra, 0, bgra.Length);
         }
-        int rowBytes = copyW * 4;
-        for (int y = 0; y < copyH; y++)
-            Marshal.Copy(data + y * fw * 4, bgra, (y + m) * cw * 4 + m * 4, rowBytes);
-        Emit(bgra, cw, ch);
+        else if (copyW < cw || copyH < ch)
+            Array.Clear(bgra);
+
+        CopyRows(data, stride, bgra, cw * 4, copyH, copyW * 4, (m * cw + m) * 4);
     }
 
-    /// <summary>按这一帧的 alpha 轮廓合成投影底图：画布大小，本体落点处留空，由调用方把本体盖上去。</summary>
-    /// <param name="cw">画布宽（像素），已含两侧边距。</param>
-    /// <param name="ch">画布高（像素），已含两侧边距。</param>
-    /// <param name="data">帧缓冲首字节指针，归 WGC 所有、只读。</param>
-    /// <param name="fw">帧宽（像素），即源行跨距。</param>
-    /// <param name="bw">参与合成的本体宽（像素），画布容不下时为裁切后的宽。</param>
-    /// <param name="bh">参与合成的本体高（像素）。</param>
-    /// <param name="m">每侧投影边距（物理像素）。</param>
-    /// <returns>画布大小的 BGRA：只有投影处有半透明黑，其余全透明。</returns>
-    static byte[] BuildShadow(int cw, int ch, IntPtr data, int fw, int bw, int bh, int m)
+    private static byte[] BuildShadow(int cw, int ch, IntPtr data, int stride, int bw, int bh, int m)
     {
         var body = new byte[bw * 4 * bh];
-        for (int y = 0; y < bh; y++)
-            Marshal.Copy(data + y * fw * 4, body, y * bw * 4, bw * 4);
+        CopyRows(data, stride, body, bw * 4, bh, bw * 4);
         var dst = new byte[cw * 4 * ch];
         var (radius, offsetY) = WindowCapture.ShadowShape(m);
         WindowCapture.SyntheticShadow(dst, cw, ch, body, bw, bh, m, m, radius,
@@ -394,32 +544,39 @@ public sealed class WgcLiveCapture : IDisposable
         }
     }
 
-    /// <summary>停止捕获并退订、释放池/会话/设备。可重复调用。</summary>
+    /// <summary>停止捕获并等待回读线程释放帧池和设备。可重复调用。</summary>
     public void Stop()
     {
-        _running = false;
+        if (_run is not { } run) return;
+        run.Stopping = true;
+        run.Signal();
+        if (run.Thread == Thread.CurrentThread) return;
+        if (!run.Initialized.Task.IsCompleted && run.Thread.IsAlive) return;
+        run.Thread.Join();
+        _run = null;
         _windowMode = false;
         _canvasW = _canvasH = 0;
         _shadowMargin = 0;
-        _shadowOverlay = null;   // 画布随下一次起录重定，这张投影底图也就没用了
-        _poolSize = default;
-        // 先等在途的 FrameArrived 拷贝结束（持 _frameGate），再退订并释放池——避免回调正用 surface 时被 Dispose。
-        lock (_frameGate)
+        _shadowOverlay = null;
+    }
+
+    private void CloseCapture()
+    {
+        try { _session?.Dispose(); } catch { }
+        _session = null;
+        try { _pool?.Dispose(); } catch { }
+        _pool = null;
+        _item = null;
+        _device = null;
+        _readback?.Dispose();
+        _readback = null;
+        if (_deviceAbi != IntPtr.Zero)
         {
-            lock (_gate)
-            {
-                if (_pool != null) { try { _pool.FrameArrived -= OnFrameArrived; } catch { } }
-                try { _session?.Dispose(); } catch { }
-                _session = null;
-                try { _pool?.Dispose(); } catch { }
-                _pool = null;
-                _item = null;
-                _device = null;
-                if (_deviceAbi != IntPtr.Zero) { Marshal.Release(_deviceAbi); _deviceAbi = IntPtr.Zero; }
-            }
+            Marshal.Release(_deviceAbi);
+            _deviceAbi = IntPtr.Zero;
         }
     }
 
-    /// <summary>等价于 <see cref="Stop"/>：本类不持有非托管资源之外的东西，也没有终值器。</summary>
+    /// <summary>停止会话并释放其设备。</summary>
     public void Dispose() => Stop();
 }

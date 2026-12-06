@@ -8,22 +8,16 @@ namespace NekoCapture.Capture;
 /// GUID 取自 Windows SDK（windows.graphics.capture.interop.h / windows.graphics.direct3d11.deviceinterop.h）。
 /// 任一步失败抛 COMException → 调用方回退 GDI。
 /// </summary>
-internal static class WgcNative
+internal static partial class WgcNative
 {
     static readonly Guid IidGraphicsCaptureItemInterop = new("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"); // um/Interop.h
+    static readonly Guid IidDxgiDevice = new("54EC77FA-1377-44E6-8C32-88FD5F44C84C");
 
     [ComImport, Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IGraphicsCaptureItemInterop
     {
         void CreateForWindow(IntPtr hwnd, ref Guid riid, out IntPtr result); // vtable slot 0（SDK 头文件顺序）
         void CreateForMonitor(IntPtr hMonitor, ref Guid riid, out IntPtr result); // slot 1
-    }
-
-    [ComImport, Guid("C89BAAEE-0437-4851-9F95-6AD3542709D5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDirect3DDeviceInterop
-    {
-        void Create(IntPtr dxgiDevice, out IntPtr device);
-        void Get(IntPtr device, out IntPtr dxgiDevice);
     }
 
     [DllImport("combase.dll", PreserveSig = true)]
@@ -52,9 +46,11 @@ internal static class WgcNative
 
     [DllImport("d3d11.dll")]
     private static extern int D3D11CreateDevice(
-        IntPtr adapter, int driverType, IntPtr software, uint flags,
-        IntPtr pFeatureLevels, uint featureLevelCount, uint sdkVersion,
-        out IntPtr device, out uint featureLevel, out IntPtr context);
+        IntPtr adapter, D3DDriverType driverType, IntPtr software, uint flags,
+        [In] uint[] featureLevels, uint featureLevelCount, uint sdkVersion,
+        out IntPtr device, out uint featureLevel, IntPtr immediateContext);
+
+    private enum D3DDriverType { Hardware = 1, Warp = 5 }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int QueryIfaceDelegate(IntPtr self, ref Guid riid, out IntPtr ppv);
@@ -72,48 +68,39 @@ internal static class WgcNative
     }
 
     /// <summary>创建硬件 D3D11 设备并包装为 WinRT IDirect3DDevice（调用方持有返回的 IUnknown 引用）。</summary>
+    /// <param name="hardware">设备使用硬件加速时为 true。</param>
     /// <returns>IDirect3DDevice 的 IUnknown 指针，引用计数已加，调用方负责 <c>Marshal.Release</c>。
     /// 硬件适配器建不出来时退 WARP；两者都失败抛 <see cref="COMException"/>，调用方据此回退 GDI。</returns>
-    public static IntPtr CreateDirect3DDevice()
+    public static IntPtr CreateDirect3DDevice(out bool hardware)
     {
-        const uint SDK_VERSION = 7; // D3D11
-        uint[] levels = { 0xC100 /*FL_11_1*/, 0xB000 /*FL_11_0*/ };
-        GCHandle levelsHandle = GCHandle.Alloc(levels, GCHandleType.Pinned);
-        IntPtr d3d, ctx;
-        int hr;
-        try
+        const uint sdkVersion = 7;
+        const uint bgraSupport = 0x20;
+        uint[] levels = [0xB100 /* FL_11_1 */, 0xB000 /* FL_11_0 */];
+        int hr = 0;
+        foreach (var driver in new[] { D3DDriverType.Hardware, D3DDriverType.Warp })
         {
-            int[] tryTypes = { 0 /*HARDWARE*/, 5 /*WARP*/ };
-            hr = unchecked((int)0x80070057); d3d = IntPtr.Zero; ctx = IntPtr.Zero;
-            foreach (int dt in tryTypes)
+            hr = D3D11CreateDevice(IntPtr.Zero, driver, IntPtr.Zero, bgraSupport,
+                levels, (uint)levels.Length, sdkVersion, out var device, out var featureLevel, IntPtr.Zero);
+            if (hr < 0)
             {
-                hr = D3D11CreateDevice(IntPtr.Zero, dt, IntPtr.Zero, 0,
-                                       levelsHandle.IsAllocated ? levelsHandle.AddrOfPinnedObject() : IntPtr.Zero,
-                                       (uint)levels.Length, SDK_VERSION, out IntPtr d3d0, out _, out IntPtr ctx0);
-                if (hr == 0) { d3d = d3d0; ctx = ctx0; break; }
-                Core.Trace.Log($"D3D11CreateDevice dt={dt} hr=0x{hr:X8}");
+                Core.Trace.Log($"wgc d3d driver={driver} hr=0x{hr:X8}");
+                continue;
             }
+            try
+            {
+                var dxgi = ComQuery(device, IidDxgiDevice);
+                try
+                {
+                    Marshal.ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi, out var graphicsDevice));
+                    hardware = driver == D3DDriverType.Hardware;
+                    Core.Trace.Log($"wgc d3d driver={driver} feature=0x{featureLevel:X4}");
+                    return graphicsDevice;
+                }
+                finally { Marshal.Release(dxgi); }
+            }
+            finally { Marshal.Release(device); }
         }
-        finally { levelsHandle.Free(); }
-        if (hr != 0) throw new COMException($"D3D11CreateDevice hr=0x{hr:X8}", hr);
-        IntPtr dxgi = IntPtr.Zero, dev = IntPtr.Zero;
-        _ = ctx;
-        try
-        {
-            // d3d11.dll 官方 free function：ID3D11Device(IUnknown*) → Windows.Graphics.Direct3D11.IDirect3DDevice
-            int hr2 = CreateDirect3D11DeviceFromDXGIDevice(d3d, out dev);
-            if (hr2 != 0) throw new COMException($"CreateDirect3D11DeviceFromDXGIDevice hr=0x{hr2:X8}", hr2);
-            return dev;
-        }
-        catch
-        {
-            if (dev != IntPtr.Zero) Marshal.Release(dev);
-            throw;
-        }
-        finally
-        {
-            Marshal.Release(d3d);
-        }
+        throw new COMException($"D3D11CreateDevice hr=0x{hr:X8}", hr);
     }
 
     /// <summary>IMemoryBufferReference → 原始字节指针（IBufferByteAccess，vtable slot 0）。</summary>
@@ -163,7 +150,8 @@ internal static class WgcNative
             var f = (IGraphicsCaptureItemInterop)Marshal.GetTypedObjectForIUnknown(factoryPtr, typeof(IGraphicsCaptureItemInterop));
             Guid iidItem = new Guid("00000000-0000-0000-C000-000000000046"); // IUnknown：FromAbi 内部自行 QI
             f.CreateForMonitor(hMonitor, ref iidItem, out IntPtr itemPtr);
-            return GraphicsCaptureItem.FromAbi(itemPtr);
+            try { return GraphicsCaptureItem.FromAbi(itemPtr); }
+            finally { Marshal.Release(itemPtr); }
         }
         finally { Marshal.Release(factoryPtr); }
     }
@@ -180,7 +168,8 @@ internal static class WgcNative
             var f = (IGraphicsCaptureItemInterop)Marshal.GetTypedObjectForIUnknown(factoryPtr, typeof(IGraphicsCaptureItemInterop));
             Guid iidItem = new Guid("00000000-0000-0000-C000-000000000046"); // IUnknown：FromAbi 内部自行 QI
             f.CreateForWindow(hwnd, ref iidItem, out IntPtr itemPtr);
-            return GraphicsCaptureItem.FromAbi(itemPtr);
+            try { return GraphicsCaptureItem.FromAbi(itemPtr); }
+            finally { Marshal.Release(itemPtr); }
         }
         finally { Marshal.Release(factoryPtr); }
     }

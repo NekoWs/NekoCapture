@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using NekoCapture.Capture;
 using NekoCapture.Core;
@@ -23,7 +22,6 @@ public sealed partial class RecordPanelWindow : Window
     System.Diagnostics.Stopwatch? _clock;
     Action? _onStart, _onStop;
     bool _armed, _finished;
-    bool _showRecordingIndicator;
 
     /// <summary>当前录制面板；没有时为 null。</summary>
     public static RecordPanelWindow? Current => _current;
@@ -55,33 +53,12 @@ public sealed partial class RecordPanelWindow : Window
     public void SwitchToRecording()
     {
         _armed = false; ReleaseReadyKeys();
-        _showRecordingIndicator = Services.AppHost.Current.Settings?.Current.ShowRecordingIndicator ?? _showRecordingIndicator;
         _readyDetails.Visibility = Visibility.Collapsed;
         _start.Visibility = Visibility.Collapsed;
-        _recordStatus.Visibility = _time.Visibility = Visibility.Visible;
+        _recordStatus.Visibility = _dot.Visibility = _time.Visibility = Visibility.Visible;
         _stopText.Text = Loc.T(K.Actions.RecordStopLabel); _stop.ToolTip = _stopText.Text;
         _clock = System.Diagnostics.Stopwatch.StartNew(); UpdateTime(); _tick.Start();
-        ApplyRecordingIndicator();
         ResizePanel();
-    }
-
-    /// <summary>更新录制面板的红点显隐，保持计时与停止入口。</summary>
-    /// <param name="visible">是否显示红点。</param>
-    internal void SetRecordingIndicatorVisible(bool visible)
-    {
-        if (_showRecordingIndicator == visible) return;
-        _showRecordingIndicator = visible;
-        if (_armed || _finished || _clock == null) return;
-        ApplyRecordingIndicator();
-        ResizePanel();
-    }
-
-    void ApplyRecordingIndicator()
-    {
-        _dot.Visibility = _showRecordingIndicator ? Visibility.Visible : Visibility.Collapsed;
-        _dot.BeginAnimation(OpacityProperty, _showRecordingIndicator
-            ? new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(1)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever }
-            : null);
     }
 
     void SetArmed(Action onStart)
@@ -146,7 +123,6 @@ public sealed partial class RecordPanelWindow : Window
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
             Children = { _recordStatus, _dot, _time, _start, _stop } };
         var settings = Services.AppHost.Current.Settings?.Current;
-        _showRecordingIndicator = settings?.ShowRecordingIndicator ?? true;
         _confirmChord = ValidPanelChord(settings?.PickerConfirmChord, "Enter");
         _cancelChord = ValidPanelChord(settings?.PickerCancelChord, "Esc");
         _confirmKey = PanelChord(_confirmChord); _cancelKey = PanelChord(_cancelChord);
@@ -173,7 +149,6 @@ public sealed partial class RecordPanelWindow : Window
         Closed += (_, _) =>
         {
             _armed = false; _finished = true; ReleaseReadyKeys(); _tick.Stop(); _clock = null;
-            _dot.BeginAnimation(OpacityProperty, null);
             UnregisterPanel(this);
         };
         Fluent.FadeIn(this, Fluent.Motion.EnterMs, 8, offscreenFirstFrame: true);

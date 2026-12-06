@@ -71,6 +71,8 @@ public sealed class ConfigNoticeWindow : Window
                 BorderBrush = Theme.StrokeFieldBrush, TextWrapping = TextWrapping.Wrap, MaxWidth = W - 44,
             });
             path.GotKeyboardFocus += (_, _) => path.SelectAll();
+            path.IsKeyboardFocusWithinChanged += (_, _) =>
+                path.BorderBrush = path.IsKeyboardFocusWithin ? Theme.AccentBrush : Theme.StrokeFieldBrush;
             stack.Children.Add(path);
         }
         var actions = new StackPanel

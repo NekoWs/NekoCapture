@@ -379,7 +379,7 @@ public sealed class HelpWindow : Window
 
             ("\uE714", Loc.T(K.Common.Recording), Loc.T(K.Help.PressToRecordPressAgain), p =>
             {
-                KV(p, KeysFor(GestureActions.RecordToggle, GestureActions.RecordStart, GestureActions.RecordStop), Loc.T(K.Help.StartStopTheRedRec), keys: true);
+                KV(p, KeysFor(GestureActions.RecordToggle, GestureActions.RecordStart, GestureActions.RecordStop), Loc.T(K.Help.RecordStartStop), keys: true);
                 KV(p, Loc.T(K.Help.FrameRate), Loc.T(K.Help.ManualFollowMonitorRefreshRecords));
                 KV(p, Loc.T(K.Help.Format), Loc.T(K.Help.GifPlaysEverywhereMp4Webm));
                 KV(p, Loc.T(K.Help.AfterRecording), Loc.T(K.Help.OpensInTheEditor));

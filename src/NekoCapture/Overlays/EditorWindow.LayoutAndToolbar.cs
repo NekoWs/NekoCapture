@@ -27,7 +27,7 @@ public sealed partial class EditorWindow : Window
             };
             var bd = new Border
             {
-                Child = inner, Focusable = true, FocusVisualStyle = null,
+                Child = inner, Focusable = true,
                 // 26 见方：22 的命中区低于 24 的目标尺寸下限，选色这种要点准的动作尤其吃力。
                 // 色点跟着从 14 长到 16，选中环才继续贴着色点而不是浮在一圈空白外。
                 Width = 26,
@@ -40,6 +40,7 @@ public sealed partial class EditorWindow : Window
                 Cursor = Cursors.Hand,
                 ToolTip = Loc.T(K.Editor.Color),
             };
+            Fluent.ApplyKeyboardFocus(bd);
             Fluent.ChipHover(bd);
             bd.MouseLeftButtonDown += (sender2, e2) => { _colorIdx = idx; RefreshSwatches(); RestyleSelected(CurColor, null); e2.Handled = true; };
             bd.PreviewKeyDown += (_, e) =>
@@ -47,8 +48,6 @@ public sealed partial class EditorWindow : Window
                 if (e.Key is not (Key.Enter or Key.Space)) return;
                 _colorIdx = idx; RefreshSwatches(); RestyleSelected(CurColor, null); e.Handled = true;
             };
-            bd.GotKeyboardFocus += (_, _) => bd.BorderBrush = new SolidColorBrush(Acc);
-            bd.LostKeyboardFocus += (_, _) => RefreshSwatches();
             _swatchBtns.Add(bd);
             _colorOptions.Children.Add(bd);
         }
@@ -111,7 +110,17 @@ public sealed partial class EditorWindow : Window
     void RefreshSwatches()
     {
         for (int i = 0; i < _swatchBtns.Count; i++)
-            _swatchBtns[i].BorderBrush = i == _colorIdx ? new SolidColorBrush(Acc) : Brushes.Transparent;
+        {
+            var swatch = _swatchBtns[i];
+            Color to = i == _colorIdx ? Acc : Color.FromArgb(0, Acc.R, Acc.G, Acc.B);
+            var brush = (SolidColorBrush)swatch.BorderBrush;
+            if ((Color)brush.GetAnimationBaseValue(SolidColorBrush.ColorProperty) == to) continue;
+            var next = new SolidColorBrush(to);
+            swatch.BorderBrush = next;
+            next.BeginAnimation(SolidColorBrush.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(
+                brush.Color, to, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
+                { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+        }
         // 自定义槽位选中 = 调色板反白（与宽度/工具同一选中语言）
         if (_paletteBtn != null) Fluent.HighlightBtn(_paletteBtn, _colorIdx == Swatches.Length);
     }

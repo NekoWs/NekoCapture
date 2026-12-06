@@ -33,31 +33,23 @@ public sealed partial class SettingsWindow
             Text = Loc.T(K.Palette.Hint), Foreground = Theme.TextDimBrush,
             FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
         });
-        var modes = new StackPanel { Orientation = Orientation.Horizontal };
-        Grid.SetColumn(modes, 1); tools.Children.Add(modes);
-        foreach (bool dark in new[] { false, true })
+        var choices = new (bool, object, string?)[]
         {
-            var mode = SettingsSurfaceButton(new TextBlock { Text = Loc.T(dark ? K.Settings.Dark : K.Settings.Light), FontSize = 12 });
-            mode.Padding = new Thickness(12, 6, 12, 6); mode.Margin = new Thickness(4, 0, 0, 0);
-            mode.Tag = dark ? "palette-mode-dark" : "palette-mode-light";
-            mode.Click += (_, _) =>
+            (false, Loc.T(K.Settings.Light), null),
+            (true, Loc.T(K.Settings.Dark), null),
+        };
+        var (modes, refreshModes) = Fluent.Segments(choices, () => _palettePreviewDark,
+            dark =>
             {
-                if (_palettePreviewDark == dark) return;
                 ClosePalettePickers();
                 _palettePreviewDark = dark;
                 PaintPalettePreview();
                 _paletteStage!.BeginAnimation(OpacityProperty, new DoubleAnimation(0.5, 1,
                     TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)));
-            };
-            _palettePaint.Add(() =>
-            {
-                bool selected = _palettePreviewDark == dark;
-                mode.Background = selected ? Theme.AccentBrush : Theme.RowBgBrush;
-                ((TextBlock)mode.Content).Foreground = selected
-                    ? new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent)) : Theme.TextBrush;
             });
-            modes.Children.Add(mode);
-        }
+        Grid.SetColumn(modes, 1);
+        tools.Children.Add(modes);
+        _palettePaint.Add(refreshModes);
         card.Children.Add(tools);
         _paletteStage = BuildPaletteWindow();
         card.Children.Add(_paletteStage);

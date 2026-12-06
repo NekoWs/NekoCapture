@@ -40,6 +40,7 @@ public sealed partial class RegionPickerWindow
     /// <summary>模式开关的两段（截图 / 录制）；点它改的是上面那个属性，不落盘。</summary>
     private Border? _modeSwitch;
     private Border? _modeCapture, _modeRecord;
+    private SelectionHighlight? _modeSelection;
 
     /// <summary>右键关掉整层：Esc 之外的第二只手，设置里可关。</summary>
     private readonly bool _rightClickCancel;
@@ -294,6 +295,7 @@ public sealed partial class RegionPickerWindow
     /// <param name="screenWidth">本窗的 DIP 宽度，用来居中。</param>
     private void BuildModeSwitch(double screenWidth)
     {
+        _modeSelection = new SelectionHighlight(Orientation.Horizontal, 6);
         _modeSwitch = new Border
         {
             Width = ModeSwitchWidth,
@@ -302,6 +304,7 @@ public sealed partial class RegionPickerWindow
             Background = new SolidColorBrush(CancelFill),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
+            Child = _modeSelection,
         };
         _modeCapture = ModeSegment(Loc.T(K.Common.Capture), false);
         _modeRecord = ModeSegment(Loc.T(K.Common.Recording), true);
@@ -335,18 +338,24 @@ public sealed partial class RegionPickerWindow
     }
 
     /// <summary>按当前模式刷两段的底色与字色，并把勾按钮的提示改成这一次真正会发生的事。</summary>
-    private void PaintModeSwitch()
+    private void PaintModeSwitch(bool animate = false)
     {
+        if (_modeSelection != null)
+        {
+            _modeSelection.Fill = Theme.AccentBrush;
+            double left = RecordMode ? ModeSwitchWidth / 2 - 1 : 0;
+            double width = ModeSwitchWidth / 2 - (RecordMode ? 1 : 0);
+            _modeSelection.MoveTo(new Rect(left, 0, width, ButtonHeight - 2),
+                animate && _modeSelection.IsVisible);
+        }
         if (_modeCapture != null)
         {
-            _modeCapture.Background = RecordMode ? Brushes.Transparent : Theme.AccentBrush;
             ((TextBlock)_modeCapture.Child!).Foreground = RecordMode
                 ? new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF))
                 : new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent));
         }
         if (_modeRecord != null)
         {
-            _modeRecord.Background = RecordMode ? Theme.AccentBrush : Brushes.Transparent;
             ((TextBlock)_modeRecord.Child!).Foreground = RecordMode
                 ? new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent))
                 : new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
@@ -377,7 +386,7 @@ public sealed partial class RegionPickerWindow
     {
         if (RecordMode == record) return;
         RecordMode = record;
-        PaintModeSwitch();
+        PaintModeSwitch(animate: true);
     }
 
     /// <summary>这一击是不是落在模式开关上；落上就切段并吃掉。</summary>

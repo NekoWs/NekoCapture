@@ -19,37 +19,29 @@ public sealed partial class SettingsWindow : Window
         ToggleRow("resize-region", Loc.T(K.Settings.EditableSelection), Loc.T(K.Settings.EditableSelectionDesc),
             _settings.Current.EditableSelection, v => _settings.Mutate(s => s.EditableSelection = v));
 
-    // 取色复制格式：选区放大镜按 C 复制颜色时的文本形式，HEX / RGB / HSL 三选
+    // 选区放大镜复制颜色时使用的文本格式。
     FrameworkElement ColorFormatRow()
     {
-        var g = ChipRow("palette", Loc.T(K.Settings.TheTextFormThePicker), Loc.T(K.Settings.ColorFormat));
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        Grid.SetColumn(chips, 2);
-        string cur = _settings.Current.ColorCopyFormat;
-        var opts = new[]
+        var row = ChipRow("palette", Loc.T(K.Settings.TheTextFormThePicker), Loc.T(K.Settings.ColorFormat));
+        var choices = new (string, object, string?)[]
         {
             ("hex", "HEX", Loc.T(K.Settings.RrggbbTheCommonForm)),
             ("rgb", "RGB", Loc.T(K.Settings.RgbRGBPastes)),
             ("hsl", "HSL", Loc.T(K.Settings.HslHSLCommon)),
         };
-        var chipList = new List<(Border chip, string id)>();
-        foreach (var (id, text, tip) in opts)
+        var (rail, refresh) = Fluent.Segments(choices, () => _settings.Current.ColorCopyFormat,
+            id => _settings.Mutate(s => s.ColorCopyFormat = id));
+        Grid.SetColumn(rail, 2);
+        row.Children.Add(rail);
+        _repaint.Add(refresh);
+        void Sync()
         {
-            string captured = id;
-            var chip = Chip(text, tip, captured == cur);
-            chipList.Add((chip, id));
-            void Apply()
-            {
-                _settings.Mutate(s => s.ColorCopyFormat = captured);
-                RefreshChips(chipList, captured);
-            }
-            WireChip(chip, Apply);
-            chips.Children.Add(chip);
+            if (rail.Dispatcher.CheckAccess()) refresh();
+            else rail.Dispatcher.BeginInvoke(refresh);
         }
-        g.Children.Add(chips);
-        // 芯片的选中态是构造期算的配色：配色变化时重排选中态。
-        _repaint.Add(() => RefreshChips(chipList, _settings.Current.ColorCopyFormat));
-        return g;
+        rail.Loaded += (_, _) => { _settings.Changed += Sync; refresh(); };
+        rail.Unloaded += (_, _) => _settings.Changed -= Sync;
+        return row;
     }
 
     #region 时长：一枚可输入下拉框

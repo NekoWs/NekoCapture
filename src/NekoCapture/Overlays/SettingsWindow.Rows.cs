@@ -275,85 +275,37 @@ public sealed partial class SettingsWindow : Window
 
     FrameworkElement RecordFormatRow()
     {
-        var g = ChipRow("video-format", Loc.T(K.Settings.TheFormatTheEditorS), Loc.T(K.Settings.RecordingFormat));
-        var options = new StackPanel { Orientation = Orientation.Horizontal };
-        var selection = new SelectionHighlight(Orientation.Horizontal, 10);
-        var switcher = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        switcher.Children.Add(selection);
-        switcher.Children.Add(options);
-        var rail = new Border
-        {
-            Background = Theme.ChipBgBrush, CornerRadius = new CornerRadius(10), Padding = new Thickness(2),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = switcher,
-        };
-        Grid.SetColumn(rail, 2);
-        var current = _settings.Current.RecordFormat;
-        var opts = new (RecordFormat id, string text, string tip)[]
+        var row = ChipRow("video-format", Loc.T(K.Settings.TheFormatTheEditorS), Loc.T(K.Settings.RecordingFormat));
+        var choices = new (RecordFormat, object, string?)[]
         {
             (RecordFormat.Gif, "GIF", Loc.T(K.Settings.AnAnimatedImageThatPlays)),
             (RecordFormat.Mp4, "MP4", Loc.T(K.Settings.TheMostCompatibleVideoFormat)),
             (RecordFormat.WebM, "WebM", Loc.T(K.Settings.AnOpenVideoFormatEncoded)),
         };
-        var buttons = new Dictionary<RecordFormat, Button>();
-        // H.264 没有透明通道，只有 MP4 需要设置透明边的填充色。
+        // H.264 没有透明通道，只有 MP4 使用透明边填充色。
         var matte = Fluent.Revealable(MatteColorRow());
-        bool matteOpen = current == RecordFormat.Mp4;
+        bool matteOpen = _settings.Current.RecordFormat == RecordFormat.Mp4;
         if (matteOpen) Fluent.RevealOpen(matte);
-        foreach (var (id, text, tip) in opts)
-        {
-            var button = Fluent.Ui(new Button
+        var (rail, refresh) = Fluent.Segments(choices, () => _settings.Current.RecordFormat,
+            id =>
             {
-                Content = text, ToolTip = tip, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                MinWidth = 52, MinHeight = 28, Padding = new Thickness(9, 3, 9, 3),
-            });
-            button.Click += (_, _) =>
-            {
-                if (_settings.Current.RecordFormat == id) return;
                 _settings.Mutate(s => s.RecordFormat = id);
-                Refresh();
-            };
-            buttons.Add(id, button);
-            options.Children.Add(button);
-        }
+                RefreshMatte();
+            });
 
-        void PlaceSelection()
+        void RefreshMatte()
         {
-            if (!switcher.IsVisible || !buttons.TryGetValue(current, out var target)
-                || target.ActualWidth <= 0 || target.ActualHeight <= 0) return;
-            var origin = target.TranslatePoint(new Point(), switcher);
-            selection.MoveTo(new Rect(origin, target.RenderSize), animate: true);
-        }
-
-        void Refresh()
-        {
-            current = _settings.Current.RecordFormat;
-            Color fill = Fluent.AccentOn(Theme.ChipBg, Theme.IsDark ? 0.34 : 0.24);
-            selection.Fill = new SolidColorBrush(fill);
-            var selectedText = new SolidColorBrush(Fluent.AccentTextOn(fill));
-            foreach (var (id, button) in buttons)
-                button.Foreground = id == current ? selectedText : Theme.TextBrush;
-            PlaceSelection();
-            bool wantMatte = current == RecordFormat.Mp4;
+            bool wantMatte = _settings.Current.RecordFormat == RecordFormat.Mp4;
             if (wantMatte == matteOpen) return;
             matteOpen = wantMatte;
             if (wantMatte) Fluent.Reveal(matte);
             else Fluent.Conceal(matte);
         }
 
-        switcher.LayoutUpdated += (_, _) => PlaceSelection();
-        switcher.IsVisibleChanged += (_, _) =>
-        {
-            if (switcher.IsVisible) PlaceSelection();
-            else selection.MoveTo(Rect.Empty, animate: false);
-        };
-        g.Children.Add(rail);
-        _repaint.Add(Refresh);
-        Refresh();
-        var wrap = new StackPanel();
-        wrap.Children.Add(g);
-        wrap.Children.Add(matte);
-        return wrap;
+        Grid.SetColumn(rail, 2);
+        row.Children.Add(rail);
+        _repaint.Add(() => { refresh(); RefreshMatte(); });
+        return new StackPanel { Children = { row, matte } };
     }
 
     Popup? _mattePop;
@@ -499,57 +451,6 @@ public sealed partial class SettingsWindow : Window
         return g;
     }
 
-    /// <summary>一枚可选芯片：选中态用强调色底 + 反白文字，未选中用悬停底色 + 正文色。</summary>
-    /// <param name="text">芯片显示文字。</param>
-    /// <param name="tip">芯片 tooltip。</param>
-    /// <param name="selected">当前是否选中，决定底色与文字色。</param>
-    /// <returns>尚未接事件的芯片容器，交给 <see cref="WireChip"/> 激活。</returns>
-    static Border Chip(string text, string tip, bool selected) => new()
-    {
-        CornerRadius = new CornerRadius(6),
-        Padding = new Thickness(10, 5, 10, 5),
-        Margin = new Thickness(2, 0, 2, 0),
-        Background = new SolidColorBrush(selected ? Theme.Accent : Theme.ChipBg),
-        Child = new TextBlock
-        {
-            Text = text,
-            FontSize = 12.5,
-            Foreground = new SolidColorBrush(selected ? Fluent.OnAccentColor(Theme.Accent) : Theme.Text),
-            // 芯片被行高拉伸（行有 32 的下限），内容不居中就会贴着上沿——看着像字比芯片高了半截
-            VerticalAlignment = VerticalAlignment.Center,
-        },
-        Cursor = Cursors.Hand,
-        ToolTip = tip,
-    };
-
-    /// <summary>给芯片接上点击与键盘激活、焦点框、悬停反馈。悬停只改底色带过渡、不缩放——缩放会盖住相邻芯片。</summary>
-    /// <param name="chip">目标芯片。</param>
-    /// <param name="apply">用户点选或按空格/回车时要执行的动作。</param>
-    static void WireChip(Border chip, Action apply)
-    {
-        Fluent.ChipHover(chip);
-        chip.MouseLeftButtonDown += (_, e) => { apply(); e.Handled = true; };
-        chip.Focusable = true;
-        Fluent.ApplyKeyboardFocus(chip);
-        chip.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { apply(); e.Handled = true; } };
-    }
-
-    /// <summary>按新的选中项刷新整行芯片的选中态配色。</summary>
-    /// <param name="chips">本行全部芯片及其标识值。</param>
-    /// <param name="selected">新的选中标识值。</param>
-    /// <returns>是否存在命中项——调用方据此决定「自定义」输入框要不要高亮。</returns>
-    static bool RefreshChips<T>(IReadOnlyList<(Border chip, T id)> chips, T selected)
-    {
-        bool anySel = false;
-        foreach (var (c, cid) in chips)
-        {
-            bool sel = Equals(cid, selected);
-            anySel |= sel;
-            c.Background = new SolidColorBrush(sel ? Theme.Accent : Theme.ChipBg);
-            if (c.Child is TextBlock tb) tb.Foreground = new SolidColorBrush(sel ? Fluent.OnAccentColor(Theme.Accent) : Theme.Text);
-        }
-        return anySel;
-    }
     #endregion
 
 }

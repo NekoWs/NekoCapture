@@ -29,8 +29,6 @@ public sealed partial class CaptureController : IDisposable
     /// <summary>选区完成后到真正抓取/起录之间的留白(ms)。选区窗已 WDA_EXCLUDEFROMCAPTURE，抓取本就拍不到它；
     /// 这里只留极短一拍让选区窗 Close 走完（防 WDA 万一失效时把选区界面截进画面）。再长就是纯等，用户能感觉到截图变慢。</summary>
     private const int PickerExitMs = 40;
-    private System.Windows.Threading.DispatcherTimer? _recBadgeTimer; // 起录后延迟点亮 REC 徽标（避免快速点按闪徽标）
-    private const int RecBadgeDelayMs = 250; // 固定一拍躲开快速点按的闪徽标；录制本身已是确认动作，时长判定归手势引擎
     // 保留最近一次静态截图帧，供托盘「编辑上次截图」在托盘找回编辑器
     private readonly LastStill _lastStill = new();
     // 录制产物按需读取磁盘帧，进入编辑器由 edit.lastvideo 动作触发。
@@ -73,12 +71,6 @@ public sealed partial class CaptureController : IDisposable
     public CaptureController(SettingsService settings)
     {
         _settings = settings;
-        _recBadgeTimer = new System.Windows.Threading.DispatcherTimer();
-        _recBadgeTimer.Tick += (_, _) =>
-        {
-            _recBadgeTimer!.Stop();
-            ShowRecordingBadge();
-        };
     }
 
     /// <summary>
@@ -94,7 +86,7 @@ public sealed partial class CaptureController : IDisposable
         _settings.Changed += () =>
         {
             EnsurePickerShellCurrent();
-            foreach (var session in CaptureSessions()) session.RefreshRecordingFeedback();
+            foreach (var session in CaptureSessions()) session.RefreshRecordingBorder();
             bool on = _settings.Current.AlwaysShowRegionOutline;
             if (on == _outlineOn) return;
             _outlineOn = on;
@@ -262,10 +254,9 @@ public sealed partial class CaptureController : IDisposable
 
     #region 捕获
 
-    /// <summary>产物就绪后停录制徽标，按设置保留范围轮廓或淡出。</summary>
+    /// <summary>产物就绪后按设置收起临时描边或恢复常显轮廓。</summary>
     void RetireCaptureOutline()
     {
-        _outline?.StopRecBadge();
         if (Core.CaptureGuards.OnCaptureFinished(_settings.Current.AlwaysShowRegionOutline, StoredRegion() != null)
             == Core.CaptureGuards.AfterCaptureOutline.KeepPersistent)
             ShowOutlineIfStored();
@@ -356,7 +347,6 @@ public sealed partial class CaptureController : IDisposable
     {
         if (!_settings.Current.AlwaysShowRegionOutline) return;
         _outline ??= new RegionOutlineWindow();
-        _outline.SetBorderVisible(true);
         _outline.SetRegion(region);
         _outline.ShowNoActivate();
         Trace.Log($"outline: persistent show {region}");
@@ -365,7 +355,6 @@ public sealed partial class CaptureController : IDisposable
     void FlashOutline(RectI region)
     {
         _outline ??= new RegionOutlineWindow();
-        _outline.SetBorderVisible(true);
         _outline.SetRegion(region);
         _outline.ShowNoActivate();
         _outline.Flash();
@@ -379,19 +368,15 @@ public sealed partial class CaptureController : IDisposable
     }
 
     /// <summary>
-    /// 按实际捕获范围显示录制反馈；描边位于区域外，自身界面排除沿用 WDA 策略。
+    /// 按实际捕获范围显示录制描边；描边位于区域外，自身界面排除沿用 WDA 策略。
     /// </summary>
-    void ShowCaptureScope(RectI region, bool border = true)
+    void ShowCaptureScope(RectI region)
     {
         _outline ??= new RegionOutlineWindow();
-        _outline.SetBorderVisible(border);
         _outline.SetRegion(region);
         _outline.ShowNoActivate();
-        if (border)
-        {
-            _outline.Flash();
-            Trace.Log("recording scope outline shown req=" + region);
-        }
+        _outline.Flash();
+        Trace.Log("recording scope outline shown req=" + region);
     }
 
     void CloseEditor()
@@ -429,7 +414,6 @@ public sealed partial class CaptureController : IDisposable
         _editorEvent?.TrySetResult(BehaviorPorts.Cancel);
         ScrollCancel();
         DelayCancel();
-        _recBadgeTimer?.Stop();
         _trimTimer?.Stop(); _trimTimer = null;
         _outline?.HideSilently(); _outline?.Close(); _outline = null;
         if (_picker != null) { _picker.Close(); _picker = null; }

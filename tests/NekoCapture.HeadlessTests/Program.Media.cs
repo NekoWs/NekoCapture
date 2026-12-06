@@ -30,7 +30,9 @@ static partial class Program
         using var spool = new FrameSpool(path);
         spool.Add(first);
         spool.Add(last);
+        Array.Fill(first.Bgra, (byte)13);
         using var root = spool.OpenReader();
+        first = Frame(64, 64, 0, 128);
         var bounds = new RectI(0, 0, 64, 64);
         var sequence = new CapturedSequence { Frames = root, Region = bounds, MonitorBounds = bounds, Fps = 25 };
         var retained = BakedFrameList.Retain(sequence);
@@ -61,6 +63,29 @@ static partial class Program
             "A nested export must retain frame metadata and pixels after other views are disposed.");
         export.Dispose();
         Require(!File.Exists(path), "The frame store survived the last lease.");
+
+        const int width = 257, height = 65, count = 24, length = width * height * 4;
+        using var recording = new FrameSpool(Path.Combine(_output, "recording-owned.fcf"));
+        var unused = recording.RentBuffer(length + 4);
+        recording.ReturnBuffer(unused);
+        var buffers = new HashSet<byte[]>();
+        for (int i = 0; i < count; ++i)
+        {
+            var pixels = recording.RentBuffer(length);
+            Require(pixels.Length == length, "The recording pool must return an exact-sized pixel buffer.");
+            buffers.Add(pixels);
+            Array.Fill(pixels, (byte)i);
+            recording.AddOwned(new CapturedFrame { W = width, H = height, TimeMs = i * 8, Bgra = pixels });
+        }
+        using var completed = recording.OpenReader();
+        Require(buffers.Count < count, "The writer must release stored pixel buffers for subsequent capture frames.");
+        Require(completed.Count == count, "Stopping must drain every queued recording frame.");
+        for (int i = 0; i < completed.Count; ++i)
+        {
+            var frame = completed[i];
+            Require(frame is { W: width, H: height } && frame.TimeMs == i * 8 && frame.Bgra.All(pixel => pixel == i),
+                $"Frame {i} changed during direct buffer transfer.");
+        }
     }
 
     sealed class FrameProgress : IProgress<int>

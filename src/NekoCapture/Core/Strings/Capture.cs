@@ -98,6 +98,5 @@ public static partial class K
             "capture.useTheseSecondsToOpen",
             "趁这几秒打开要截的菜单 / 悬停提示…",
             "Use these seconds to open the menu or tooltip you want to capture…");
-        public static readonly Str Working = new("capture.working", "处理中…", "Working…");
     }
 }

@@ -21,7 +21,11 @@ static partial class Program
         var defaults = JsonSerializer.Deserialize<AppSettings>("{}")!;
         Require(defaults.RecordFormat == RecordFormat.WebM && defaults.FollowMonitorRefresh,
             "Missing recording settings must use WebM and follow the display refresh rate.");
-        Require(defaults.ShowRecordingIndicator, "A profile missing the REC setting must retain the indicator.");
+        var previousProfile = JsonSerializer.Deserialize<AppSettings>(
+            """{"ShowRecordingIndicator":false,"ShowRecordingBorder":false,"Fps":60}""")!;
+        Require(!previousProfile.ShowRecordingBorder && previousProfile.Fps == 60
+            && !JsonSerializer.Serialize(previousProfile).Contains("ShowRecordingIndicator", StringComparison.Ordinal),
+            "The retired REC setting must be ignored while the outline and frame rate still load.");
         var settings = new SettingsService();
         Require(Path.GetFullPath(SettingsService.FilePath) == Path.Combine(_output, "profile", "settings.json"),
             "Settings must be written to the isolated test profile.");
@@ -34,15 +38,14 @@ static partial class Program
             value.Fps = 60;
             value.FollowMonitorRefresh = false;
             value.RecordFormat = RecordFormat.Gif;
-            value.ShowRecordingIndicator = false;
+            value.ShowRecordingBorder = false;
         });
         var restored = new SettingsService().Current;
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
             "Settings changed after writing and reloading the profile.");
         Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh,
             "Explicit recording format and frame-rate choices must survive defaults and reloading.");
-        Require(!restored.ShowRecordingIndicator && restored.ShowRecordingBorder,
-            "The REC indicator and outline settings must be independently persisted.");
+        Require(!restored.ShowRecordingBorder, "The outline setting must be persisted.");
 
         restored.Gestures.TriggerRevision = 1;
         RemoveHistory(restored.Gestures.Bindings, restored.Gestures.Graph);

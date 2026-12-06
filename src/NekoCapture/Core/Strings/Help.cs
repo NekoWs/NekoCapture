@@ -151,10 +151,8 @@ public static partial class K
             "自动吸附整窗；Tab 上钻到父容器",
             "Snaps to the whole window; Tab steps up to the parent");
         public static readonly Str Sound = new("help.sound", "提示音", "Sound");
-        public static readonly Str StartStopTheRedRec = new(
-            "help.startStopTheRedRec",
-            "起录 / 停止 · REC 红徽标表示正在录",
-            "Start / stop · the red REC badge means it is recording");
+        /// <summary>录制开始与停止快捷键的用途。</summary>
+        public static readonly Str RecordStartStop = new("help.startStopTheRedRec", "起录 / 停止", "Start / stop recording");
         public static readonly Str Step = new("help.step", "第 {0} / {1} 步", "Step {0} of {1}");
         public static readonly Str StitchesALongPage = new(
             "help.stitchesALongPage",

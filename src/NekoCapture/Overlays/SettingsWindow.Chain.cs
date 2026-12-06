@@ -248,6 +248,8 @@ public sealed partial class SettingsWindow : Window
             var filter = Fluent.Ui(new TextBox { FontSize = 13, Padding = new Thickness(9, 7, 9, 7),
                 Background = Theme.CardBgBrush, Foreground = Theme.TextBrush, BorderThickness = new Thickness(1),
                 BorderBrush = Theme.StrokeFieldBrush, MinWidth = 204 });
+            filter.IsKeyboardFocusWithinChanged += (_, _) =>
+                filter.BorderBrush = filter.IsKeyboardFocusWithin ? Theme.AccentBrush : Theme.StrokeFieldBrush;
             System.Windows.Automation.AutomationProperties.SetName(filter, Loc.T(K.Behaviors.SearchActions));
             var placeholder = new TextBlock { Text = Loc.T(K.Behaviors.SearchActions), Foreground = Theme.TextBrush,
                 FontSize = 13, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,

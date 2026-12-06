@@ -11,8 +11,7 @@ public sealed partial class CaptureController
     private RecordPanelWindow? _recordPanel;
     private Task<bool>? _recordStartTask, _recordStopTask;
     private int _recordGeneration;
-    private long _recordingStartedAt;
-    private (bool Border, bool Indicator)? _recordingFeedback;
+    private bool? _recordingBorderVisible;
 
     /// <summary>启动独立录制会话；启动期间可接收停止请求。</summary>
     /// <returns>后端是否成功启动。</returns>
@@ -22,7 +21,7 @@ public sealed partial class CaptureController
         _recordingOrder = ++_nextRecordingOrder;
         State = Phase.Starting;
         _recordStopTask = null;
-        _recordingFeedback = null;
+        _recordingBorderVisible = null;
         return _recordStartTask = StartRecordingCoreAsync();
     }
 
@@ -61,9 +60,8 @@ public sealed partial class CaptureController
                 return false;
             }
             _recordingSession = session;
-            _recordingStartedAt = Environment.TickCount64;
             State = Phase.Capturing;
-            RefreshRecordingFeedback();
+            RefreshRecordingBorder();
             Trace.Log("chain recording started");
             return true;
         }
@@ -87,46 +85,14 @@ public sealed partial class CaptureController
         }
     }
 
-    private void RefreshRecordingFeedback()
+    private void RefreshRecordingBorder()
     {
         if (_disposed || State != Phase.Capturing || _pendingSel is not { } selection) return;
-        var settings = _settings.Current;
-        var feedback = (Border: settings.ShowRecordingBorder, Indicator: settings.ShowRecordingIndicator);
-        var previous = _recordingFeedback;
-        if (previous == feedback) return;
-        _recordingFeedback = feedback;
-
-        _recordPanel?.SetRecordingIndicatorVisible(feedback.Indicator);
-        if (feedback.Border && previous?.Border != true) ShowCaptureScope(selection.Bounds);
-        else _outline?.SetBorderVisible(feedback.Border);
-
-        if (!feedback.Indicator || _panelRecording)
-        {
-            _recBadgeTimer?.Stop();
-            if (feedback.Border) _outline?.StopRecBadge();
-            else _outline?.HideSilently();
-            return;
-        }
-        if (previous?.Indicator == true) return;
-
-        long remaining = RecBadgeDelayMs - (Environment.TickCount64 - _recordingStartedAt);
-        if (remaining <= 0) ShowRecordingBadge();
-        else if (_recBadgeTimer != null)
-        {
-            _recBadgeTimer.Interval = TimeSpan.FromMilliseconds(remaining);
-            _recBadgeTimer.Start();
-        }
-    }
-
-    private void ShowRecordingBadge()
-    {
-        if (_disposed || State != Phase.Capturing || _panelRecording || _pendingSel is not { } selection
-            || !_settings.Current.ShowRecordingIndicator) return;
-        if (_outline?.IsVisible != true && !_settings.Current.ShowRecordingBorder)
-            ShowCaptureScope(selection.Bounds, border: false);
-        if (_outline?.IsVisible != true) return;
-        _outline.StartRecBadge((Environment.TickCount64 - _recordingStartedAt) / 1000.0);
-        Trace.Log("recording REC indicator shown");
+        bool visible = _settings.Current.ShowRecordingBorder;
+        if (_recordingBorderVisible == visible) return;
+        _recordingBorderVisible = visible;
+        if (visible) ShowCaptureScope(selection.Bounds);
+        else _outline?.HideSilently();
     }
 
     /// <summary>等待启动后停止录制并交付产物；重复请求共用同一收尾任务。</summary>
@@ -149,9 +115,7 @@ public sealed partial class CaptureController
             if (_disposed || _recordingSession is not { } session) return false;
             State = Phase.Stopping;
             _recordingSession = null;
-            _recBadgeTimer?.Stop();
             DismissRecordPanel(); _panelRecording = false;
-            _outline?.SetRecProcessing();
             var sequence = await BackgroundWork.Run(() =>
             {
                 try { return session.Finish(); }

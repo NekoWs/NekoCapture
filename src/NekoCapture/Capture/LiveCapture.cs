@@ -19,6 +19,14 @@ public sealed partial class LiveCapture : IDisposable
     private bool _disposed;
     private bool _includeCursor;
     private RectI _region; // 虚拟桌面物理坐标
+    private readonly FrameSpool? _recordingSpool;
+
+    /// <summary>创建向订阅方发布独立像素的捕获后端。</summary>
+    public LiveCapture() { }
+
+    /// <summary>创建直接向录制帧仓移交像素缓冲的捕获后端。</summary>
+    /// <param name="recordingSpool">本次录制独占的帧仓。</param>
+    internal LiveCapture(FrameSpool recordingSpool) => _recordingSpool = recordingSpool;
 
     /// <summary>采样回调（捕获线程）。帧为区域裁剪后的 BGRA。</summary>
     /// <value>在名为 LiveCapture 的后台线程上同步调用，回调方不得做耗时操作，需要 UI 副作用要自己投递。</value>
@@ -58,7 +66,12 @@ public sealed partial class LiveCapture : IDisposable
 
         _running = true;
         _clock.Restart();
-        _loop = new Thread(Loop) { IsBackground = true, Name = "LiveCapture", Priority = ThreadPriority.AboveNormal };
+        _loop = new Thread(Loop)
+        {
+            IsBackground = true,
+            Name = "LiveCapture",
+            Priority = _recordingSpool == null ? ThreadPriority.AboveNormal : ThreadPriority.Normal,
+        };
         _loop.Start();
     }
 
@@ -77,22 +90,28 @@ public sealed partial class LiveCapture : IDisposable
             }
             nextDue = _clock.ElapsedMilliseconds + (long)Math.Round(_intervalMs);
 
-            var f = Grab(_region, _includeCursor);
-            if (f != null)
+            try
             {
-                grabbed++;
-                f.TimeMs = _clock.ElapsedMilliseconds;
-                lock (_gate) _latest = f;
-                try { FrameSampled?.Invoke(f); }
-                catch (Exception ex)
+                var frame = Grab(_region, _includeCursor, _recordingSpool);
+                if (frame == null) failed++;
+                else
                 {
-                    // 写帧失败若不拦，后台线程异常会终止整个进程，录到现在的帧全丢
-                    NekoCapture.Core.Trace.Log($"loop fault {ex.GetType().Name}: {ex.Message}");
-                    _running = false;
-                    try { Faulted?.Invoke(ex); } catch { }
+                    grabbed++;
+                    frame.TimeMs = _clock.ElapsedMilliseconds;
+                    if (_recordingSpool != null) _recordingSpool.AddOwned(frame);
+                    else
+                    {
+                        lock (_gate) _latest = frame;
+                        FrameSampled?.Invoke(frame);
+                    }
                 }
             }
-            else failed++;
+            catch (Exception ex)
+            {
+                NekoCapture.Core.Trace.Log($"loop fault {ex.GetType().Name}: {ex.Message}");
+                _running = false;
+                try { Faulted?.Invoke(ex); } catch { }
+            }
             if ((grabbed + failed) % 30 == 1)
                 NekoCapture.Core.Trace.Log($"loop ok={grabbed} fail={failed}");
         }
@@ -107,7 +126,9 @@ public sealed partial class LiveCapture : IDisposable
     /// <param name="includeCursor">是否合成可见指针；普通截图默认不包含指针。</param>
     /// <returns>新分配的 BGRA 帧，top-down、无 padding；<c>TimeMs</c> 恒为 0——单帧抓取没有计时基准。
     /// 取屏 DC 失败静默返回 null；建 DIBSection、建兼容 DC、BitBlt 失败各记一条 trace（前者与 BitBlt 带 Win32 错误码）。</returns>
-    public static CapturedFrame? Grab(RectI region, bool includeCursor = false)
+    public static CapturedFrame? Grab(RectI region, bool includeCursor = false) => Grab(region, includeCursor, null);
+
+    private static CapturedFrame? Grab(RectI region, bool includeCursor, FrameSpool? recordingSpool)
     {
         if (region.W < 2 || region.H < 2) return null;
         IntPtr hsrc = Win32.GetDC(IntPtr.Zero);
@@ -163,12 +184,20 @@ public sealed partial class LiveCapture : IDisposable
                     if (old != IntPtr.Zero) Win32.SelectObject(_stageDc, old);
                 }
                 long bltDone = Environment.TickCount64;
-                // 马上被整块覆盖：不初始化，省掉十几 MB 的零填充
-                var dst = System.GC.AllocateUninitializedArray<byte>((int)((long)region.W * region.H * 4));
-                System.Runtime.InteropServices.Marshal.Copy(_stageBits, dst, 0, dst.Length);
-                if (TraceGrab)
-                    NekoCapture.Core.Trace.Log($"grab dt={bltDone - tBlt}ms copy={Environment.TickCount64 - bltDone}ms {region.W}x{region.H}");
-                return new CapturedFrame { Bgra = dst, W = region.W, H = region.H, TimeMs = 0 };
+                int length = checked(region.W * region.H * 4);
+                var dst = recordingSpool?.RentBuffer(length) ?? GC.AllocateUninitializedArray<byte>(length);
+                try
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(_stageBits, dst, 0, dst.Length);
+                    if (TraceGrab)
+                        NekoCapture.Core.Trace.Log($"grab dt={bltDone - tBlt}ms copy={Environment.TickCount64 - bltDone}ms {region.W}x{region.H}");
+                    return new CapturedFrame { Bgra = dst, W = region.W, H = region.H, TimeMs = 0 };
+                }
+                catch
+                {
+                    recordingSpool?.ReturnBuffer(dst);
+                    throw;
+                }
             }
         }
         finally

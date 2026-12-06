@@ -234,7 +234,7 @@ public static class WindowCapture
 
     static (byte[], int, int) WgcGrabCore(IntPtr hwnd)
     {
-        IntPtr deviceAbi = WgcNative.CreateDirect3DDevice();
+        IntPtr deviceAbi = WgcNative.CreateDirect3DDevice(out _);
         try
         {
             var item = WgcNative.CreateItemForWindow(hwnd);

@@ -75,152 +75,52 @@ public sealed partial class SettingsWindow : Window
         finally { _refreshingTheme = false; }
     }
 
-    /// <summary>
-    /// 界面语言行：三档文字选项，每档用各自语言写自己的名字，只有「系统默认」跟着当前语言走。
-    /// 三档装在一条轨道里：选中那块是落在轨道内侧的强调色胶囊，三段的上下沿由同一个数说话，
-    /// 不靠半透明底色分选中——那种底在暗色主题下几乎看不见，看着就像其中一颗比别的小一圈。
-    /// 选中即落盘、即取词、原地重建本窗——本窗文案是构造期取值的，重建才看得到新语言；
-    /// 托盘菜单每次右键重建，编辑器与帮助窗下次打开自然跟上。
-    /// </summary>
-    /// <returns>可直接加进分页的整行。</returns>
+    /// <summary>切换界面语言，使用新语言在原位置重建设置窗。</summary>
+    /// <returns>语言选择行。</returns>
     FrameworkElement LanguageRow()
     {
-        var g = ChipRow("language", Loc.T(K.Settings.Language), Loc.T(K.Settings.Language));
-        string cur = _settings.Current.UiLanguage;
-        var strip = new StackPanel { Orientation = Orientation.Horizontal };
-        var track = new Border
+        var row = ChipRow("language", Loc.T(K.Settings.Language), Loc.T(K.Settings.Language));
+        var choices = new (string, object, string?)[]
         {
-            Height = 30,
-            CornerRadius = new CornerRadius(7),
-            Background = Theme.TrackBgBrush,
-            BorderBrush = Theme.StrokeBrush,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(2),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = strip,
+            (Loc.PrefSystem, Loc.T(K.Settings.System2), null),
+            (Loc.PrefZh, "中文", null), // copyok 语言名用本语言自称
+            (Loc.PrefEn, "English", null),
         };
-        Grid.SetColumn(track, 2);
-        bool first = true;
-        foreach (var (id, label) in new[]
-                 { (Loc.PrefSystem, Loc.T(K.Settings.System2)), (Loc.PrefZh, "中文"), (Loc.PrefEn, "English") }) // copyok 语言名用本语言自称，两种界面下都显示「中文 / English」
-        {
-            string captured = id;
-            bool sel = captured == cur;
-            var seg = new Border
+        var (rail, refresh) = Fluent.Segments(choices, () => _settings.Current.UiLanguage,
+            id =>
             {
-                Height = 24,
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(10, 0, 10, 0),
-                Margin = new Thickness(first ? 0 : 2, 0, 0, 0),
-                Background = new SolidColorBrush(sel ? Theme.Accent : Colors.Transparent),
-                Cursor = Cursors.Hand,
-                Focusable = true,
-                Child = new TextBlock
-                {
-                    Text = label,
-                    FontSize = 12.5,
-                    Foreground = new SolidColorBrush(sel ? Fluent.OnAccentColor(Theme.Accent) : Theme.TextDim),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                },
-            };
-            first = false;
-            Fluent.ApplyKeyboardFocus(seg);
-            Fluent.ChipHover(seg);   // 悬停只改底色带过渡，不缩放
-            // 主题切换时同步更新三个分段的私有画刷
-            _repaint.Add(() =>
-            {
-                ((TextBlock)seg.Child).Foreground = new SolidColorBrush(sel ? Fluent.OnAccentColor(Theme.Accent) : Theme.TextDim);
-                seg.Background = sel ? Theme.AccentBrush : Brushes.Transparent;   // 悬停可能换成私有副本，重新指回去才继续跟色
-            });
-            void Pick()
-            {
-                if (_settings.Current.UiLanguage == captured) return;
-                _settings.Mutate(s => s.UiLanguage = captured);
-                Loc.Apply(captured);
+                _settings.Mutate(s => s.UiLanguage = id);
+                Loc.Apply(id);
                 RebuildInPlace();
-            }
-            seg.MouseLeftButtonDown += (_, e) => { Pick(); e.Handled = true; };
-            // 键盘可达——Tab 聚焦、空格/Enter 切换（与点击同一路径）
-            seg.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { Pick(); e.Handled = true; } };
-            strip.Children.Add(seg);
-        }
-        g.Children.Add(track);
-        return g;
+            });
+        Grid.SetColumn(rail, 2);
+        row.Children.Add(rail);
+        _repaint.Add(refresh);
+        return row;
     }
 
     #region 主题
 
     FrameworkElement ThemeRow()
     {
-        var g = ChipRow("sun", Loc.T(K.Settings.Theme), Loc.T(K.Settings.AppearanceTheme));
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        Grid.SetColumn(chips, 2);
-        var cells = new List<(Border el, SvgIcon icon, string id)>();
-        foreach (var (id, iconId, tip) in new[]
-                 { ("system", "display", Loc.T(K.Settings.FollowSystem)), ("light", "sun", Loc.T(K.Settings.Light)), ("dark", "moon", Loc.T(K.Settings.Dark)) })
+        var row = ChipRow("sun", Loc.T(K.Settings.Theme), Loc.T(K.Settings.AppearanceTheme));
+        var choices = new (string, object, string?)[]
         {
-            string captured = id;
-            var chip = new Border
+            ("system", Fluent.Vector("display", 15), Loc.T(K.Settings.FollowSystem)),
+            ("light", Fluent.Vector("sun", 15), Loc.T(K.Settings.Light)),
+            ("dark", Fluent.Vector("moon", 15), Loc.T(K.Settings.Dark)),
+        };
+        var (rail, refresh) = Fluent.Segments(choices, () => _settings.Current.Theme,
+            id =>
             {
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(9, 5, 9, 5),
-                Margin = new Thickness(2, 0, 2, 0),
-                Child = Fluent.Vector(iconId, 15),
-                Cursor = Cursors.Hand,
-                ToolTip = tip,
-            };
-            var icon = (SvgIcon)chip.Child;
-            cells.Add((chip, icon, captured));
-            // 芯片坐在卡片上，底色是实心色：未选中是行底，选中是强调色。
-            // 拿半透明叠加层当底色，透出来的是什么取决于卡片背后压着什么，明暗两套读出来是两个颜色；
-            // 悬停也只是同一块底再深一档，不叠加半透明层。
-            Color Base() => captured == _settings.Current.Theme ? Theme.Accent : Theme.RowBg;
-            void AnimateTo(Color to, int ms)
-            {
-                var holder = new SolidColorBrush(chip.Background is SolidColorBrush b ? b.Color : Base());
-                chip.Background = holder;
-                holder.BeginAnimation(SolidColorBrush.ColorProperty,
-                    new System.Windows.Media.Animation.ColorAnimation(to, new Duration(TimeSpan.FromMilliseconds(ms))));
-            }
-            chip.MouseEnter += (_, _) => AnimateTo(Fluent.HoverOn(Base()), Fluent.Motion.QuickMs);
-            chip.MouseLeave += (_, _) => AnimateTo(Base(), Fluent.Motion.StateMs);
-            void ApplyTheme()
-            {
-                _settings.Mutate(s => s.Theme = captured);
-                Theme.Apply(captured, _settings.Current.Accent);
+                _settings.Mutate(s => s.Theme = id);
+                Theme.Apply(id, _settings.Current.Accent);
                 Fluent.ApplyGlobalStyles();
-                Paint();    // 选中态跟着点中的那一档走；深浅互换由换色幕布整片接住
-            }
-            chip.MouseLeftButtonDown += (_, e) => { ApplyTheme(); e.Handled = true; };
-            // 键盘可达——Tab 聚焦、空格/Enter 切换主题（与点击同一路径）
-            chip.Focusable = true;
-            chip.FocusVisualStyle = null;
-            chip.KeyDown += (_, e) =>
-            {
-                if (e.Key is Key.Space or Key.Enter) { ApplyTheme(); e.Handled = true; }
-            };
-            chip.GotKeyboardFocus += (_, _) => { chip.BorderBrush = Theme.AccentBrush; chip.BorderThickness = new Thickness(1); };
-            chip.LostKeyboardFocus += (_, _) => { chip.BorderThickness = new Thickness(0); };
-            chips.Children.Add(chip);
-        }
-
-        // 选中态是「哪一档被点中」的判断，画刷管不到：调色板一动就按当前主题与强调色重排一遍。
-        void Paint()
-        {
-            string cur = _settings.Current.Theme;
-            foreach (var (el, ic, id) in cells)
-            {
-                bool on = id == cur;
-                el.Background = on ? Theme.AccentBrush : Theme.RowBgBrush;
-                ic.Foreground = on ? new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent)) : Theme.TextBrush;
-            }
-        }
-        _repaint.Add(Paint);
-        Paint();
-        g.Children.Add(chips);
-        return g;
+            }, minWidth: 36);
+        Grid.SetColumn(rail, 2);
+        row.Children.Add(rail);
+        _repaint.Add(refresh);
+        return row;
     }
     #endregion
 

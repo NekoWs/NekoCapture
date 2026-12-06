@@ -17,6 +17,7 @@ static partial class Program
             ("settings-storage", TestSettingsStorage),
             ("settings-disclosure", TestSettingsDisclosure),
             ("settings-page-motion", TestSettingsPageMotion),
+            ("color-format-motion", TestColorFormatMotion),
             ("chain-drag-layout", TestChainDragLayout),
             ("svg-icons", TestSvgIcons),
             ("editor-workspace-motion", TestEditorWorkspaceMotion),

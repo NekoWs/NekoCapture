@@ -74,9 +74,6 @@ public sealed class AppSettings
     /// </summary>
     public bool ShowRecordingBorder { get; set; } = true;
 
-    /// <summary>录制期间显示选区内的 REC 徽标与录制面板的红点。</summary>
-    public bool ShowRecordingIndicator { get; set; } = true;
-
     /// <summary>选区优先吸附到光标下的控件。</summary>
     public bool SnapContentArea { get; set; } = false;
 
@@ -262,7 +259,7 @@ public bool EditableSelection { get; set; } = false;
     /// 只认修饰键完全一致的那一条；空串表示不设，浮窗上只剩标注与关闭。</summary>
     public string ToastCopyChord { get; set; } = "Ctrl+C";
 
-    /// <summary>是否允许捕获本程序界面、范围轮廓与 REC 徽标，默认关闭。</summary>
+    /// <summary>是否允许捕获本程序界面与范围轮廓，默认关闭。</summary>
     public bool CaptureSelf { get; set; } = false;
 
     #region 上次捕获范围（物理像素，虚拟桌面绝对坐标；null 表示全屏主屏）

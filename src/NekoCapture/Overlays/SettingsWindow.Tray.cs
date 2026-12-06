@@ -148,6 +148,12 @@ public sealed partial class SettingsWindow
             e.Handled = true;
             ShowTrayIconPopup(button, binding);
         };
+        button.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Enter or Key.Space)) return;
+            e.Handled = true;
+            ShowTrayIconPopup(button, binding);
+        };
         return button;
     }
 

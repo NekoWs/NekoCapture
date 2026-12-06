@@ -219,10 +219,6 @@ public static partial class K
             "显示上次选区",
             "Show the last selection");
         public static readonly Str ShowTheRegionBorderWhile = new("settings.showTheRegionBorderWhile", "录制范围边框", "Recording outline");
-        /// <summary>录制指示开关名称。</summary>
-        public static readonly Str RecordingIndicator = new("settings.recordingIndicator", "REC 录制指示", "REC indicator");
-        /// <summary>录制指示开关说明。</summary>
-        public static readonly Str RecordingIndicatorHint = new("settings.recordingIndicatorHint", "显示 REC 徽标或录制面板上的红点。", "Show the REC badge or the red dot on the recording panel.");
         public static readonly Str ShowTheResultWindowAfter = new("settings.showTheResultWindowAfter", "OCR 选字预览", "OCR text selection");
         /// <summary>「可调整选区」标题（默认关闭）。</summary>
         public static readonly Str EditableSelection = new("settings.editableSelection", "可调整选区", "Adjustable selection");
