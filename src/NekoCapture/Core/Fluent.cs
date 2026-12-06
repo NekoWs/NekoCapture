@@ -35,6 +35,10 @@ public static partial class Fluent
         public const int PageRowEntranceMs = 235;
         /// <summary>标题接续入场前为退场留出的时间。</summary>
         internal const int TitleEntranceDelayMs = 52;
+        /// <summary>单个标题字形滚过一行高度的时长。</summary>
+        internal const int TitleRollMs = 340;
+        /// <summary>同一行标题首末字形开始滚动的最大间隔。</summary>
+        internal const int TitleStaggerMs = 240;
         /// <summary>页面内容在标题之后开始入场的时间。</summary>
         internal const int PageEntranceDelayMs = 96;
         /// <summary>逐项入场时相邻元素的最大起播间隔。</summary>
@@ -98,6 +102,16 @@ public static partial class Fluent
         motion.KeyFrames.Add(new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs + durationMs)),
             Motion.ElegantSpline()));
         return motion;
+    }
+
+    /// <summary>立即应用首帧，并在下一次时钟更新时从零起播。</summary>
+    /// <param name="clock">已应用到目标属性的可控动画时钟。</param>
+    internal static void StartMotionClock(AnimationClock clock)
+    {
+        if (clock.Controller is not { } controller) return;
+        controller.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+        // 同步定位使用最近一次渲染的时间，空闲间隔须在下一次时钟更新时剔除。
+        controller.Seek(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
     }
 
     /// <summary>真无框窗口：WindowStyle=None 的 WPF 窗口仍保留 DWM 非客户区（顶部白条）。
@@ -472,7 +486,7 @@ public static partial class Fluent
             var fade = NavigationMotion(0, opacity, itemMs, begin.TotalMilliseconds).CreateClock();
             CascadeFades.Add(el, fade);
             el.ApplyAnimationClock(UIElement.OpacityProperty, fade);
-            fade.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+            StartMotionClock(fade);
             if (risePx <= 0 && riseX == 0) continue;
             // 已有 RenderTransform 的元素不能覆盖：图标按钮自带 ScaleTransform 供 hover 缩放，
             // 缩放动画遇到非 ScaleTransform 会静默 return，覆盖期间悬停没反应，收束置 null 则永久没反应。

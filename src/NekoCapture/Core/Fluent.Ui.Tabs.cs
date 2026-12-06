@@ -77,7 +77,7 @@ public static partial class Fluent
         double from = current < opacity ? current : opacity * initialOpacity;
         var clock = NavigationMotion(from, opacity, Motion.PageEntranceMs, delayMs).CreateClock();
         content.ApplyAnimationClock(UIElement.OpacityProperty, clock);
-        clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+        StartMotionClock(clock);
         return clock;
     }
 }

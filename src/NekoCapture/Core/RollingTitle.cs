@@ -102,8 +102,8 @@ internal sealed class RollingTitle : FrameworkElement
             drawing.DrawDrawing(incoming);
         }
 
-        const int durationMs = Fluent.Motion.EnterMs;
-        double step = Fluent.CascadeStepMs(glyphs.Length, durationMs, durationMs + Fluent.Motion.CascadeSpreadMs);
+        const int durationMs = Fluent.Motion.TitleRollMs;
+        double step = Fluent.CascadeStepMs(glyphs.Length, durationMs, durationMs + Fluent.Motion.TitleStaggerMs);
         double lastDelay = -1;
         AnimationClock? lastRoll = null;
         for (int i = 0; i < glyphs.Length; i++)
@@ -114,7 +114,7 @@ internal sealed class RollingTitle : FrameworkElement
             double delay = opacity > 0 ? 0 : leadMs + i * step;
             double fromY = opacity > 0 ? shift.Y + layerY : lineHeight;
             var roll = Start(shift, TranslateTransform.YProperty, Roll(fromY, 0, durationMs, delay));
-            Start(glyph, DrawingGroup.OpacityProperty, Roll(opacity, 1, Fluent.Motion.QuickMs, delay));
+            Start(glyph, DrawingGroup.OpacityProperty, Roll(opacity, 1, Fluent.Motion.HoverMs, delay));
             if (delay < lastDelay) continue;
             lastDelay = delay;
             lastRoll = roll;
@@ -133,11 +133,11 @@ internal sealed class RollingTitle : FrameworkElement
         }
         // 位移与透明度在退出前归入一张标题层，以两个时钟继续当前画面。
         foreach (var glyph in glyphs) SetPose(glyph, glyph.Opacity, Shift(glyph).Y);
-        var fade = new DoubleAnimation(layer.Opacity, 0, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs))
+        var fade = new DoubleAnimation(layer.Opacity, 0, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs))
         { EasingFunction = Fluent.Motion.ElegantEase(EasingMode.EaseIn) };
         Start(layer, DrawingGroup.OpacityProperty, fade);
         var shift = Shift(layer);
-        Start(shift, TranslateTransform.YProperty, Roll(shift.Y, exitY, Fluent.Motion.PageEntranceMs, 0));
+        Start(shift, TranslateTransform.YProperty, Roll(shift.Y, exitY, Fluent.Motion.TitleRollMs, 0));
     }
 
     private static void SetPose(DrawingGroup layer, double opacity, double y)
@@ -162,7 +162,7 @@ internal sealed class RollingTitle : FrameworkElement
     {
         var clock = motion.CreateClock();
         target.ApplyAnimationClock(property, clock);
-        clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+        Fluent.StartMotionClock(clock);
         return clock;
     }
 

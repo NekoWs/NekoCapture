@@ -64,6 +64,7 @@ static partial class Program
                     "The starting page must begin its title and links at their entrance frames before the window fades in.");
                 AwaitFrame(() => quickLinks[0].Opacity > 0.15 && quickLinks[2].Opacity < 0.02);
                 AwaitFrame(() => label.Opacity == 1 && quickLinks.All(link => link.Opacity == 1));
+                WaitForQuietWindow();
                 Click(Nav("about"));
                 Require(overview.Visibility == Visibility.Collapsed && label.Text == Loc.T(K.About.Title),
                     "The destination must replace the previous page without waiting for an exit animation.");
@@ -99,17 +100,29 @@ static partial class Program
                 AwaitFrame(() => tabIndicator.IsLoaded && !tabIndicator.Bounds.IsEmpty);
                 var initialTab = tabIndicator.Bounds;
 
+                WaitForQuietWindow();
                 Click(Tab(K.SettingsNavigation.Project));
                 Require(tabIndicator.IsMoving && tabIndicator.Bounds == initialTab,
                     $"Moving between settings tabs must start at {initialTab}, got {tabIndicator.Bounds}, moving={tabIndicator.IsMoving}.");
                 Require(label.Text == Loc.T(K.SettingsNavigation.Project) && Body("project").Visibility == Visibility.Visible,
                     "The tab label and content must switch together.");
+                var settledSwitch = TitleFrames();
+                var leadingGlyph = GlyphFrames(settledSwitch[1])[0];
+                double lift = leadingGlyph.Transform.Value.OffsetY;
+                var nextSections = Body("project").Children.OfType<FrameworkElement>().ToArray();
+                Require(lift > 1 && nextSections.All(section => section.Opacity < 0.05),
+                    "After an idle interval the new title and content must still start from their entrance poses.");
+                AwaitFrame(() => leadingGlyph.Opacity > 0.60 && leadingGlyph.Transform.Value.OffsetY > lift * 0.25
+                    && leadingGlyph.Transform.Value.OffsetY < lift * 0.65 && label.Opacity == 0
+                    && nextSections.Any(section => section.Opacity < 0.95));
+                CaptureSettingsMotionFrame(root, scroller, language, "settings-title-after-idle");
                 Arrange();
                 Require(Math.Abs(heading.ActualHeight - startHeight) < 0.5 && Math.Abs(BodyTop() - startBody) < 0.5
                     && VisualChildren(heading).OfType<TextBlock>().Count(text => text.IsVisible) == 1,
                     $"Pages in the same tab group must share a single title row and viewport position ({language}).");
                 AwaitFrame(() => label.Opacity == 1);
 
+                WaitForQuietWindow();
                 Click(Tab(K.About.Title));
                 Require(label.Text == Loc.T(K.About.Title) && Body("about").Visibility == Visibility.Visible,
                     "Returning to a cached tab must update immediately.");
@@ -370,5 +383,14 @@ static partial class Program
         Dispatcher.PushFrame(frame);
         timer.Stop();
         Require(reached, "The offscreen animation did not reach the expected frame.");
+    }
+
+    private static void WaitForQuietWindow()
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
     }
 }

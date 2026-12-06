@@ -281,7 +281,7 @@ public static partial class Fluent
                 var clock = new DoubleAnimation(0, content.Opacity, TimeSpan.FromMilliseconds(Motion.EnterMs))
                 { EasingFunction = Motion.ElegantEase(), FillBehavior = FillBehavior.Stop }.CreateClock();
                 content.ApplyAnimationClock(UIElement.OpacityProperty, clock);
-                clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+                StartMotionClock(clock);
             }
         }
         pop.IsOpen = true;

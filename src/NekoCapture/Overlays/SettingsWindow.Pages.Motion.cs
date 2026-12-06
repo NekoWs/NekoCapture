@@ -96,7 +96,7 @@ public sealed partial class SettingsWindow
         void Start(AnimationClock clock)
         {
             clocks.Add(clock);
-            clock.Controller?.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+            Fluent.StartMotionClock(clock);
         }
     }
 
