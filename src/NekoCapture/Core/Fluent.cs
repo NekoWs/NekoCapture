@@ -61,6 +61,8 @@ public static partial class Fluent
         public const int PressMs = 85;
         /// <summary>交互中短程回位或淡入的时长。</summary>
         public const int QuickMs = 165;
+        /// <summary>编辑器成功标识保持可见的时长。</summary>
+        internal const int OutputFeedbackHoldMs = 1600;
         /// <summary>短时提示的淡出时长。</summary>
         public const int DissolveMs = 390;
         /// <summary>捕获反馈描边回到常态色的时长。</summary>

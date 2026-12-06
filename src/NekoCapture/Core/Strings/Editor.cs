@@ -12,8 +12,10 @@ public static partial class K
         public static readonly Str StillWorkspace = new("editor.stillWorkspace", "截图编辑", "Image editor");
         public static readonly Str VideoWorkspace = new("editor.videoWorkspace", "录制编辑", "Recording editor");
         public static readonly Str Browse = new("editor.browse", "浏览", "Browse");
-        public static readonly Str ContinueBehavior = new("editor.continueBehavior", "应用编辑并继续行为", "Apply edits and continue");
-        public static readonly Str CopyAndComplete = new("editor.copyAndComplete", "复制并完成", "Copy and finish");
+        /// <summary>将当前编辑快照交给窗口关闭后的动作链。</summary>
+        public static readonly Str UseEditedResult = new("editor.useEditedResult", "将编辑结果交给行为", "Use edits in behavior");
+        /// <summary>快照交接成功时说明动作链在何时恢复。</summary>
+        public static readonly Str BehaviorResultReady = new("editor.behaviorResultReady", "关闭窗口后按行为设置处理编辑结果", "The behavior will use your edits when you close this window");
         public static readonly Str BrowseHint = new("editor.browseHint", "滚轮缩放 · 中键拖动平移", "Wheel to zoom · Middle-drag to pan");
         public static readonly Str SelectHint = new("editor.selectHint", "点击标注以移动、调整或删除", "Select an annotation to move, resize, or delete");
         public static readonly Str CropHint = new("editor.cropHint", "拖动裁剪 · 撤销可恢复", "Drag to crop · Undo to restore");

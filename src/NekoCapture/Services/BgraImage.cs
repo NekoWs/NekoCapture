@@ -191,29 +191,35 @@ public static partial class BgraImage
     /// 尺寸与首帧不一致的采样帧被跳过；签名非空，调用方须保证采样帧同尺寸。</returns>
     /// <exception cref="ArgumentException"><c>frames</c> 为空。</exception>
     public static CapturedFrame Afterimage(IReadOnlyList<CapturedFrame> frames, int outputFrames = 5)
+        => Afterimage(frames, outputFrames, default);
+
+    /// <summary>在输出任务中合成暂留图，可在抽样帧之间取消。</summary>
+    /// <param name="frames">按时间顺序的源帧。</param>
+    /// <param name="outputFrames">用于合成的采样数。</param>
+    /// <param name="cancellation">取消令牌。</param>
+    /// <returns>取最后一帧时间戳的合成结果。</returns>
+    internal static CapturedFrame Afterimage(IReadOnlyList<CapturedFrame> frames, int outputFrames, CancellationToken cancellation)
     {
         if (frames.Count == 0) throw new ArgumentException("empty");
-        int w = frames[0].W, h = frames[0].H;
+        var first = frames[0];
+        int w = first.W, h = first.H;
         var acc = new float[w * h * 4];
-        int emitted = 0;
+        var last = first;
         var samples = SampleIndices(frames.Count, outputFrames);
-        CapturedFrame? lastOut = null;
         foreach (var idx in samples)
         {
-            var f = frames[idx];
+            cancellation.ThrowIfCancellationRequested();
+            var f = idx == 0 ? first : frames[idx];
             if (f.W != w || f.H != h) continue;
-            // 累积值先衰减，后帧因此压过前帧
-            for (int i = 0; i < acc.Length; i++) acc[i] *= 0.82f;
-            // 本帧像素以 max 融合
             var src = f.Bgra;
             for (int i = 0; i < acc.Length; i++)
-                if (src[i] > acc[i]) acc[i] = src[i];
-            var dst = new byte[acc.Length];
-            for (int i = 0; i < acc.Length; i++) dst[i] = (byte)Math.Clamp((int)acc[i], 0, 255);
-            lastOut = new CapturedFrame { Bgra = dst, W = w, H = h, TimeMs = f.TimeMs };
-            emitted++;
+                acc[i] = Math.Max(acc[i] * 0.82f, src[i]);
+            last = f;
         }
-        return lastOut!;
+        cancellation.ThrowIfCancellationRequested();
+        var dst = new byte[acc.Length];
+        for (int i = 0; i < acc.Length; i++) dst[i] = (byte)Math.Clamp((int)acc[i], 0, 255);
+        return new CapturedFrame { Bgra = dst, W = w, H = h, TimeMs = last.TimeMs };
     }
 
     /// <summary>

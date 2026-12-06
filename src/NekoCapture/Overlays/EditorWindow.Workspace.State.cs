@@ -6,6 +6,7 @@ using System.Windows.Media.Animation;
 using NekoCapture.Core;
 using NekoCapture.Drawing;
 using NekoCapture.Encoding;
+using NekoCapture.Services;
 
 namespace NekoCapture.Overlays;
 
@@ -125,7 +126,6 @@ public sealed partial class EditorWindow
             _hud.ToolTip = _hud.Text;
         }
         UpdateTimelineStatus();
-        if (_finishButton != null) _finishButton.ToolTip = CommandTip("commit", ManagedOutput ? K.Editor.ContinueBehavior : K.Editor.CopyAndComplete);
     }
 
     void ResetCrop()
@@ -137,23 +137,40 @@ public sealed partial class EditorWindow
         UpdateImgRect(); RedrawAnns(); RefreshUndo(); RefreshToolOptions(); Show(_index);
     }
 
-    async void CopyCurrentFrame()
+    void CopyEditorOutput()
     {
-        if (_encoding) return;
-        try
+        if (MultiFrame) CopyTimelineRecording(null, saveCopy: true);
+        else CopyFrame(saveCopy: true);
+    }
+
+    void CopyCurrentFrame() => CopyFrame(saveCopy: false);
+
+    async void CopyFrame(bool saveCopy)
+    {
+        if (_encoding || _userClosed) return;
+        ClearOutputFeedback(copy: true);
+        await RunOutputAsync(Loc.T(K.Common.CopyingClipboard), Loc.T(K.Common.ClipboardUnavailable), async ct =>
         {
-            CommitTextInput();
-            var frame = await BakeFrameAsync(_index);
-            bool copied = await ClipboardService.SetFrameAsync(frame, includePng: true);
-            if (!_userClosed) ShowSnack(Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable));
-        }
-        catch (Exception error) { Trace.Log($"copy frame: {error}"); if (!_userClosed) ShowSnack(Loc.T(K.Common.ClipboardUnavailable)); }
+            var output = OutputSnapshot(_index, _index);
+            using var lease = output.Frames as IDisposable;
+            var frame = await BackgroundWork.Run(() => output.Frames[0], ct);
+            bool copied = await ClipboardService.SetFrameAsync(frame, includePng: true, cancellation: ct);
+            ct.ThrowIfCancellationRequested();
+            if (_userClosed) return;
+            if (copied)
+            {
+                if (saveCopy) SaveService.MaybeSaveArtifact(output, null);
+                ShowOutputSuccess(copy: true, Loc.T(K.Common.Copied));
+            }
+            else ShowSnack(Loc.T(K.Common.ClipboardUnavailable));
+        });
     }
 
     void ShowWorkspaceMenu(FrameworkElement anchor)
     {
         var menu = NewWorkspaceMenu(anchor);
-        Add(K.Editor.CopyCurrentFrame, CopyCurrentFrame, "copy-frame", !_encoding);
+        if (ManagedOutput)
+            Add(K.Editor.UseEditedResult, ApplyEditsToBehavior, enabled: !_encoding);
         if (MultiFrame)
         {
             Add(K.Editor.SaveCurrentFrame, SaveFrame, "save-frame", !_encoding);
@@ -230,7 +247,8 @@ public sealed partial class EditorWindow
 
     void CancelExport()
     {
-        _commitCts?.Cancel();
+        if (_commitCts is not { } cancellation) return;
+        cancellation.Cancel();
         if (_cancelExportButton != null) _cancelExportButton.IsEnabled = false;
         if (_exportLabel != null) _exportLabel.Text = Loc.T(K.Editor.CancelingExport);
     }

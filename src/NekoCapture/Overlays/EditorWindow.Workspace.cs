@@ -14,7 +14,7 @@ public sealed partial class EditorWindow
     TextBlock? _titleLabel, _activeToolLabel, _contextHint, _dimensionsLabel;
     RollingTitle? _workspaceTitle, _activeToolTitle;
     TextBlock? _exportLabel;
-    Button? _browseButton, _finishButton, _saveButton, _resetCropButton, _zoomButton, _cancelExportButton, _deleteSelectionButton;
+    Button? _browseButton, _resetCropButton, _zoomButton, _cancelExportButton, _deleteSelectionButton;
     Border? _busyPanel;
     ProgressBar? _exportProgress;
     ContextMenu? _workspaceMenu;
@@ -169,18 +169,19 @@ public sealed partial class EditorWindow
         var pin = CommandIcon("pin", K.Editor.PinToScreen, "pin-frame", PinCurrentFrame);
         actions.Children.Add(ocr);
         actions.Children.Add(pin);
-        _saveButton = TextButton(K.Common.Save, () => { if (!_encoding) { if (MultiFrame) SaveRecording(); else SaveFrame(); } },
-            MultiFrame ? "save-recording" : "save-frame");
-        actions.Children.Add(_saveButton);
-        _finishButton = TextButton(K.Common.Done, Commit, "commit", primary: true);
-        _finishButton.MinWidth = 72;
-        _okBtns.Add(_finishButton);
-        actions.Children.Add(_finishButton);
+        actions.Children.Add(OutputButton(K.Common.Copy, "copy", button =>
+        {
+            if (MultiFrame) ShowCopyMenu(button);
+            else CopyEditorOutput();
+        }, "commit", copy: true));
+        actions.Children.Add(MultiFrame
+            ? OutputButton(K.Editor.ExportRecording, "export", _ => SaveRecording(), "save-recording")
+            : OutputButton(K.Common.Save, "save", _ => SaveFrame(), "save-frame"));
         var more = IconBtn("more", Loc.T(K.Editor.More));
         more.Click += (_, _) => ShowWorkspaceMenu(more);
         actions.Children.Add(more);
         var close = IconBtn("close", Loc.T(K.Common.Close));
-        close.Click += (_, _) => Fluent.CloseWithFade(this);
+        close.Click += (_, _) => RequestEditorClose();
         actions.Children.Add(close);
         Grid.SetColumn(actions, 1);
         grid.Children.Add(actions);
@@ -276,7 +277,9 @@ public sealed partial class EditorWindow
 
     void BuildSnack()
     {
-        _snackText = new TextBlock { Foreground = Brushes.White, FontSize = 13, TextAlignment = TextAlignment.Center };
+        _snackText = new TextBlock { Foreground = Brushes.White, FontSize = 13, TextAlignment = TextAlignment.Center,
+            MaxWidth = 440, TextWrapping = TextWrapping.Wrap };
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(_snackText, System.Windows.Automation.AutomationLiveSetting.Polite);
         _snack = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(0xE8, 0x20, 0x22, 0x26)),

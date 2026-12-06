@@ -10,24 +10,19 @@ using NekoCapture.Native;
 namespace NekoCapture.Overlays;
 
 /// <summary>
-/// 编辑器主 partial：构造与生命周期。帧显示 + 传输控制 + 时间轴 + 标注绘制 + 导出（确定=GIF 进剪贴板）。
+/// 编辑器主 partial：构造、帧预览与窗口生命周期。
 /// 其余职责分布在同名 <c>EditorWindow.*.cs</c> partial 文件中。
 /// </summary>
 public sealed partial class EditorWindow : Window
 {
-    /// <summary>窗口关闭时触发且仅触发一次——用户放弃/确定与控制器主动关闭都走它；控制器据此释放帧源。</summary>
+    /// <summary>窗口关闭时触发一次；控制器据此释放编辑器帧源。</summary>
     public event Action? ClosedByUser;
-    /// <summary>确认输出或保存成功时交出结果；接收者负责释放惰性烘焙帧的独立租约。</summary>
+    /// <summary>提交编辑快照或保存主产物后交出结果，接收者负责释放独立帧租约。</summary>
     public event Action<CapturedSequence>? OutputReady;
     /// <summary>输出失败时触发，取消导出不属于失败。</summary>
     public event Action? OutputFailed;
-    /// <summary>是否由行为图负责确认后的剪贴板与显式保存。</summary>
-    public bool ManagedOutput
-    {
-        get => _managedOutput;
-        set { _managedOutput = value; UpdateEditorStatus(); }
-    }
-    bool _managedOutput;
+    /// <summary>窗口关闭后是否由关联的行为图处理提交的编辑结果。</summary>
+    public bool ManagedOutput { get; set; }
 
     private readonly SettingsService _settings;
     private readonly CapturedSequence _seq;
@@ -145,13 +140,16 @@ public sealed partial class EditorWindow : Window
         // 键位表随设置热重载：设置页改完键位，开着的编辑器下一次按键就用新表
         _settings.Changed += Editor_OnKeysChanged;
         Closed += (_, _) => _settings.Changed -= Editor_OnKeysChanged;
-        Closed += (_, _) => SaveEditorPrefs(); // 关闭时记住标注设置（✓/✕/Esc 三条路径都经此）
+        Closed += (_, _) => SaveEditorPrefs();
         Show(0);
         InputMethod.SetIsInputMethodEnabled(this, false);
         PreviewKeyDown += OnKeyDown;
+        Closing += (_, _) => _commitCts?.Cancel();
         Closed += (_, _) =>
         {
             _snackTimer?.Stop();
+            _saveFeedback?.Hold.Stop();
+            _copyFeedback?.Hold.Stop();
             _snackGen++;
             if (_workspaceMenu != null) _workspaceMenu.IsOpen = false;
             if (_colorPop != null) _colorPop.IsOpen = false;
@@ -173,6 +171,12 @@ public sealed partial class EditorWindow : Window
     }
 
     Grid? _root;
+
+    void RequestEditorClose()
+    {
+        _commitCts?.Cancel();
+        Fluent.CloseWithFade(this);
+    }
 
     /// <summary>控制器主动关闭：与用户关闭走同一收口——停播放表、触发 <see cref="ClosedByUser"/>、淡出。</summary>
     public void CloseByController()

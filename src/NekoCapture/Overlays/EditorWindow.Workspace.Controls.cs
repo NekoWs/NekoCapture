@@ -41,7 +41,7 @@ public sealed partial class EditorWindow
         return button;
     }
 
-    Button TextButton(Str label, Action execute, string? command = null, bool primary = false)
+    Button TextButton(Str label, Action? execute, string? command = null, bool primary = false)
     {
         var button = Fluent.Ui(new Button
         {
@@ -53,7 +53,7 @@ public sealed partial class EditorWindow
             Cursor = Cursors.Hand, Template = WorkspaceButtonTemplate(), FocusVisualStyle = null,
         });
         WireButtonMotion(button);
-        button.Click += (_, _) => execute();
+        if (execute != null) button.Click += (_, _) => execute();
         button.ToolTip = CommandTip(command, label);
         AutomationProperties.SetName(button, Loc.T(label));
         _workspaceButtons.Add((button, command, label, primary));

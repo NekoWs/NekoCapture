@@ -21,6 +21,7 @@ static partial class Program
             ("chain-drag-layout", TestChainDragLayout),
             ("svg-icons", TestSvgIcons),
             ("editor-workspace-motion", TestEditorWorkspaceMotion),
+            ("editor-output-feedback", TestEditorOutputFeedback),
             ("editor-timeline", TestEditorTimeline),
             ("recording-fps", TestFps),
             ("record-export", TestRecordExport),

@@ -362,7 +362,8 @@ public sealed class HelpWindow : Window
             {
                 KV(p, KeysFor(GestureActions.Select, GestureActions.SelectOnly), Loc.T(K.Help.SetTheCaptureRegionDrag), keys: true);
                 KV(p, KeysFor(GestureActions.GrabStill, GestureActions.GrabWindow, GestureActions.CaptureFrame), Loc.T(K.Help.CaptureTheShotLands), keys: true);
-                KV(p, EditorKeysFor("commit", "close"), Loc.T(K.Help.InTheEditorDoneCopies), keys: true);
+                KV(p, Loc.T(K.Help.EditorOutputActions), Loc.T(K.Help.InTheEditorDoneCopies));
+                KV(p, EditorKeysFor("close"), Loc.T(K.Help.CloseEditor), keys: true);
                 KV(p, EditorKeysFor("help"), Loc.T(K.Help.ThisGuideIsAlwaysOne), keys: true);
                 Note(p, Loc.T(K.Help.EveryKeyIsADefault));
             }),
@@ -400,7 +401,8 @@ public sealed class HelpWindow : Window
                 KV(p, Loc.T(K.Help.EditorWheel), Loc.T(K.Help.ZoomToInspectPixels));
                 KV(p, Loc.T(K.Help.RecordingTimeline), Loc.T(K.Editor.TimelineHint));
                 KV(p, EditorKeysFor("trim-a", "trim-b"), Loc.T(K.Help.TrimTheHead), keys: true);
-                KV(p, EditorKeysFor("commit", "close"), Loc.T(K.Help.DoneCopiesTheClipCancel), keys: true);
+                KV(p, Loc.T(K.Help.EditorOutputActions), Loc.T(K.Help.DoneCopiesTheClipCancel));
+                KV(p, EditorKeysFor("close"), Loc.T(K.Help.CloseEditor), keys: true);
                 KV(p, EditorKeysFor("save-frame", "save-recording"), Loc.T(K.Help.SaveTheCurrentFrameAs), keys: true);
                 Note(p, Loc.T(K.Help.FilmStripHint));
             }),

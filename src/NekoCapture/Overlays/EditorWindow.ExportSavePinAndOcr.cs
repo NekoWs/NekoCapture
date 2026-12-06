@@ -12,41 +12,33 @@ using NekoCapture.Services;
 namespace NekoCapture.Overlays;
 
 /// <summary>
-/// EditorWindow partial：结果输出——确定提交 + 导出/保存（GIF/MP4/WebM/PNG）+ 胶片条 + 钉图 + OCR + 轻提示/忙态。
+/// 编辑器结果交接、导出、胶片条、钉图和识别。
 /// </summary>
 public sealed partial class EditorWindow : Window
 {
 
-    readonly List<Button> _okBtns = new();
     bool _encoding;
     CancellationTokenSource? _commitCts;
 
-    /// <summary>提交编辑快照；按输出需要编码 GIF，独立复制完成后才确认，行为管理模式交给后续动作。</summary>
-    void Commit()
+    void ApplyEditsToBehavior()
     {
-        if (_encoding) return;
+        if (!ManagedOutput || _encoding || _userClosed) return;
         CommitTextInput();
-        int idx = Math.Clamp(_index - TrimRange.a, 0, TrimRange.b - TrimRange.a);
-        // 胶片条只由工具栏「生成胶片条」按钮显式触发，确定路径不自动生成。
-        _ = StartEncodeAsync(null, null, async (seq, gif) =>
+        try
         {
-            Trace.Log($"editor output gifBytes={gif?.Length ?? 0} frames={seq.Frames.Count}");
-            if (!ManagedOutput)
-            {
-                SetExportProgress(Loc.T(K.Common.CopyingClipboard));
-                var cancellation = _commitCts?.Token ?? default;
-                if (!await ClipboardService.SetCaptureAsync(seq, gif!, idx, cancellation))
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (!_userClosed) ShowSnack(Loc.T(K.Common.ClipboardUnavailable));
-                    return;
-                }
-            }
-            if (_userClosed) return;
-            SaveService.MaybeSaveArtifact(seq, gif);
-            PublishOutput(seq);
-            Fluent.CloseWithFade(this);
-        });
+            var (first, last) = MultiFrame ? TrimRange : (_index, _index);
+            var output = OutputSnapshot(first, last);
+            using var lease = output.Frames as IDisposable;
+            PublishOutput(output);
+            SaveService.MaybeSaveArtifact(output, null);
+            ShowSnack(Loc.T(K.Editor.BehaviorResultReady));
+        }
+        catch (Exception error)
+        {
+            Trace.Log($"editor result: {error}");
+            ShowSnack(Loc.T(K.Editor.ExportFailed));
+            OutputFailed?.Invoke();
+        }
     }
 
     /// <summary>后台烘焙当前帧快照，在原捕获位置显示贴图。</summary>
@@ -148,7 +140,7 @@ public sealed partial class EditorWindow : Window
                     else
                     {
                         if (!await ClipboardService.SetTextAsync(text)) { ShowSnack(Loc.T(K.Common.ClipboardUnavailable)); break; }
-                        ShowSnack(OcrService.Feedback(OcrStatus.Success, text.Length));
+                        ShowOutputSuccess(copy: true, OcrService.Feedback(OcrStatus.Success, text.Length));
                     }
                     Trace.Log($"ocr ok {text.Length} chars");
                     break;
@@ -172,18 +164,6 @@ public sealed partial class EditorWindow : Window
         finally { _ocrBusy = false; }
     }
 
-    /// <summary>确定按钮忙态：编码期间淡到 0.55 半透明（带过渡动画），结束恢复 1.0。</summary>
-    void SetOkBusy(bool busy)
-    {
-        SetWorkspaceBusy(busy);
-        foreach (var b in _okBtns)
-        {
-            b.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(busy ? 0.55 : 1.0,
-                new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.HoverMs)))
-            { EasingFunction = Fluent.Motion.ElegantEase() });
-        }
-    }
-
     /// <summary>生成胶片条——小窗问「抽多少帧 / 每 N 帧取一次」（参数记忆），
     /// 确定后按时间轴裁剪范围取子集、折算裁剪与标注（与导出同口径），后台烘焙抽样帧，
     /// 渲染成一张逐帧图直接复制剪贴板（不落盘）。生成中复用 _encoding 互斥锁防并发导出。</summary>
@@ -199,8 +179,9 @@ public sealed partial class EditorWindow : Window
         var cropSnap = _crop.Current; bool cropOn = _crop.IsCropped;
 
         using var reader = subset as IDisposable;
-        _encoding = true; SetOkBusy(true);
+        _encoding = true;
         SetExportProgress(Loc.T(K.Editor.BuildingFilmStrip));
+        SetWorkspaceBusy(true);
         try
         {
             var dlg = new FilmStripDialog(this, count, _settings.Current.AgentStripFrames, (k, token) =>
@@ -217,6 +198,7 @@ public sealed partial class EditorWindow : Window
             var picks = AgentStrip.SampleIndices(count, frames, 1);
             using var cancellation = new CancellationTokenSource();
             _commitCts = cancellation;
+            ClearOutputFeedback(copy: true);
             SetExportProgress(Loc.T(K.Editor.BuildingFilmStrip));
             var img = await BackgroundWork.Run(() => AgentStrip.RenderMapped(
                 i => BakeForStrip(new[] { subset[picks[i]] }, anns, cropSnap, cropOn)[0], picks,
@@ -224,7 +206,8 @@ public sealed partial class EditorWindow : Window
             if (_userClosed) return;
             bool copied = await ClipboardService.SetImageAsync(img, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            if (!_userClosed) ShowSnack(copied ? Loc.F(K.Editor.FilmStripCopiedFrames, picks.Count) : Loc.T(K.Common.ClipboardUnavailable));
+            if (copied) ShowOutputSuccess(copy: true, Loc.F(K.Editor.FilmStripCopiedFrames, picks.Count));
+            else if (!_userClosed) ShowSnack(Loc.T(K.Common.ClipboardUnavailable));
             Trace.Log($"filmstrip {picks.Count}/{count} frames");
         }
         catch (OperationCanceledException) { }
@@ -233,7 +216,7 @@ public sealed partial class EditorWindow : Window
             Trace.Log("filmstrip: " + ex.Message);
             if (!_userClosed) ShowSnack(Loc.T(K.Editor.FilmStripFailed));
         }
-        finally { _commitCts = null; _encoding = false; if (!_userClosed) SetOkBusy(false); }
+        finally { _commitCts = null; _encoding = false; if (!_userClosed) SetWorkspaceBusy(false); }
     }
 
     /// <summary>按时间轴裁剪与标注烘焙给定帧，与导出同口径；只烘焙要上格的那几帧，长录制也秒级。</summary>
@@ -257,40 +240,39 @@ public sealed partial class EditorWindow : Window
 
     async void SaveFrame()
     {
-        if (_encoding) return;
-        CommitTextInput();
+        if (_encoding || _userClosed) return;
         var dlg = NewSaveDialog(Loc.T(K.Common.PngImagePng), $"frame-{_times[_index] / 1000.0:0.0}.png");
         if (dlg.ShowDialog(this) != true) return;
-        try
+        string path = EnsureExt(dlg.FileName, ".png");
+        ClearOutputFeedback(copy: false);
+        await RunOutputAsync(Loc.F(K.Editor.Exporting, "PNG"), Loc.T(K.Common.SaveFailed), async ct =>
         {
-            var frame = await BakeFrameAsync(_index);
-            await BackgroundWork.Run(() => { BgraImage.SavePng(frame, EnsureExt(dlg.FileName, ".png")); return true; });
+            var output = OutputSnapshot(_index, _index);
+            using var lease = output.Frames as IDisposable;
+            await BackgroundWork.Run(() => { SaveOutputPng(output.Frames[0], path, ct); return true; }, ct);
             if (_userClosed) return;
-            ShowSnack(Loc.F(K.Editor.Exported, System.IO.Path.GetFileName(dlg.FileName)));
-            PublishOutput(new CapturedSequence { Frames = new[] { frame }, Region = _seq.Region,
-                MonitorBounds = _seq.MonitorBounds, MonitorDevice = _seq.MonitorDevice });
-        }
-        catch (Exception error) { Trace.Log($"save frame: {error}"); if (!_userClosed) ShowSnack(Loc.T(K.Common.SaveFailed)); }
+            ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
+            if (!MultiFrame) PublishOutput(output);
+        }, reportFailure: !MultiFrame);
     }
 
     void SaveRecording()
     {
-        if (_encoding) return;
-        CommitTextInput();
+        if (_encoding || _userClosed) return;
         // 测试专用（与 NC_TEST_ENCODE_FAIL 同约定）：置 NC_TEST_EXPORT=<路径> 则跳过存盘对话框，
         // 直接按扩展名导出，使「录制→编辑器→ffmpeg 落盘」全链路可确定性 e2e + ffprobe 核对。正常用户环境永不置位。
         string? testExport = Environment.GetEnvironmentVariable("NC_TEST_EXPORT");
         if (!string.IsNullOrEmpty(testExport)) { DispatchSave(testExport); return; }
-        var def = _settings.Current.RecordFormat;
-        string defName = def switch
-        {
-            RecordFormat.Mp4 => "capture.mp4",
-            RecordFormat.WebM => "capture.webm",
-            _ => "capture.gif",
-        };
-        var dlg = NewSaveDialog(Loc.T(K.Editor.Mp4VideoMp4WebmVideo), defName);
-        // 类型下拉默认选中当前「录制格式」，与默认文件名扩展一致（否则总停在首项 MP4，与 capture.gif 打架）
-        dlg.FilterIndex = def switch { RecordFormat.Mp4 => 1, RecordFormat.WebM => 2, _ => 3 };
+        var labels = Loc.T(K.Editor.Mp4VideoMp4WebmVideo).Split('|');
+        (RecordFormat Format, string Ext, int Label)[] formats = [
+            (RecordFormat.Mp4, ".mp4", 0), (RecordFormat.WebM, ".webm", 2), (RecordFormat.Gif, ".gif", 4)];
+        var available = formats.Where(item => item.Format == RecordFormat.Gif || FfmpegLocator.Find(
+            item.Format == RecordFormat.Mp4 ? VideoFormat.Mp4 : VideoFormat.WebM) != null).ToArray();
+        int selected = Array.FindIndex(available, item => item.Format == _settings.Current.RecordFormat);
+        if (selected < 0) selected = available.Length - 1;
+        var filter = string.Join("|", available.Select(item => $"{labels[item.Label]}|{labels[item.Label + 1]}"));
+        var dlg = NewSaveDialog(filter, "capture");
+        dlg.FilterIndex = selected + 1;
         if (dlg.ShowDialog(this) != true) return;
         DispatchSave(dlg.FileName);
     }
@@ -298,6 +280,7 @@ public sealed partial class EditorWindow : Window
     /// <summary>按扩展名分派导出：.mp4/.webm 走 ffmpeg，其余走 GIF。</summary>
     void DispatchSave(string path)
     {
+        ClearOutputFeedback(copy: false);
         string ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".mp4" or ".webm")
         {
@@ -310,7 +293,7 @@ public sealed partial class EditorWindow : Window
             path = EnsureExt(path, ext);
             _ = StartEncodeAsync(fmt, path, (output, _) =>
             {
-                ShowSnack(Loc.F(K.Editor.Exported, System.IO.Path.GetFileName(path)));
+                ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
                 Trace.Log($"video saved {path}");
                 PublishOutput(output);
                 return Task.CompletedTask;
@@ -322,27 +305,32 @@ public sealed partial class EditorWindow : Window
             _ = StartEncodeAsync(null, path, (output, _) =>
             {
                 Trace.Log($"gif saved {path}");
-                ShowSnack(Loc.F(K.Editor.Exported, System.IO.Path.GetFileName(path)));
-                Show(_index);
+                ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
                 PublishOutput(output);
                 return Task.CompletedTask;
             });
         }
     }
 
-    void SaveAfterimage()
+    async void SaveAfterimage()
     {
+        if (_encoding || _userClosed) return;
         var dlg = NewSaveDialog(Loc.T(K.Common.PngImagePng), "afterimage.png");
         if (dlg.ShowDialog(this) != true) return;
-        RectI? crop = null;
-        if (_crop.IsCropped)
+        string path = EnsureExt(dlg.FileName, ".png");
+        ClearOutputFeedback(copy: false);
+        await RunOutputAsync(Loc.F(K.Editor.Exporting, "PNG"), Loc.T(K.Common.SaveFailed), async ct =>
         {
-            var (cx, cy, cw, ch) = _crop.ToPixel(_frameW, _frameH);
-            crop = new RectI(cx, cy, cw, ch);
-        }
-        using var frames = BakedFrameList.Create(_seq.Frames, 0, _seq.Frames.Count, _anns.Items, crop);
-        var baked = BgraImage.Afterimage(frames, 5);
-        BgraImage.SavePng(baked, EnsureExt(dlg.FileName, ".png"));
+            var output = OutputSnapshot(0, _seq.Frames.Count - 1);
+            using var lease = output.Frames as IDisposable;
+            await BackgroundWork.Run(() =>
+            {
+                var baked = BgraImage.Afterimage(output.Frames, 5, ct);
+                SaveOutputPng(baked, path, ct);
+                return true;
+            }, ct);
+            ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
+        });
     }
 
     static string EnsureExt(string path, string ext)

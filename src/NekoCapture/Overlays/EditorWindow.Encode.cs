@@ -7,61 +7,38 @@ using NekoCapture.Services;
 
 namespace NekoCapture.Overlays;
 
-/// <summary>录制逐帧导出与结果租约交接。</summary>
+/// <summary>编辑快照、输出任务和帧租约交接。</summary>
 public sealed partial class EditorWindow : Window
 {
-    /// <summary>固定编辑状态后逐帧编码；文件输出先写同目录临时文件，成功后替换目标。</summary>
-    async Task StartEncodeAsync(VideoFormat? videoFmt, string? outPath, Func<CapturedSequence, byte[]?, Task> onDone,
+    /// <summary>逐帧编码选段，成功后才提交临时文件。</summary>
+    Task StartEncodeAsync(VideoFormat? videoFmt, string? outPath, Func<CapturedSequence, byte[]?, Task> onDone,
         bool clipboardCopy = false)
     {
-        if (_encoding) return;
-        _encoding = true;
-        SetOkBusy(true);
-        using var cancellation = new CancellationTokenSource();
-        _commitCts = cancellation;
-        var ct = cancellation.Token;
-        try
+        string format = videoFmt == null ? "GIF" : videoFmt == VideoFormat.Mp4 ? "MP4" : "WebM";
+        return RunOutputAsync(Loc.F(K.Editor.Exporting, format), Loc.T(K.Editor.ExportFailed), async ct =>
         {
             var (a, b) = TrimRange;
-            RectI? crop = null;
-            var region = _seq.Region;
-            if (_crop.IsCropped)
-            {
-                var first = FrameMetadata.At(_seq.Frames, a);
-                var (x, y, w, h) = CropState.ToPixelOf(_crop.Current, first.W, first.H);
-                crop = new RectI(x, y, w, h);
-                region = new RectI(region.X + x, region.Y + y, w, h);
-            }
-            using var frames = BakedFrameList.Create(_seq.Frames, a, b - a + 1, _anns.Items, crop);
-            var sequence = new CapturedSequence
-            {
-                Frames = frames, Region = region, MonitorBounds = _seq.MonitorBounds,
-                MonitorDevice = _seq.MonitorDevice, Fps = _fps, DroppedFrames = _seq.DroppedFrames, StartedAt = _seq.StartedAt,
-            };
+            var sequence = OutputSnapshot(a, b);
+            var frames = sequence.Frames;
+            using var lease = frames as IDisposable;
             var matte = HexColor.Parse(_settings.Current.VideoMatteColor);
-            string verb = videoFmt == null ? "GIF" : videoFmt == VideoFormat.Mp4 ? "MP4" : "WebM";
-            SetExportProgress(Loc.F(K.Editor.Exporting, verb));
+            bool encodingFrames = true;
             var progress = new ExportProgress(frames.Count, done => Dispatcher.BeginInvoke(() =>
             {
-                if (!_userClosed && !ct.IsCancellationRequested && ReferenceEquals(_commitCts, cancellation))
-                    SetExportProgress(verb, done, frames.Count);
+                if (encodingFrames && !_userClosed && !ct.IsCancellationRequested && _commitCts?.Token == ct)
+                    SetExportProgress(format, done, frames.Count);
             }, System.Windows.Threading.DispatcherPriority.Background));
-            bool needsGif = clipboardCopy || !ManagedOutput || outPath != null;
             byte[]? gif = await BackgroundWork.Run(() =>
             {
                 if (Environment.GetEnvironmentVariable("NC_TEST_ENCODE_FAIL") == "1")
                     throw new InvalidOperationException("forced encode failure (NC_TEST_ENCODE_FAIL=1)");
-                string? temporary = outPath == null ? null : Path.Combine(
-                    Path.GetDirectoryName(Path.GetFullPath(outPath))!,
-                    $".fc-export-{Guid.NewGuid():N}{Path.GetExtension(outPath)}");
+                string? temporary = outPath == null ? null : OutputTempFile(outPath);
                 try
                 {
-                    if (clipboardCopy && temporary != null)
-                        Directory.CreateDirectory(TempFiles.Dir);
+                    if (clipboardCopy && temporary != null) Directory.CreateDirectory(TempFiles.Dir);
                     byte[]? bytes = null;
                     if (videoFmt == null)
                     {
-                        if (!needsGif) return (byte[]?)null;
                         var delays = FrameMetadata.GifDelays(frames, _fps, editorTiming: true);
                         if (temporary == null) bytes = GifEncoder.Encode(frames, delays, true, progress, ct);
                         else
@@ -86,41 +63,81 @@ public sealed partial class EditorWindow : Window
                     if (temporary != null) try { File.Delete(temporary); } catch { }
                 }
             }, ct);
+            encodingFrames = false;
             if (!_userClosed) await onDone(sequence, gif);
-        }
-        catch (OperationCanceledException)
+        }, reportFailure: !clipboardCopy);
+    }
+
+    async Task RunOutputAsync(string status, string failure, Func<CancellationToken, Task> operation, bool reportFailure = false)
+    {
+        if (_encoding || _userClosed) return;
+        using var activity = BackgroundWork.Hold();
+        using var cancellation = new CancellationTokenSource();
+        _encoding = true;
+        _commitCts = cancellation;
+        try
         {
-            Trace.Log("encode cancelled");
-            if (!_userClosed) Show(_index);
+            SetExportProgress(status);
+            SetWorkspaceBusy(true);
+            await operation(cancellation.Token);
         }
+        catch (OperationCanceledException) { Trace.Log("encode cancelled"); }
         catch (Exception ex)
         {
             Trace.Log($"encode failed: {ex}");
             if (!_userClosed)
             {
-                _hud.Text = Loc.T(K.Editor.ExportFailed);
-                ShowSnack(Loc.T(K.Editor.ExportFailed));
-                if (!clipboardCopy) OutputFailed?.Invoke();
+                ShowSnack(failure);
+                if (reportFailure) OutputFailed?.Invoke();
             }
         }
         finally
         {
-            if (ReferenceEquals(_commitCts, cancellation)) _commitCts = null;
+            _commitCts = null;
             _encoding = false;
-            if (!_userClosed) SetOkBusy(false);
+            if (!_userClosed) SetWorkspaceBusy(false);
         }
+    }
+
+    CapturedSequence OutputSnapshot(int first, int last)
+    {
+        RectI? crop = null;
+        var region = _seq.Region;
+        if (_crop.IsCropped)
+        {
+            var meta = FrameMetadata.At(_seq.Frames, first);
+            var (x, y, w, h) = _crop.ToPixel(meta.W, meta.H);
+            crop = new RectI(x, y, w, h);
+            region = new RectI(region.X + x, region.Y + y, w, h);
+        }
+        return new CapturedSequence
+        {
+            Frames = BakedFrameList.Create(_seq.Frames, first, last - first + 1, _anns.Items, crop),
+            Region = region, MonitorBounds = _seq.MonitorBounds, MonitorDevice = _seq.MonitorDevice,
+            Fps = _fps, DroppedFrames = _seq.DroppedFrames, StartedAt = _seq.StartedAt,
+        };
     }
 
     async Task<CapturedFrame> BakeFrameAsync(int index)
     {
-        RectI? crop = null;
-        if (_crop.IsCropped)
+        var output = OutputSnapshot(index, index);
+        using var lease = output.Frames as IDisposable;
+        return await BackgroundWork.Run(() => output.Frames[0]);
+    }
+
+    static string OutputTempFile(string path) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,
+        $".fc-export-{Guid.NewGuid():N}{Path.GetExtension(path)}");
+
+    static void SaveOutputPng(CapturedFrame frame, string path, CancellationToken ct)
+    {
+        string temporary = OutputTempFile(path);
+        try
         {
-            var (x, y, w, h) = _crop.ToPixel(_frameW, _frameH);
-            crop = new RectI(x, y, w, h);
+            BgraImage.SavePng(frame, temporary);
+            ct.ThrowIfCancellationRequested();
+            File.Move(temporary, path, overwrite: true);
         }
-        using var frames = BakedFrameList.Create(_seq.Frames, index, 1, _anns.Items, crop);
-        return await BackgroundWork.Run(() => frames[0]);
+        finally { try { File.Delete(temporary); } catch { } }
     }
 
     void PublishOutput(CapturedSequence sequence)

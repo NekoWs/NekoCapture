@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -35,11 +36,24 @@ public sealed partial class EditorWindow
 
         var copy = new MenuItem { Header = Loc.T(K.Common.Copy) };
         menu.Items.Add(copy);
+        AddCopyFormats(copy.Items);
+        return menu;
+    }
+
+    void ShowCopyMenu(FrameworkElement anchor)
+    {
+        if (_encoding || _userClosed) return;
+        var menu = NewWorkspaceMenu(anchor);
+        AddCopyFormats(menu.Items);
+        menu.IsOpen = true;
+    }
+
+    void AddCopyFormats(ItemCollection items)
+    {
         Add("GIF", K.Editor.CopyGifHint, () => CopyTimelineRecording(null));
         AddVideo("MP4", K.Editor.CopyMp4Hint, VideoFormat.Mp4);
         AddVideo("WebM", K.Editor.CopyWebmHint, VideoFormat.WebM);
         Add(Loc.F(K.Editor.CurrentFrameFormat, "PNG"), K.Editor.CopyCurrentFrame, CopyCurrentFrame);
-        return menu;
 
         void AddVideo(string label, Str hint, VideoFormat format)
         {
@@ -52,15 +66,14 @@ public sealed partial class EditorWindow
             var item = new MenuItem { Header = label, ToolTip = Loc.T(hint), IsEnabled = enabled };
             ToolTipService.SetShowOnDisabled(item, true);
             item.Click += (_, _) => action();
-            copy.Items.Add(item);
+            items.Add(item);
         }
     }
 
-    async void CopyTimelineRecording(VideoFormat? format)
+    async void CopyTimelineRecording(VideoFormat? format, bool saveCopy = false)
     {
         if (_encoding || _userClosed) return;
-        using var activity = BackgroundWork.Hold();
-        CommitTextInput();
+        ClearOutputFeedback(copy: true);
         var (a, b) = TrimRange;
         int index = Math.Clamp(_index - a, 0, b - a);
         string? path = format is { } video
@@ -77,7 +90,13 @@ public sealed partial class EditorWindow
                     ? await ClipboardService.SetCaptureAsync(sequence, gif!, index, cancellation)
                     : await ClipboardService.SetRecordingFileAsync(path, cancellation);
                 if (!copied) cancellation.ThrowIfCancellationRequested();
-                if (!_userClosed) ShowSnack(Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable));
+                if (_userClosed) return;
+                if (copied)
+                {
+                    if (saveCopy) SaveService.MaybeSaveArtifact(sequence, gif);
+                    ShowOutputSuccess(copy: true, Loc.T(K.Common.Copied));
+                }
+                else ShowSnack(Loc.T(K.Common.ClipboardUnavailable));
             }, clipboardCopy: true);
         }
         finally

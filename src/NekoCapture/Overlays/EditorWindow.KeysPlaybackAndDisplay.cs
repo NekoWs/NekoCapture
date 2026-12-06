@@ -59,9 +59,7 @@ public sealed partial class EditorWindow : Window
     void DispatchKey(ModifierKeys mods, Key key, KeyEventArgs? e)
     {
         Trace.Log($"editor key={mods}+{key}");
-        // 首次引导打开时吞掉所有键（Enter/Esc 只关引导，绝不落到"确定/放弃捕获"上）
-
-        // 文字输入中：编辑快捷键全部让位（Enter 上屏 / Esc 取消由输入框自理，不落到确定/放弃上）
+        // 文字输入框独自处理提交与取消。
         if (_textInput != null) return;
         _keyMap ??= EditorCommands.BuildMap(_settings.Current);
         if (!_keyMap.TryGetValue((mods, key), out var ids)) return;
@@ -116,7 +114,7 @@ public sealed partial class EditorWindow : Window
             case "trim-b": SetTrimPoint(false); return true;
             case "trim-clear": ResetTrim(); return true;
 
-            case "commit": Commit(); return true;
+            case "commit": CopyEditorOutput(); return true;
             case "help": HelpWindow.ShowOrFocus(); return true;
             case "close": return CloseStep();
             default:
@@ -160,7 +158,7 @@ public sealed partial class EditorWindow : Window
                 CancelPendingStroke(); SetTool(Tool.Browse);
                 Trace.Log("editor esc→browse");
                 return true;
-            default: Fluent.CloseWithFade(this); return true;
+            default: RequestEditorClose(); return true;
         }
     }
 

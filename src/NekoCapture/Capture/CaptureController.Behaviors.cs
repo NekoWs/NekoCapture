@@ -215,63 +215,73 @@ public sealed partial class CaptureController
 
     async Task<string> RunBehaviorEditorAsync(string action, RunContext context)
     {
+        if (_disposed || _editorEvent != null) return BehaviorPorts.Cancel;
         bool video = action == GestureActions.EditLastVideo
             || action == GestureActions.EditResult && context.LatestProduct == RunValue.Video;
-        if (video && context.Video is { } sequence && State == Phase.Idle)
+        bool opened = video && context.Video is { } sequence && State == Phase.Idle
+            ? await OpenEditorAsync(sequence)
+            : await RunChainStepAsync(action, context, false);
+        if (_disposed) return BehaviorPorts.Cancel;
+        if (!opened || _editor is not { } editor) return BehaviorPorts.Failed;
+        var closed = _editorEvent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CapturedSequence? snapshot = null;
+        bool outputFailed = false;
+        bool AcceptsOutput() => !_disposed && !closed.Task.IsCompleted && ReferenceEquals(_editor, editor);
+        void SaveSnapshot(CapturedSequence output)
         {
-            if (!await OpenEditorAsync(sequence)) return BehaviorPorts.Failed;
-        }
-        else if (!await RunChainStepAsync(action, context, false)) return BehaviorPorts.Failed;
-        if (_editor is not { } editor) return BehaviorPorts.Failed;
-        var done = _editorEvent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        editor.ManagedOutput = true;
-        bool outputReady = false;
-        async void Saved(CapturedSequence output)
-        {
-            outputReady = true;
-            bool adopted = false;
-            try
+            if (!AcceptsOutput())
             {
-                CapturedFrame? frame = !video && output.Frames.Count > 0
-                    ? await BackgroundWork.Run(() => output.Frames[0]) : null;
-                if (_disposed || done.Task.IsCompleted) return;
-                if (!video && frame == null) throw new InvalidOperationException("Editor output has no still frame");
-                context.LatestProduct = video ? RunValue.Video : RunValue.Still;
-                context.Text = null;
-                if (video) { context.Video = output; adopted = true; }
-                else
-                {
-                    context.Still = frame!;
-                    context.StillRegion = output.Region; context.StillDevice = output.MonitorDevice;
-                    _lastStill.Set(frame!, context.StillRegion, context.StillDevice, context.WindowCapture);
-                }
-                if (ReferenceEquals(_editor, editor)) CloseEditor();
-                done.TrySetResult(BehaviorPorts.Saved);
+                ReleaseFrames(output.Frames);
+                return;
             }
-            catch (Exception ex)
-            {
-                Trace.Log("editor output: " + ex);
-                if (ReferenceEquals(_editor, editor)) CloseEditor();
-                done.TrySetResult(BehaviorPorts.Failed);
-            }
-            finally { if (!adopted) ReleaseFrames(output.Frames); }
+            if (snapshot != null) ReleaseFrames(snapshot.Frames);
+            snapshot = output;
         }
-        void Closed()
+        void Closed() => closed.TrySetResult(_disposed ? BehaviorPorts.Cancel : BehaviorPorts.Closed);
+        void Failed()
         {
-            if (outputReady) return;
-            done.TrySetResult(BehaviorPorts.Closed);
+            if (AcceptsOutput()) outputFailed = true;
         }
-        void Failed() { outputReady = true; CloseEditor(); done.TrySetResult(BehaviorPorts.Failed); }
-        editor.OutputReady += Saved;
+        editor.OutputReady += SaveSnapshot;
         editor.OutputFailed += Failed;
         editor.ClosedByUser += Closed;
-        try { return await done.Task; }
+        try
+        {
+            editor.ManagedOutput = true;
+            string exit = await closed.Task;
+            if (_disposed || exit == BehaviorPorts.Cancel) return BehaviorPorts.Cancel;
+            if (snapshot is not { } output) return outputFailed ? BehaviorPorts.Failed : BehaviorPorts.Closed;
+
+            if (video)
+            {
+                context.Video = output;
+                snapshot = null;
+            }
+            else
+            {
+                var frame = await BackgroundWork.Run(() => output.Frames[0]);
+                if (_disposed) return BehaviorPorts.Cancel;
+                context.Still = frame;
+                context.StillRegion = output.Region;
+                context.StillDevice = output.MonitorDevice;
+                _lastStill.Set(frame, context.StillRegion, context.StillDevice, context.WindowCapture);
+            }
+            context.LatestProduct = video ? RunValue.Video : RunValue.Still;
+            context.Text = null;
+            return BehaviorPorts.Saved;
+        }
+        catch (Exception ex)
+        {
+            Trace.Log("editor output: " + ex);
+            return _disposed ? BehaviorPorts.Cancel : BehaviorPorts.Failed;
+        }
         finally
         {
-            editor.OutputReady -= Saved;
+            editor.OutputReady -= SaveSnapshot;
             editor.OutputFailed -= Failed;
             editor.ClosedByUser -= Closed;
             _editorEvent = null;
+            if (snapshot != null) ReleaseFrames(snapshot.Frames);
         }
     }
 }

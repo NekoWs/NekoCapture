@@ -82,7 +82,8 @@ public static class EditorCommands
             new EditorCommand("trim-b", K.Commands.TrimBName, K.Commands.GroupTimelinetrim, "]"),
             new EditorCommand("trim-clear", K.Commands.TrimClearName, K.Commands.GroupTimelinetrim, "Backspace"),
 
-            new EditorCommand("commit", K.Commands.CommitName, K.Commands.GroupWindow, "Enter"),
+            // Keep the stable ID so existing customized bindings continue to work; new users get no Enter binding.
+            new EditorCommand("commit", K.Commands.CommitName, K.Commands.GroupExport, Array.Empty<string>()),
             new EditorCommand("close", K.Commands.CloseName, K.Commands.GroupWindow, "Esc"),
             new EditorCommand("help", K.Tray.Help, K.Commands.GroupWindow, "F1"),
         });

@@ -42,7 +42,7 @@ public static partial class K
         /// <summary>录制编辑器时间轴的帮助条目名称。</summary>
         public static readonly Str RecordingTimeline = new("help.recordingTimeline", "录制时间轴", "Recording timeline");
         public static readonly Str DoubleClickTheCanvas = new("help.doubleClickTheCanvas", "双击画布", "Double-click the canvas");
-        public static readonly Str DoneCopiesTheClipCancel = new("help.doneCopiesTheClipCancel", "完成编辑并按行为配置处理结果，或关闭编辑器", "Finish editing and run the configured actions, or close the editor");
+        public static readonly Str DoneCopiesTheClipCancel = new("help.doneCopiesTheClipCancel", "顶部「复制」可选格式；「导出录制」将当前选段保存为文件", "Use Copy to choose a format, or Export recording to save the selected range to a file");
         public static readonly Str Drag = new("help.drag", "拖动", "Drag");
         public static readonly Str DragABox = new("help.dragABox", "拖框", "Drag a box");
         public static readonly Str EditorDrawing = new(
@@ -63,7 +63,11 @@ public static partial class K
             "全局快捷键与编辑器里的键都在「设置 · 触发」这一页改",
             "Global hotkeys and the editor's keys are all rebound on the Settings · Triggers page");
         public static readonly Str Hover = new("help.hover", "悬停", "Hover");
-        public static readonly Str InTheEditorDoneCopies = new("help.inTheEditorDoneCopies", "提交编辑结果或关闭编辑器", "Submit the edited result or close the editor");
+        public static readonly Str InTheEditorDoneCopies = new("help.inTheEditorDoneCopies", "顶部「复制」可复制截图，「保存」可另存图片", "Use Copy to copy the image or Save to write it to a file");
+        /// <summary>引导中指向编辑器的输出按钮。</summary>
+        public static readonly Str EditorOutputActions = new("help.editorOutputActions", "顶部操作", "Top actions");
+        /// <summary>引导中窗口关闭快捷键的说明。</summary>
+        public static readonly Str CloseEditor = new("help.closeEditor", "关闭编辑窗口", "Close the editor");
         public static readonly Str InTheTrayMenuGoes = new(
             "help.inTheTrayMenuGoes",
             "托盘菜单里，恢复「截光标所在屏」",
@@ -87,7 +91,7 @@ public static partial class K
             "help.offFlickYourOwnOgg",
             "关闭 / 轻弹 / 自定义 ogg·wav，可试听",
             "Off / flick / your own ogg·wav, with a preview");
-        public static readonly Str OpensInTheEditor = new("help.opensInTheEditor", "内置录制预设在停录后打开编辑器，完成时复制成片", "The recording presets open the editor when recording stops and copy the result when you finish");
+        public static readonly Str OpensInTheEditor = new("help.opensInTheEditor", "内置录制预设在停录后打开编辑器，可在其中选择复制或导出", "The recording presets open the editor when recording stops, where you can copy or export the result");
         public static readonly Str PauseGesturesClearRegionSettings = new(
             "help.pauseGesturesClearRegionSettings",
             "暂停手势 / 清除范围 / 设置…",
