@@ -138,8 +138,7 @@ static partial class Program
             && Pixel(result.Frame, width / 2, height - 1).SequenceEqual(Pixel(source, width / 2, height - 1))
             && Pixel(result.Frame, 80, 100).SequenceEqual(Pixel(source, 80, 100)),
             "Mask only the exterior and keep even the faint bottom border and interior content.");
-        var clip = ClipboardService.BuildFrameDataObject(result.Frame, includePng: true);
-        using var png = (Stream)clip.GetData("PNG")!;
+        using var png = new MemoryStream(ClipboardImage.Encode(result.Frame, includePng: true).Png!);
         var decoder = new PngBitmapDecoder(png, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         var restored = BgraImage.FromSource(decoder.Frames[0])!;
         Require(restored.Bgra.AsSpan().SequenceEqual(result.Frame.Bgra)

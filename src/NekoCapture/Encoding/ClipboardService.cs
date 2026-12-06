@@ -123,20 +123,4 @@ public static class ClipboardService
         data.SetFileDropList(new System.Collections.Specialized.StringCollection { path });
         return data;
     }
-
-    /// <summary>在当前 STA 线程组装静图数据，供后台进程持久化。</summary>
-    /// <param name="frame">只读像素帧。</param>
-    /// <param name="includePng">是否提供透明 PNG 与白底兜底图。</param>
-    /// <returns>尚未写入系统的完整数据对象。</returns>
-    internal static DataObject BuildFrameDataObject(CapturedFrame frame, bool includePng)
-    {
-        var data = new DataObject();
-        if (includePng)
-        {
-            data.SetData("PNG", new MemoryStream(BgraImage.PngBytes(frame)));
-            data.SetImage(BgraImage.ToSource(BgraImage.FlattenOver(frame, 255, 255, 255)));
-        }
-        else data.SetImage(BgraImage.ToSource(frame));
-        return data;
-    }
 }

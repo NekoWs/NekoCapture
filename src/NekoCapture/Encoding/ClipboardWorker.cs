@@ -8,7 +8,7 @@ using NekoCapture.Services;
 
 namespace NekoCapture.Encoding;
 
-/// <summary>独立 STA 进程执行系统剪贴板调用，不创建窗口、托盘或快捷键服务。</summary>
+/// <summary>独立 STA 进程执行系统剪贴板调用，不创建界面、托盘或快捷键服务。</summary>
 internal static class ClipboardWorker
 {
     private const int ClipboardCannotOpen = unchecked((int)0x800401D0);
@@ -43,24 +43,14 @@ internal static class ClipboardWorker
             else
             {
                 stage = "prepare data";
-                var data = Prepare(operation, input);
+                var publish = Prepare(operation, input);
                 output.Write(ClipboardWire.Ok);
                 output.Flush();
                 stage = "await commit";
                 if (input.ReadByte() != ClipboardWire.Commit) throw new InvalidDataException("Invalid clipboard commit");
                 if (parent.HasExited) return 1;
 
-                // WPF 各自重试发布与持久化，暂时无法打开时仅重试当前阶段。
-                stage = "set clipboard";
-                RetryBusy(() => Clipboard.SetDataObject(data, copy: false));
-                // 保留 WPF 给剪贴板监听器处理更新通知的间隔。
-                Thread.Sleep(10);
-                stage = "flush clipboard";
-                RetryBusy(() =>
-                {
-                    if (!Clipboard.IsCurrent(data)) throw new InvalidOperationException("Clipboard ownership changed before flush");
-                    Clipboard.Flush();
-                });
+                publish(value => stage = value);
                 output.Write(ClipboardWire.Ok);
             }
             output.Flush();
@@ -93,19 +83,39 @@ internal static class ClipboardWorker
         }
     }
 
-    static DataObject Prepare(byte operation, BinaryReader input)
+    static Action<Action<string>> Prepare(byte operation, BinaryReader input)
+    {
+        if (operation == ClipboardWire.Image)
+        {
+            bool alpha = input.ReadBoolean();
+            var (dib, png) = ClipboardImage.Encode(ClipboardWire.ReadFrame(input), alpha);
+            return stage => ClipboardImage.Publish(dib, png, stage);
+        }
+
+        var data = PrepareOleData(operation, input);
+        return stage =>
+        {
+            stage("set clipboard");
+            RetryBusy(() => Clipboard.SetDataObject(data, copy: false));
+            // 保留 WPF 给剪贴板监听器处理更新通知的间隔。
+            Thread.Sleep(10);
+            RetryBusy(() =>
+            {
+                stage("check clipboard ownership");
+                if (!Clipboard.IsCurrent(data)) throw new InvalidOperationException("Clipboard ownership changed before flush");
+                stage("flush clipboard");
+                Clipboard.Flush();
+            });
+        };
+    }
+
+    static DataObject PrepareOleData(byte operation, BinaryReader input)
     {
         if (operation == ClipboardWire.Text)
         {
             var data = new DataObject();
             data.SetData(DataFormats.UnicodeText, input.ReadString(), autoConvert: false);
             return data;
-        }
-        if (operation == ClipboardWire.Image)
-        {
-            bool alpha = input.ReadBoolean();
-            var frame = ClipboardWire.ReadFrame(input);
-            return ClipboardService.BuildFrameDataObject(frame, alpha);
         }
         if (operation == ClipboardWire.RecordingFile)
         {

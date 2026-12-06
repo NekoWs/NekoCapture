@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -183,10 +184,31 @@ static partial class Program
             var data = ClipboardService.BuildFileDataObject(path);
             Require(data.GetFileDropList().Cast<string>().SequenceEqual(new[] { path }),
                 "Recording file clipboard data must refer to the original container.");
-            TestClipboardWorkerWithoutCommit(ClipboardWire.RecordingFile, path);
+            TestClipboardWorkerWithoutCommit(ClipboardWire.RecordingFile, writer => writer.Write(path));
         }
         TestClipboardBusyRetry();
-        TestClipboardWorkerWithoutCommit(ClipboardWire.Text, "Synthetic clipboard request");
+        TestClipboardWorkerWithoutCommit(ClipboardWire.Text, writer => writer.Write("Synthetic clipboard request"));
+        TestClipboardWorkerWithoutCommit(ClipboardWire.Image, writer =>
+        {
+            writer.Write(true);
+            ClipboardWire.WriteFrame(writer, original);
+        });
+
+        var pixels = new CapturedFrame { W = 1, H = 2, Bgra = [10, 20, 30, 255, 0, 0, 0, 0] };
+        var (dib, png) = ClipboardImage.Encode(pixels, includePng: true);
+        Require(png is { Length: > 0 }
+            && BinaryPrimitives.ReadInt32LittleEndian(dib) == 40
+            && BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(4)) == 1
+            && BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(8)) == 2
+            && BinaryPrimitives.ReadUInt16LittleEndian(dib.AsSpan(12)) == 1
+            && BinaryPrimitives.ReadUInt16LittleEndian(dib.AsSpan(14)) == 32
+            && BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(16)) == 0
+            && BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(20)) == 8
+            && dib.AsSpan(40).SequenceEqual(new byte[] { 255, 255, 255, 255, 10, 20, 30, 255 }),
+            "Clipboard DIB must contain a 32-bit header and bottom-up pixels flattened over white.");
+        var (plainDib, plainPng) = ClipboardImage.Encode(pixels, includePng: false);
+        Require(plainPng == null && plainDib.AsSpan(40).SequenceEqual(new byte[] { 0, 0, 0, 0, 10, 20, 30, 255 }),
+            "Plain clipboard bitmaps must keep the original pixels in bottom-up order.");
     }
 
     static void TestClipboardBusyRetry()
@@ -211,7 +233,7 @@ static partial class Program
         }
     }
 
-    static void TestClipboardWorkerWithoutCommit(byte operation, string payload)
+    static void TestClipboardWorkerWithoutCommit(byte operation, Action<BinaryWriter> write)
     {
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe"))
         {
@@ -230,7 +252,7 @@ static partial class Program
             var writer = new BinaryWriter(worker.StandardInput.BaseStream);
             writer.Write(ClipboardWire.Magic);
             writer.Write(operation);
-            writer.Write(payload);
+            write(writer);
             writer.Flush();
             Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must prepare data before authorization.");
             worker.StandardInput.Close();
