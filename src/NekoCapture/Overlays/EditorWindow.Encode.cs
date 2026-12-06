@@ -11,7 +11,8 @@ namespace NekoCapture.Overlays;
 public sealed partial class EditorWindow : Window
 {
     /// <summary>固定编辑状态后逐帧编码；文件输出先写同目录临时文件，成功后替换目标。</summary>
-    async void StartEncode(VideoFormat? videoFmt, string? outPath, Func<CapturedSequence, byte[]?, Task> onDone)
+    async Task StartEncodeAsync(VideoFormat? videoFmt, string? outPath, Func<CapturedSequence, byte[]?, Task> onDone,
+        bool clipboardCopy = false)
     {
         if (_encoding) return;
         _encoding = true;
@@ -45,7 +46,7 @@ public sealed partial class EditorWindow : Window
                 if (!_userClosed && !ct.IsCancellationRequested && ReferenceEquals(_commitCts, cancellation))
                     SetExportProgress(verb, done, frames.Count);
             }, System.Windows.Threading.DispatcherPriority.Background));
-            bool needsGif = !ManagedOutput || outPath != null;
+            bool needsGif = clipboardCopy || !ManagedOutput || outPath != null;
             byte[]? gif = await BackgroundWork.Run(() =>
             {
                 if (Environment.GetEnvironmentVariable("NC_TEST_ENCODE_FAIL") == "1")
@@ -55,6 +56,8 @@ public sealed partial class EditorWindow : Window
                     $".fc-export-{Guid.NewGuid():N}{Path.GetExtension(outPath)}");
                 try
                 {
+                    if (clipboardCopy && temporary != null)
+                        Directory.CreateDirectory(TempFiles.Dir);
                     byte[]? bytes = null;
                     if (videoFmt == null)
                     {
@@ -97,7 +100,7 @@ public sealed partial class EditorWindow : Window
             {
                 _hud.Text = Loc.T(K.Editor.ExportFailed);
                 ShowSnack(Loc.T(K.Editor.ExportFailed));
-                OutputFailed?.Invoke();
+                if (!clipboardCopy) OutputFailed?.Invoke();
             }
         }
         finally

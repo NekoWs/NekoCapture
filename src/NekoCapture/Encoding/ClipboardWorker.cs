@@ -107,6 +107,12 @@ internal static class ClipboardWorker
             var frame = ClipboardWire.ReadFrame(input);
             return ClipboardService.BuildFrameDataObject(frame, alpha);
         }
+        if (operation == ClipboardWire.RecordingFile)
+        {
+            string path = input.ReadString();
+            if (!File.Exists(path)) throw new FileNotFoundException("Missing clipboard recording", path);
+            return ClipboardService.BuildFileDataObject(path);
+        }
         if (operation == ClipboardWire.Capture)
         {
             string path = input.ReadString();

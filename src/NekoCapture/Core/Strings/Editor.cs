@@ -14,7 +14,7 @@ public static partial class K
         public static readonly Str Browse = new("editor.browse", "浏览", "Browse");
         public static readonly Str ContinueBehavior = new("editor.continueBehavior", "应用编辑并继续行为", "Apply edits and continue");
         public static readonly Str CopyAndComplete = new("editor.copyAndComplete", "复制并完成", "Copy and finish");
-        public static readonly Str BrowseHint = new("editor.browseHint", "Ctrl + 滚轮缩放 · 中键拖动平移", "Ctrl + wheel to zoom · Middle-drag to pan");
+        public static readonly Str BrowseHint = new("editor.browseHint", "滚轮缩放 · 中键拖动平移", "Wheel to zoom · Middle-drag to pan");
         public static readonly Str SelectHint = new("editor.selectHint", "点击标注以移动、调整或删除", "Select an annotation to move, resize, or delete");
         public static readonly Str CropHint = new("editor.cropHint", "拖动裁剪 · 撤销可恢复", "Drag to crop · Undo to restore");
         public static readonly Str ResetCrop = new("editor.resetCrop", "还原裁剪", "Reset crop");
@@ -47,10 +47,18 @@ public static partial class K
             "自定义线宽…",
             "Custom stroke width…");
 
-        public static readonly Str DragToPickARange = new(
-            "editor.dragToPickARange",
-            "拖拽选片段 · [ / ] 设入出点",
-            "Drag to pick a range · [ and ] set the in and out points");
+        /// <summary>时间轴的定位、选段与还原提示。</summary>
+        public static readonly Str TimelineHint = new("editor.dragToPickARange", "点击或拖动定位 · Shift + 点击选段 · 双击还原", "Click or drag to seek · Shift-click to select · Double-click to reset");
+        /// <summary>时间轴菜单中的取消选中命令。</summary>
+        public static readonly Str ClearTimelineSelection = new("editor.clearTimelineSelection", "取消选中", "Deselect");
+        /// <summary>时间轴的 GIF 剪贴板格式提示。</summary>
+        public static readonly Str CopyGifHint = new("editor.copyGifHint", "复制 GIF 文件、动图数据和当前帧 · 支持单级透明", "Copy a GIF file, animation data, and the current frame · Binary transparency");
+        /// <summary>时间轴的 MP4 剪贴板格式提示。</summary>
+        public static readonly Str CopyMp4Hint = new("editor.copyMp4Hint", "复制 MP4 文件 · 透明区域按填充色合成", "Copy an MP4 file · Transparent areas use the matte color");
+        /// <summary>时间轴的 WebM 剪贴板格式提示。</summary>
+        public static readonly Str CopyWebmHint = new("editor.copyWebmHint", "复制 WebM 文件 · 保留透明度", "Copy a WebM file · Preserves transparency");
+        /// <summary>时间轴菜单中的当前帧格式，参数是格式名。</summary>
+        public static readonly Str CurrentFrameFormat = new("editor.currentFrameFormat", "{0} 当前帧", "{0} current frame");
 
         public static readonly Str EveryNFramesRowsCols = new(
             "editor.everyNFramesRowsCols",

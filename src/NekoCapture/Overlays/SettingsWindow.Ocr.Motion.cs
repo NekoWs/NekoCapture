@@ -37,7 +37,7 @@ public sealed partial class SettingsWindow
         /// <param name="animate">是否播放过渡。</param>
         public void SetVisible(bool shown, bool animate)
         {
-            if (_initialized && shown == _shown) return;
+            if (_initialized && shown == _shown && animate) return;
             _initialized = true; _shown = shown; int generation = ++_generation;
             double width = double.IsNaN(Host.Width) ? 0 : Host.Width, opacity = Host.Opacity, x = _shift.X;
             if (!animate || !Host.IsLoaded) { Finish(); return; }

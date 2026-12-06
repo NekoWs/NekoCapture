@@ -43,12 +43,14 @@ public sealed class AppSettings
     /// <summary>长按捕获帧率。</summary>
     public int Fps { get; set; } = 60;
 
-    /// <summary>跟随显示器刷新率：开启后捕获帧率自动取当前录制显示器的刷新率（如 160Hz 录满 160fps），
-    /// 关闭时用上面的手动 Fps。检测失败则回退手动值。</summary>
-    public bool FollowMonitorRefresh { get; set; } = false;
+    /// <summary>默认按当前录制显示器的刷新率捕获。关闭或检测失败时使用手动帧率。</summary>
+    public bool FollowMonitorRefresh { get; set; } = true;
 
-    /// <summary>录制产物格式：GIF 使用内置编码器，MP4/WebM 使用可选的 FFmpeg 组件。</summary>
-    public RecordFormat RecordFormat { get; set; } = RecordFormat.Gif;
+    /// <summary>未配置输出格式时使用 WebM。</summary>
+    internal const RecordFormat DefaultRecordFormat = RecordFormat.WebM;
+
+    /// <summary>录制产物格式。GIF 使用内置编码器，MP4 和 WebM 使用可选的 FFmpeg 组件。</summary>
+    public RecordFormat RecordFormat { get; set; } = DefaultRecordFormat;
 
     /// <summary>录制是否包含系统鼠标指针；WGC 与 GDI 后端均遵循此值。</summary>
     public bool RecordIncludeCursor { get; set; } = true;

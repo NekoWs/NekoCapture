@@ -151,8 +151,17 @@ static partial class Program
         var decoded = ClipboardWire.ReadFrame(reader);
         Require(decoded.W == original.W && decoded.H == original.H && decoded.TimeMs == original.TimeMs
             && decoded.Bgra.SequenceEqual(original.Bgra), "Clipboard transport changed frame data.");
+        foreach (string extension in new[] { "mp4", "webm" })
+        {
+            string path = Path.Combine(_output, $"capture.{extension}");
+            File.WriteAllBytes(path, new byte[] { 1 });
+            var data = ClipboardService.BuildFileDataObject(path);
+            Require(data.GetFileDropList().Cast<string>().SequenceEqual(new[] { path }),
+                "Recording file clipboard data must refer to the original container.");
+            TestClipboardWorkerWithoutCommit(ClipboardWire.RecordingFile, path);
+        }
         TestClipboardBusyRetry();
-        TestClipboardWorkerWithoutCommit();
+        TestClipboardWorkerWithoutCommit(ClipboardWire.Text, "Synthetic clipboard request");
     }
 
     static void TestClipboardBusyRetry()
@@ -177,7 +186,7 @@ static partial class Program
         }
     }
 
-    static void TestClipboardWorkerWithoutCommit()
+    static void TestClipboardWorkerWithoutCommit(byte operation, string payload)
     {
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe"))
         {
@@ -195,10 +204,10 @@ static partial class Program
             Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must acknowledge startup.");
             var writer = new BinaryWriter(worker.StandardInput.BaseStream);
             writer.Write(ClipboardWire.Magic);
-            writer.Write(ClipboardWire.Text);
-            writer.Write("Synthetic clipboard request");
+            writer.Write(operation);
+            writer.Write(payload);
             writer.Flush();
-            Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must prepare text before authorization.");
+            Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must prepare data before authorization.");
             worker.StandardInput.Close();
             Require(reader.ReadByte() == ClipboardWire.Error && reader.ReadString() == "await commit",
                 "Closing the request without authorization must fail before clipboard access.");

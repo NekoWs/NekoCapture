@@ -50,7 +50,7 @@ public static partial class SaveService
         sequence = BakedFrameList.Retain(sequence);
         using var reader = sequence.Frames as IDisposable;
         var settings = SettingsService.Shared?.Current;
-        var format = settings?.RecordFormat ?? RecordFormat.Gif;
+        var format = settings?.RecordFormat ?? AppSettings.DefaultRecordFormat;
         var matte = HexColor.Parse(settings?.VideoMatteColor ?? "#000000");
         string stem = Stamp();
         return await BackgroundWork.Run(() =>

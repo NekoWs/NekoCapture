@@ -55,6 +55,13 @@ public static class ClipboardService
             writer.Write(includePng); ClipboardWire.WriteFrame(writer, frame);
         }, cancellation);
 
+    /// <summary>将已编码的录制以文件形式放入剪贴板。</summary>
+    /// <param name="path">录制文件的绝对路径。调用方在写入成功后保留文件供粘贴。</param>
+    /// <param name="cancellation">取消排队或写入。</param>
+    /// <returns>完整写入为真，繁忙、超时或取消为假。</returns>
+    internal static Task<bool> SetRecordingFileAsync(string path, CancellationToken cancellation) =>
+        ClipboardBroker.WriteAsync(ClipboardWire.RecordingFile, writer => writer.Write(path), cancellation);
+
     /// <summary>异步复制文本。</summary>
     /// <param name="text">要复制的文本。</param>
     /// <param name="cancellation">取消排队或写入。</param>
@@ -93,11 +100,7 @@ public static class ClipboardService
     /// 文件与 GIF 字节两种形态照常给出——粘贴不到图也要能粘贴到文件。</returns>
     public static DataObject BuildDataObject(CapturedSequence seq, byte[] gifBytes, int frameIndex, string gifPath)
     {
-        var data = new DataObject();
-        // 1) CF_HDROP：GIF 文件
-        var files = new System.Collections.Specialized.StringCollection();
-        files.Add(gifPath);
-        data.SetFileDropList(files);
+        var data = BuildFileDataObject(gifPath);
         // 2) CF_DIB：当前帧（用于直接粘贴到聊天/画图）
         try
         {
@@ -108,6 +111,16 @@ public static class ClipboardService
         // 3) 自定义格式：原始 GIF 字节
         data.SetData(GifFormat, gifBytes);
         data.SetData(DataFormats.Serializable, gifBytes);
+        return data;
+    }
+
+    /// <summary>组装已落盘录制的文件剪贴板数据。</summary>
+    /// <param name="path">已落盘录制的绝对路径。</param>
+    /// <returns>尚未写入系统的文件数据对象。</returns>
+    internal static DataObject BuildFileDataObject(string path)
+    {
+        var data = new DataObject();
+        data.SetFileDropList(new System.Collections.Specialized.StringCollection { path });
         return data;
     }
 

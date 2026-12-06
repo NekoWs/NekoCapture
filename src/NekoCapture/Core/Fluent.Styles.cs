@@ -9,6 +9,8 @@ namespace NekoCapture.Core;
 /// 样式全部由 XAML 字符串现拼现解，颜色烘的是当次调用的主题色——主题切换后必须重新生成。</summary>
 public static partial class Fluent
 {
+    private static readonly object KeyboardFocusResource = new();
+
     #region 全局样式：主题化 ToolTip（淡入卡片）+ 细滚动条
 
     /// <summary>把 ToolTip 与 ScrollBar 的隐式样式写进 <c>Application.Resources</c>（键即类型）。
@@ -19,14 +21,22 @@ public static partial class Fluent
         if (app == null) return;
         app.Resources[typeof(System.Windows.Controls.ToolTip)] = ToolTipStyle();
         app.Resources[typeof(ScrollBar)] = ScrollBarStyle();
-        app.Resources[SystemParameters.FocusVisualStyleKey] = KeyboardFocusStyle();
+        var focus = KeyboardFocusStyle();
+        app.Resources[SystemParameters.FocusVisualStyleKey] = focus;
+        app.Resources[KeyboardFocusResource] = focus;
+    }
+
+    private static void ApplyKeyboardFocus(Control control)
+    {
+        if (control.ReadLocalValue(FrameworkElement.FocusVisualStyleProperty) == DependencyProperty.UnsetValue)
+            control.SetResourceReference(FrameworkElement.FocusVisualStyleProperty, KeyboardFocusResource);
     }
 
     static Style KeyboardFocusStyle() => (Style)System.Windows.Markup.XamlReader.Parse($$"""
         <Style TargetType="Control" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
           <Setter Property="Template"><Setter.Value><ControlTemplate>
-            <Border CornerRadius="10" BorderThickness="2" BorderBrush="{{Hex(Theme.Accent)}}"
-                Margin="2" IsHitTestVisible="False"/>
+            <Border CornerRadius="9" BorderThickness="1.5" BorderBrush="{{Hex(Theme.Accent)}}"
+                Margin="1" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
           </ControlTemplate></Setter.Value></Setter>
         </Style>
         """);

@@ -28,7 +28,7 @@ public sealed partial class EditorWindow : Window
         CommitTextInput();
         int idx = Math.Clamp(_index - TrimRange.a, 0, TrimRange.b - TrimRange.a);
         // 胶片条只由工具栏「生成胶片条」按钮显式触发，确定路径不自动生成。
-        StartEncode(null, null, async (seq, gif) =>
+        _ = StartEncodeAsync(null, null, async (seq, gif) =>
         {
             Trace.Log($"editor output gifBytes={gif?.Length ?? 0} frames={seq.Frames.Count}");
             if (!ManagedOutput)
@@ -308,7 +308,7 @@ public sealed partial class EditorWindow : Window
                 return;
             }
             path = EnsureExt(path, ext);
-            StartEncode(fmt, path, (output, _) =>
+            _ = StartEncodeAsync(fmt, path, (output, _) =>
             {
                 ShowSnack(Loc.F(K.Editor.Exported, System.IO.Path.GetFileName(path)));
                 Trace.Log($"video saved {path}");
@@ -319,7 +319,7 @@ public sealed partial class EditorWindow : Window
         else
         {
             path = EnsureExt(path, ".gif");
-            StartEncode(null, path, (output, _) =>
+            _ = StartEncodeAsync(null, path, (output, _) =>
             {
                 Trace.Log($"gif saved {path}");
                 ShowSnack(Loc.F(K.Editor.Exported, System.IO.Path.GetFileName(path)));

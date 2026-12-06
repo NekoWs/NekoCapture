@@ -19,6 +19,7 @@ public static partial class Fluent
     /// <returns>已应用当前控件样式的按钮。</returns>
     public static Button Ui(Button control, bool animateHover = true)
     {
+        ApplyKeyboardFocus(control);
         if (control.ReadLocalValue(Control.ForegroundProperty) == DependencyProperty.UnsetValue) control.Foreground = Theme.TextBrush;
         if (control.ReadLocalValue(Control.BackgroundProperty) == DependencyProperty.UnsetValue) control.Background = Theme.CardBgBrush;
         if (control.ReadLocalValue(Control.BorderBrushProperty) == DependencyProperty.UnsetValue) control.BorderBrush = Theme.StrokeFieldBrush;
@@ -67,7 +68,12 @@ public static partial class Fluent
     /// <summary>创建使用当前细轨道与圆柄模板的滑杆。</summary>
     /// <param name="control">滑杆范围、步长与布局参数。</param>
     /// <returns>使用当前模板的滑杆。</returns>
-    public static Slider Ui(Slider control) { StyleSlider(control); return control; }
+    public static Slider Ui(Slider control)
+    {
+        ApplyKeyboardFocus(control);
+        StyleSlider(control);
+        return control;
+    }
 
     /// <summary>创建使用当前菜单资源的右键菜单。</summary>
     /// <param name="control">菜单行为与布局参数。</param>

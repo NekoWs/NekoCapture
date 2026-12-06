@@ -57,14 +57,12 @@ public sealed partial class EditorWindow
 
     // 时间轴范围
     readonly Core.RangeDragState _rd = new();
-    // Background 必须非 null（透明即可）：null 时画布空白区不参与命中测试，轨道点选/拖动会失效
     TimelineSurface _rangeCanvas = new()
     {
         Height = 46,
         Cursor = Cursors.Hand,
-        ToolTip = Loc.T(K.Editor.DragToPickARange),
+        ToolTip = Loc.T(K.Editor.TimelineHint),
     };
-    bool _tlHover;
 
 
     void InitDrawing()
@@ -80,10 +78,9 @@ public sealed partial class EditorWindow
         // 视图几何唯一驱动：_viewGrid——视图容器的尺寸即视口，与画布命中态无关
         _viewGrid.SizeChanged += (_, _) => { UpdateImgRect(); RedrawAnns(); };
 
-        // 缩放：Ctrl+滚轮以光标为锚（真实用户路径）；平移：中键拖（任意工具）/ 浏览态放大后左键拖
+        // 滚轮以光标为锚缩放。中键拖动平移，浏览态放大后也可用左键平移。
         _viewGrid.PreviewMouseWheel += (_, e) =>
         {
-            if (Keyboard.Modifiers != ModifierKeys.Control) return;
             var p = e.GetPosition(_viewGrid);
             SetZoom(_zoom * (e.Delta > 0 ? 1.15 : 1 / 1.15), p.X, p.Y);
             e.Handled = true;
@@ -96,12 +93,9 @@ public sealed partial class EditorWindow
         _rangeCanvas.Paint = PaintTimeline;
         var rangeBorder = new Border { Child = _rangeCanvas };
         _rangeCanvas.MouseLeftButtonDown += Range_Down;
-        // 悬停提示可裁剪：未裁剪时两端也画出淡把手（PR 式 affordance，不悬停不打扰）
-        _rangeCanvas.MouseEnter += (_, _) => { _tlHover = true; DrawRange(); };
-        _rangeCanvas.MouseLeave += (_, _) => { _tlHover = false; DrawRange(); };
+        _rangeCanvas.MouseRightButtonUp += Range_OpenMenu;
         _rangeCanvas.MouseMove += Range_Move;
         _rangeCanvas.MouseLeftButtonUp += Range_Up;
-        _rangeCanvas.LostMouseCapture += (_, _) => { _tlMode = 0; DrawRange(); };
         _rangeCanvas.SizeChanged += (_, _) => DrawRange();
         _rangeHost = rangeBorder;
     }
@@ -264,14 +258,6 @@ public sealed partial class EditorWindow
         RefreshToolOptions();
     }
 
-    void Highlight(Button b, bool on) => Core.Fluent.HighlightBtn(b, on);
-
-    /// <summary>同步工具栏及浏览按钮的单选状态。</summary>
-    void RefreshToolHighlight()
-    {
-        for (int i = 0; i < _toolBtns.Count; i++) Highlight(_toolBtns[i], ToolOrder[i] == _tool);
-        if (_browseButton != null) Highlight(_browseButton, _tool == Tool.Browse);
-    }
     #endregion
 
     #region 记住上次的工具/颜色/粗细

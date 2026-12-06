@@ -119,7 +119,7 @@ internal sealed partial class OcrModelComponent
                 string license = Path.Combine(AppContext.BaseDirectory, "third-party", "ocr", "Apache-2.0.txt");
                 if (File.Exists(license)) File.Copy(license, Path.Combine(target, "Apache-2.0.txt"), true);
                 File.WriteAllText(Path.Combine(target, "ready"), _revision);
-            });
+            }, cancellation.Token);
             CurrentProgress = new(OcrComponentPhase.Available, DownloadBytes, 0);
         }
         catch (OperationCanceledException) { CurrentProgress = CurrentProgress with { Phase = OcrComponentPhase.Cancelled, Speed = 0 }; }

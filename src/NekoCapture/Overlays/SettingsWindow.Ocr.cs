@@ -25,33 +25,41 @@ public sealed partial class SettingsWindow
         uninstall.VerticalAlignment = VerticalAlignment.Center;
         ToolTipService.SetShowOnDisabled(uninstall, true);
         var deleteMotion = new OcrDeleteMotion(uninstall);
-        controls.Children.Add(deleteMotion.Host); controls.Children.Add(combo);
-        Grid.SetColumn(controls, 2); row.Children.Add(controls); panel.Children.Add(row);
-        var prompt = new StackPanel { Margin = new Thickness(32, 0, 0, 0), Tag = "ocr-model-download" };
-        panel.Children.Add(prompt);
-        OcrModelComponent? shown = null;
-        TextBlock? status = null;
-        Button? download = null;
-        Border? progress = null, fill = null;
-        double displayedProgress = -1;
+        controls.Children.Add(deleteMotion.Host);
+        controls.Children.Add(combo);
+        Grid.SetColumn(controls, 2);
+        row.Children.Add(controls);
+        panel.Children.Add(row);
 
-        void UpdateStatus(OcrModelComponent model)
+        var content = new StackPanel { Tag = "ocr-model-download" };
+        var prompt = Fluent.Revealable(content, slidePx: 0);
+        prompt.Margin = new Thickness(32, 0, 0, 0);
+        prompt.Tag = SettingsEntranceManualTag;
+        panel.Children.Add(prompt);
+        var line = new Grid { Margin = new Thickness(0, 2, 0, 6) };
+        line.ColumnDefinitions.Add(new ColumnDefinition());
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var status = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush, VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0) };
+        var download = Fluent.RoundButton(Loc.T(K.Common.DownloadAndInstall), Theme.Accent, Fluent.OnAccentColor(Theme.Accent), 12, true);
+        Grid.SetColumn(download, 1);
+        line.Children.Add(status);
+        line.Children.Add(download);
+        content.Children.Add(line);
+        var scale = new ScaleTransform(0, 1);
+        var fill = new Border { CornerRadius = new CornerRadius(10), Background = Theme.AccentBrush,
+            RenderTransform = scale, RenderTransformOrigin = new Point(0, 0.5) };
+        var track = new Border { Height = 4, Background = Theme.TrackBgBrush, Child = fill,
+            CornerRadius = new CornerRadius(10), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 8) };
+        var progress = Fluent.Revealable(track, slidePx: 0);
+        content.Children.Add(progress);
+
+        OcrModelComponent? shown = null;
+        bool promptOpen = false, progressOpen = false;
+        double displayedProgress = 0;
+
+        void UpdateStatus(OcrModelComponent model, OcrComponentProgress snapshot, double fraction)
         {
-            if (status == null || download == null || progress == null || fill == null) return;
-            var snapshot = model.CurrentProgress;
-            bool busy = model.Busy;
-            bool removing = snapshot.Phase == OcrComponentPhase.Uninstalling;
-            download.Visibility = model.Available ? Visibility.Collapsed : Visibility.Visible;
-            download.IsEnabled = !removing;
-            download.Content = Loc.T(busy && !removing ? K.Common.Cancel : K.Common.DownloadAndInstall);
-            progress.Visibility = busy && !removing ? Visibility.Visible : Visibility.Collapsed;
-            double fraction = Math.Clamp(snapshot.Bytes / (double)model.DownloadBytes, 0, 1);
-            if (fraction != displayedProgress)
-            {
-                displayedProgress = fraction;
-                ((ScaleTransform)fill.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty,
-                    new DoubleAnimation(fraction, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)));
-            }
             status.Text = snapshot.Phase switch
             {
                 OcrComponentPhase.Connecting => Loc.T(K.Settings.ComponentConnecting),
@@ -68,58 +76,104 @@ public sealed partial class SettingsWindow
             };
         }
 
-        void RenderPrompt(OcrModelComponent? model)
-        {
-            prompt.Children.Clear(); status = null; download = null; progress = fill = null; displayedProgress = -1;
-            if (model == null) return;
-            var line = new Grid { Margin = new Thickness(0, 2, 0, 6) };
-            line.ColumnDefinitions.Add(new ColumnDefinition());
-            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            status = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush, VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0) };
-            download = Fluent.RoundButton(Loc.T(K.Common.DownloadAndInstall), Theme.Accent, Fluent.OnAccentColor(Theme.Accent), 12, true);
-            download.Click += async (_, _) => { if (model.Busy) model.Cancel(); else await model.InstallAsync(); };
-            Grid.SetColumn(download, 1); line.Children.Add(status); line.Children.Add(download); prompt.Children.Add(line);
-            fill = new Border { CornerRadius = new CornerRadius(10), Background = Theme.AccentBrush,
-                RenderTransform = new ScaleTransform(0, 1), RenderTransformOrigin = new Point(0, 0.5) };
-            progress = new Border { Height = 4, Background = Theme.TrackBgBrush, Child = fill,
-                CornerRadius = new CornerRadius(10), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 8) };
-            prompt.Children.Add(progress); UpdateStatus(model);
-        }
-
         void Refresh(bool animate)
         {
             var selected = OcrModelComponent.For(_settings.Current.OcrEngine);
-            deleteMotion.SetVisible(selected != null, animate);
-            uninstall.IsEnabled = selected is { HasFiles: true, Busy: false, InUse: false };
+            var snapshot = selected?.CurrentProgress;
+            bool hasFiles = selected?.HasFiles == true;
+            bool busy = selected?.Busy == true;
+            bool inUse = selected?.InUse == true;
+            bool removing = snapshot?.Phase == OcrComponentPhase.Uninstalling;
+            deleteMotion.SetVisible(hasFiles || removing, animate);
+            uninstall.IsEnabled = hasFiles && !busy && !inUse;
             uninstall.Opacity = uninstall.IsEnabled ? 1 : 0.45;
-            uninstall.ToolTip = Loc.T(selected?.InUse == true ? K.Ocr.ModelInUse
-                : selected?.CurrentProgress.Phase == OcrComponentPhase.Uninstalling ? K.Ocr.Uninstalling : K.Ocr.Uninstall);
-            var needed = selected != null && (!selected.Available || selected.CurrentProgress.Phase == OcrComponentPhase.UninstallFailed)
-                ? selected : null;
-            if (ReferenceEquals(shown, needed)) { if (needed != null) UpdateStatus(needed); return; }
-            shown = needed;
-            if (animate) TransitionContent(prompt, () => RenderPrompt(needed));
-            else RenderPrompt(needed);
+            uninstall.ToolTip = Loc.T(inUse ? K.Ocr.ModelInUse : removing ? K.Ocr.Uninstalling : K.Ocr.Uninstall);
+
+            bool available = selected?.Available == true;
+            bool downloading = busy && !removing;
+            bool showPrompt = selected != null && (!available || downloading || snapshot?.Phase == OcrComponentPhase.UninstallFailed);
+            if (showPrompt && selected != null && snapshot != null)
+            {
+                download.Visibility = !removing && (!available || downloading) ? Visibility.Visible : Visibility.Collapsed;
+                download.Content = Loc.T(downloading ? K.Common.Cancel : K.Common.DownloadAndInstall);
+                double fraction = Math.Clamp(snapshot.Bytes / (double)selected.DownloadBytes, 0, 1);
+                if (downloading && (!animate || !ReferenceEquals(selected, shown) || fraction != displayedProgress))
+                {
+                    double from = scale.ScaleX;
+                    scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    scale.ScaleX = fraction;
+                    if (animate && progressOpen && ReferenceEquals(selected, shown) && from != fraction)
+                        scale.BeginAnimation(ScaleTransform.ScaleXProperty,
+                            new DoubleAnimation(from, fraction, TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { FillBehavior = FillBehavior.Stop });
+                    displayedProgress = fraction;
+                }
+                UpdateStatus(selected, snapshot, fraction);
+            }
+
+            if (showPrompt || !animate)
+                SetOcrSectionVisible(progress, ref progressOpen, downloading, animate && promptOpen);
+            SetOcrSectionVisible(prompt, ref promptOpen, showPrompt, animate);
+            shown = selected;
         }
 
         void Changed()
         {
             if (Dispatcher.HasShutdownStarted) return;
-            if (Dispatcher.CheckAccess()) Refresh(animate: true);
-            else Dispatcher.BeginInvoke(new Action(() => Refresh(animate: true)));
+            if (Dispatcher.CheckAccess()) RefreshVisibleModel();
+            else Dispatcher.BeginInvoke(new Action(RefreshVisibleModel));
         }
+
+        void RefreshVisibleModel()
+        {
+            if (panel.IsLoaded && panel.IsVisible) Refresh(animate: true);
+        }
+
         combo.SelectionChanged += (_, _) =>
         {
             if (combo.SelectedItem is not ComboBoxItem { Tag: string engine } || engine == _settings.Current.OcrEngine) return;
-            _settings.Mutate(s => s.OcrEngine = engine); Refresh(animate: true);
+            _settings.Mutate(s => s.OcrEngine = engine);
+            Refresh(animate: panel.IsVisible);
+        };
+        download.Click += async (_, _) =>
+        {
+            if (OcrModelComponent.For(_settings.Current.OcrEngine) is not { } model) return;
+            if (model.Busy) model.Cancel();
+            else await model.InstallAsync();
         };
         uninstall.Click += async (_, _) =>
         {
             if (OcrModelComponent.For(_settings.Current.OcrEngine) is { } model) await model.UninstallAsync();
         };
-        prompt.Loaded += (_, _) => { foreach (var model in OcrModelComponent.All) model.Changed += Changed; Refresh(animate: false); };
-        prompt.Unloaded += (_, _) => { foreach (var model in OcrModelComponent.All) model.Changed -= Changed; };
+        panel.Loaded += (_, _) =>
+        {
+            foreach (var model in OcrModelComponent.All) model.Changed += Changed;
+            Refresh(animate: false);
+        };
+        panel.Unloaded += (_, _) => { foreach (var model in OcrModelComponent.All) model.Changed -= Changed; };
+        panel.IsVisibleChanged += (_, _) => Refresh(animate: false);
         Refresh(animate: false);
+    }
+
+    static void SetOcrSectionVisible(Border section, ref bool open, bool visible, bool animate)
+    {
+        var target = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (open == visible && (animate || (section.Visibility == target && !section.HasAnimatedProperties))) return;
+        open = visible;
+        if (animate)
+        {
+            if (visible) Fluent.Reveal(section, slidePx: 0);
+            else Fluent.Conceal(section, slidePx: 0);
+        }
+        else
+        {
+            Fluent.RevealOpen(section);
+            if (!visible)
+            {
+                section.Opacity = 0;
+                section.Visibility = Visibility.Collapsed;
+            }
+        }
+        section.IsHitTestVisible = visible;
+        section.IsEnabled = visible;
     }
 }

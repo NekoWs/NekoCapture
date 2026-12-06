@@ -3,7 +3,7 @@ using NekoCapture.Capture;
 
 namespace NekoCapture.Encoding;
 
-/// <summary>剪贴板后台进程的二进制请求格式，像素与 GIF 直接写入管道。</summary>
+/// <summary>剪贴板后台进程的二进制请求格式，像素与 GIF 直接写入管道，已编码视频传递文件路径。</summary>
 internal static class ClipboardWire
 {
     /// <summary>独立进程入口参数。</summary>
@@ -24,6 +24,8 @@ internal static class ClipboardWire
     internal const byte Capture = 3;
     /// <summary>图片读取操作。</summary>
     internal const byte ReadImage = 4;
+    /// <summary>写入已编码的录制文件路径。</summary>
+    internal const byte RecordingFile = 5;
 
     /// <summary>写出单帧元数据与紧凑 BGRA。</summary>
     /// <param name="writer">请求或响应管道。</param>

@@ -105,15 +105,7 @@ public sealed partial class SettingsWindow
         };
         DockPanel.SetDock(_settingsHeadingHost, Dock.Top); right.Children.Add(_settingsHeadingHost);
         _settingsTabs = new WrapPanel { VerticalAlignment = VerticalAlignment.Top };
-        _settingsTabIndicatorShift = new TranslateTransform();
-        _settingsTabIndicatorScale = new ScaleTransform(0, 1);
-        _settingsTabIndicator = new Border
-        {
-            Height = 2, Width = 1, UseLayoutRounding = false, Background = Theme.AccentBrush,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            IsHitTestVisible = false, RenderTransform = new TransformGroup
-                { Children = { _settingsTabIndicatorScale, _settingsTabIndicatorShift } },
-        };
+        _settingsTabIndicator = new SelectionHighlight(Orientation.Horizontal, 2) { Fill = Theme.AccentBrush };
         _settingsTabCanvas = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
         _settingsTabCanvas.Children.Add(_settingsTabIndicator);
         _settingsTabCanvas.Children.Add(_settingsTabs);
@@ -123,7 +115,7 @@ public sealed partial class SettingsWindow
         _settingsTabs.LayoutUpdated += (_, _) =>
         {
             SyncTabStripHeight();
-            if (!TabIndicatorSliding) PlaceTabIndicator(false);
+            PlaceTabIndicator(_settingsTabIndicator.IsMoving);
         };
 
         _settingsHost = new Grid { ClipToBounds = true };

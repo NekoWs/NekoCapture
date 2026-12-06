@@ -67,8 +67,13 @@ static partial class Program
                 Arrange();
                 double startHeight = headingHost.ActualHeight;
                 double startBody = BodyTop();
+                var tabIndicator = VisualChildren(root).OfType<SelectionHighlight>().Single();
+                AwaitFrame(() => !tabIndicator.Bounds.IsEmpty);
+                var initialTab = tabIndicator.Bounds;
 
                 Click(Tab(K.SettingsNavigation.Project));
+                Require(tabIndicator.IsMoving && tabIndicator.Bounds == initialTab,
+                    $"Moving between settings tabs must start at {initialTab}, got {tabIndicator.Bounds}, moving={tabIndicator.IsMoving}.");
                 AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Project) && headingHost.HasAnimatedProperties);
                 Arrange();
                 double animatedBody = BodyTop();
@@ -82,6 +87,10 @@ static partial class Program
                 Click(Tab(K.SettingsNavigation.Project));
                 AwaitFrame(() => label.Text == Loc.T(K.SettingsNavigation.Project) && label.Opacity == 0);
                 AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
+                AwaitFrame(() => !tabIndicator.IsMoving);
+                Rect projectTab = tabIndicator.Bounds;
+                Require(!projectTab.IsEmpty && projectTab != initialTab,
+                    "An interrupted tab transition must settle at the selected page.");
 
                 Click(Nav("overview"));
                 Require(Body("project").RenderTransform.Value.IsIdentity, "Returning upward must keep the body in place.");
@@ -190,6 +199,13 @@ static partial class Program
         try
         {
             var root = (FrameworkElement)window.Content;
+            using var source = new HwndSource(new HwndSourceParameters("Editor motion test", (int)window.Width, (int)window.Height)
+            {
+                WindowStyle = unchecked((int)0x80000000),
+                ExtendedWindowStyle = (int)(Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW),
+            });
+            window.Content = null;
+            source.RootVisual = root;
             var export = VisualChildren(root).OfType<ProgressBar>().Single();
             DependencyObject? exportPanel = export.Parent;
             while (exportPanel is FrameworkElement { Parent: { } parent } && exportPanel is not Border)
@@ -208,8 +224,27 @@ static partial class Program
             window.SetWorkspaceBusy(false);
             Require(LayoutCanvas() == normalBounds && panel.Visibility == Visibility.Collapsed && !export.IsIndeterminate,
                 "Finishing an export must keep the editor canvas sized and positioned.");
-            Require(new WindowInteropHelper(window).Handle == IntPtr.Zero && !window.IsVisible,
+
+            var toolIndicator = VisualChildren(root).OfType<SelectionHighlight>().Single();
+            var rail = (Grid)toolIndicator.Parent;
+            var toolButtons = VisualChildren(rail).OfType<Button>().ToArray();
+            AwaitFrame(() => toolIndicator.IsLoaded && !toolIndicator.Bounds.IsEmpty);
+            Rect browse = toolIndicator.Bounds;
+            toolButtons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(toolIndicator.IsMoving && toolIndicator.Bounds == browse,
+                $"An editor tool must start at {browse}, got {toolIndicator.Bounds}, moving={toolIndicator.IsMoving}.");
+            AwaitFrame(() => toolIndicator.IsMoving && toolIndicator.Bounds.Y > browse.Y + 1
+                && toolIndicator.Bounds.Height > browse.Height + 1);
+            Rect during = toolIndicator.Bounds;
+            toolButtons[^1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(toolIndicator.IsMoving && toolIndicator.Bounds == during,
+                "Changing tools mid-transition must continue from the current drawn bounds.");
+            AwaitFrame(() => !toolIndicator.IsMoving);
+            Require(toolIndicator.Bounds.Y > browse.Y && toolIndicator.Bounds.Height == browse.Height,
+                "The tool indicator must return to the target button's resting size.");
+            Require(new WindowInteropHelper(window).Handle == IntPtr.Zero && !window.IsVisible && !Win32.IsWindowVisible(source.Handle),
                 "The editor layout check must stay off the desktop.");
+            source.RootVisual = null;
 
             Rect LayoutCanvas()
             {

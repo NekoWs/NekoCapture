@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using NekoCapture.Core;
 using NekoCapture.Overlays;
 using NekoCapture.Services;
@@ -60,6 +61,51 @@ static partial class Program
         tilted.BeginPointerSelection(rotate.Transform(new Point(5, 25)), false, 1);
         tilted.EndPointerSelection(rotate.Transform(new Point(120, 25)));
         Require(tilted.SelectedText == "AB CD", "Blank endpoints must follow the orientation of a rotated text line.");
+
+        TestOcrFullText(new OcrOutcome(OcrStatus.Success, "AB CD\nXYZ") { Image = image, Lines = lines });
+    }
+
+    static void TestOcrFullText(OcrOutcome document)
+    {
+        string? copiedText = null;
+        var window = new OcrResultWindow(document, null, text =>
+        {
+            copiedText = text;
+            return Task.FromResult(true);
+        });
+        try
+        {
+            var root = (FrameworkElement)window.Content;
+            var imagePane = VisualChildren(root).OfType<ScrollViewer>().Single(scroll => scroll.Content is OcrImageView);
+            var textPane = VisualChildren(root).OfType<TextBox>().Single();
+            foreach (var size in new[] { new Size(430, 300), new Size(960, 600) })
+            {
+                root.Measure(size);
+                root.Arrange(new Rect(size));
+                var imageBounds = imagePane.TransformToAncestor(root).TransformBounds(new Rect(imagePane.RenderSize));
+                var textBounds = textPane.TransformToAncestor(root).TransformBounds(new Rect(textPane.RenderSize));
+                Require(imageBounds.Right < textBounds.Left && textBounds.Right <= size.Width
+                    && textBounds.Width > 100 && textBounds.Height > 100,
+                    $"Both OCR panes must fit side by side at {size.Width}×{size.Height}.");
+            }
+
+            Require(textPane.Text == document.Text && textPane.IsReadOnly && textPane.TextWrapping == TextWrapping.Wrap
+                && textPane.VerticalScrollBarVisibility == ScrollBarVisibility.Auto,
+                "The text pane must display all recognized lines in a read-only, scrolling field.");
+            Require(!ApplicationCommands.Copy.CanExecute(null, textPane), "Copy must be disabled before selecting text.");
+            textPane.Select(3, 2);
+            Require(ApplicationCommands.Copy.CanExecute(null, textPane), "Copy must be available after selecting text.");
+            // 产品的预览处理缺失时，在原生文本框执行复制前终止路由。
+            CommandManager.AddPreviewExecutedHandler(textPane, (_, e) => e.Handled = true);
+            ApplicationCommands.Copy.Execute(null, textPane);
+            Require(copiedText == "CD", "The text pane copy command must pass only the selected text to the clipboard writer.");
+
+            var menuItems = textPane.ContextMenu.Items.OfType<MenuItem>().ToArray();
+            Require(menuItems.Any(item => item.Command == ApplicationCommands.Copy && item.CommandTarget == textPane)
+                && menuItems.Any(item => item.Command == ApplicationCommands.SelectAll && item.CommandTarget == textPane),
+                "The mouse menu must route Copy and Select All to the text pane.");
+        }
+        finally { window.Close(); }
     }
 
     static void TestUpdateCardLayout()

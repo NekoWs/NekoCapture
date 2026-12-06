@@ -1,0 +1,89 @@
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using NekoCapture.Core;
+using NekoCapture.Encoding;
+using NekoCapture.Services;
+
+namespace NekoCapture.Overlays;
+
+/// <summary>时间轴菜单与选段剪贴板操作。</summary>
+public sealed partial class EditorWindow
+{
+    void Range_OpenMenu(object sender, MouseButtonEventArgs e)
+    {
+        if (_encoding || _rangeCanvas.IsMouseCaptured) return;
+        var menu = BuildTimelineMenu();
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    /// <summary>为当前选段创建使用 Fluent 样式的时间轴菜单。</summary>
+    /// <returns>在指针处展开的菜单。</returns>
+    internal ContextMenu BuildTimelineMenu()
+    {
+        var menu = NewWorkspaceMenu(_rangeCanvas);
+        menu.Placement = PlacementMode.MousePoint;
+        var (a, b) = TrimRange;
+        var reset = new MenuItem
+        {
+            Header = Loc.T(K.Editor.ClearTimelineSelection),
+            IsEnabled = a != 0 || b != _seq.Frames.Count - 1,
+        };
+        reset.Click += (_, _) => ResetTrim();
+        menu.Items.Add(reset);
+
+        var copy = new MenuItem { Header = Loc.T(K.Common.Copy) };
+        menu.Items.Add(copy);
+        Add("GIF", K.Editor.CopyGifHint, () => CopyTimelineRecording(null));
+        AddVideo("MP4", K.Editor.CopyMp4Hint, VideoFormat.Mp4);
+        AddVideo("WebM", K.Editor.CopyWebmHint, VideoFormat.WebM);
+        Add(Loc.F(K.Editor.CurrentFrameFormat, "PNG"), K.Editor.CopyCurrentFrame, CopyCurrentFrame);
+        return menu;
+
+        void AddVideo(string label, Str hint, VideoFormat format)
+        {
+            bool ready = FfmpegLocator.Find(format) != null;
+            Add(label, ready ? hint : K.Editor.FfmpegNotFoundSoVideo, () => CopyTimelineRecording(format), ready);
+        }
+
+        void Add(string label, Str hint, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = label, ToolTip = Loc.T(hint), IsEnabled = enabled };
+            ToolTipService.SetShowOnDisabled(item, true);
+            item.Click += (_, _) => action();
+            copy.Items.Add(item);
+        }
+    }
+
+    async void CopyTimelineRecording(VideoFormat? format)
+    {
+        if (_encoding || _userClosed) return;
+        using var activity = BackgroundWork.Hold();
+        CommitTextInput();
+        var (a, b) = TrimRange;
+        int index = Math.Clamp(_index - a, 0, b - a);
+        string? path = format is { } video
+            ? TempFiles.PathOf($"capture-{Guid.NewGuid():N}{(video == VideoFormat.Mp4 ? ".mp4" : ".webm")}")
+            : null;
+        bool copied = false;
+        try
+        {
+            await StartEncodeAsync(format, path, async (sequence, gif) =>
+            {
+                SetExportProgress(Loc.T(K.Common.CopyingClipboard));
+                var cancellation = _commitCts?.Token ?? default;
+                copied = path == null
+                    ? await ClipboardService.SetCaptureAsync(sequence, gif!, index, cancellation)
+                    : await ClipboardService.SetRecordingFileAsync(path, cancellation);
+                if (!copied) cancellation.ThrowIfCancellationRequested();
+                if (!_userClosed) ShowSnack(Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable));
+            }, clipboardCopy: true);
+        }
+        finally
+        {
+            if (path != null && !copied)
+                await Task.Run(() => TempFiles.Drop(path));
+        }
+    }
+}

@@ -34,17 +34,7 @@ public sealed partial class SettingsWindow
                 <Border BorderBrush="{{Theme.StrokeSoft}}" BorderThickness="0,0,0,1">
                   <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
                 </Border>
-                <Canvas IsHitTestVisible="False">
-                  <Border x:Name="selectionIndicator" Height="3" Width="1"
-                      Background="{{Theme.Accent}}" Visibility="Collapsed">
-                    <Border.RenderTransform>
-                      <TransformGroup>
-                        <ScaleTransform ScaleX="0"/>
-                        <TranslateTransform/>
-                      </TransformGroup>
-                    </Border.RenderTransform>
-                  </Border>
-                </Canvas>
+                <Grid x:Name="selectionLayer" IsHitTestVisible="False"/>
               </Grid>
             </ControlTemplate>
             """);
@@ -54,7 +44,8 @@ public sealed partial class SettingsWindow
         foreach (var choice in choices) tabs.Items.Add(new TabItem { Header = choice.Label });
         tabs.SelectedIndex = Math.Clamp(selected, -1, choices.Length - 1);
         int active = tabs.SelectedIndex;
-        void Move() => tabs.Dispatcher.BeginInvoke(new Action(() => MoveBehaviorIndicator(tabs)),
+        var indicator = new SelectionHighlight(Orientation.Horizontal, 2) { Fill = Theme.AccentBrush };
+        void Move() => tabs.Dispatcher.BeginInvoke(new Action(() => MoveBehaviorIndicator(tabs, indicator)),
             System.Windows.Threading.DispatcherPriority.Loaded);
         tabs.Loaded += (_, _) => Move();
         tabs.SizeChanged += (_, _) => Move();
@@ -70,32 +61,14 @@ public sealed partial class SettingsWindow
         return tabs;
     }
 
-    static void MoveBehaviorIndicator(TabControl tabs)
+    static void MoveBehaviorIndicator(TabControl tabs, SelectionHighlight indicator)
     {
         if (!tabs.IsLoaded || tabs.SelectedItem is not TabItem selected || selected.ActualWidth <= 0
-            || tabs.Template.FindName("selectionIndicator", tabs) is not Border indicator) return;
-        var at = selected.TranslatePoint(new Point(10, selected.ActualHeight - 3), tabs);
+            || tabs.Template.FindName("selectionLayer", tabs) is not Grid layer) return;
+        if (!layer.Children.Contains(indicator)) layer.Children.Add(indicator);
+        var at = selected.TranslatePoint(new Point(10, selected.ActualHeight - 3), layer);
         double width = Math.Max(20, selected.ActualWidth - 20);
-        var transform = (TransformGroup)indicator.RenderTransform;
-        if (transform.IsFrozen) { transform = transform.CloneCurrentValue(); indicator.RenderTransform = transform; }
-        var scale = (ScaleTransform)transform.Children[0];
-        var shift = (TranslateTransform)transform.Children[1];
-        bool animate = indicator.Visibility == Visibility.Visible;
-        if (animate && (double)scale.GetAnimationBaseValue(ScaleTransform.ScaleXProperty) == width
-            && (double)shift.GetAnimationBaseValue(TranslateTransform.XProperty) == at.X
-            && (double)shift.GetAnimationBaseValue(TranslateTransform.YProperty) == at.Y) return;
-        double fromWidth = scale.ScaleX, fromX = shift.X, fromY = shift.Y;
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        shift.BeginAnimation(TranslateTransform.XProperty, null); shift.BeginAnimation(TranslateTransform.YProperty, null);
-        scale.ScaleX = width; shift.X = at.X; shift.Y = at.Y; indicator.Visibility = Visibility.Visible;
-        if (!animate) return;
-        var duration = new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.StateMs));
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        DoubleAnimation Slide(double from, double to) => new(from, to, duration)
-            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, Slide(fromWidth, width));
-        shift.BeginAnimation(TranslateTransform.XProperty, Slide(fromX, at.X));
-        shift.BeginAnimation(TranslateTransform.YProperty, Slide(fromY, at.Y));
+        indicator.MoveTo(new Rect(at.X, at.Y, width, 2.5), animate: true);
     }
 
     static Style BehaviorTabStyle(Color backing)
@@ -107,6 +80,7 @@ public sealed partial class SettingsWindow
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
               <Setter Property="Padding" Value="12,8"/>
               <Setter Property="Cursor" Value="Hand"/>
+              <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
               <Setter Property="Foreground" Value="{{Fluent.InkOn(backing, Theme.Text)}}"/>
               <Setter Property="Template">
                 <Setter.Value>
@@ -117,7 +91,8 @@ public sealed partial class SettingsWindow
                       <ContentPresenter x:Name="label" ContentSource="Header" Margin="{TemplateBinding Padding}"
                           HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontWeight="SemiBold"
                           TextElement.Foreground="{TemplateBinding Foreground}"/>
-                      <Border x:Name="focus" CornerRadius="10,10,0,0" BorderBrush="{{Theme.StrokeSoft}}" BorderThickness="1" Opacity="0"/>
+                      <Border x:Name="focus" CornerRadius="9" BorderBrush="{{Theme.Accent}}" BorderThickness="1.5"
+                              Margin="1" IsHitTestVisible="False" Opacity="0"/>
                     </Grid>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True">

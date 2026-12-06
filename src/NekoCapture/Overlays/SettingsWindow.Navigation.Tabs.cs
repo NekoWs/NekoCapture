@@ -16,13 +16,9 @@ public sealed partial class SettingsWindow
     private IReadOnlyList<string> _settingsTabIds = Array.Empty<string>();
     private double _tabStripTarget;
     private int _tabStripGeneration;
-    private DoubleAnimation? _tabSlide;
-    private bool TabIndicatorSliding => _tabSlide != null;
     private WrapPanel _settingsTabs = null!;
     private Grid _settingsTabCanvas = null!;
-    private Border _settingsTabIndicator = null!;
-    private TranslateTransform _settingsTabIndicatorShift = null!;
-    private ScaleTransform _settingsTabIndicatorScale = null!;
+    private SelectionHighlight _settingsTabIndicator = null!;
     private Border _settingsTabHost = null!;
 
     private sealed record TabButton(string Id, Button Button, TextBlock Label, SolidColorBrush Ink);
@@ -39,11 +35,10 @@ public sealed partial class SettingsWindow
     {
         var ids = SettingsTabIds();
         if (ReferenceEquals(ids, _settingsTabIds)) return;
+        _settingsTabIndicator.MoveTo(Rect.Empty, animate: false);
         BuildSettingsTabs(ids);
         PaintSettingsTabs(false);
         AnimateSettingsTabStrip(animate);
-        ResetTabIndicatorAnimation();
-        _settingsTabIndicatorScale.ScaleX = 0;
         _settingsTabs.BeginAnimation(OpacityProperty, animate && ids.Count > 0
             ? SettingsMotion(0, 1, TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)) : null);
     }
@@ -81,7 +76,7 @@ public sealed partial class SettingsWindow
             bool lit = chip.Id == _currentSettingsPage || chip.Button.IsMouseOver;
             TintColor(chip.Ink, lit ? Theme.Text : Theme.TextDim, ms);
         }
-        _settingsTabIndicator.Background = Theme.AccentBrush;
+        _settingsTabIndicator.Fill = Theme.AccentBrush;
     }
 
     private static void TintColor(SolidColorBrush brush, Color to, int ms)
@@ -102,33 +97,8 @@ public sealed partial class SettingsWindow
         if (chip == null || chip.Label.ActualWidth <= 0) return;
         var at = chip.Label.TranslatePoint(new Point(0, 0), _settingsTabCanvas);
         var tab = chip.Button.TranslatePoint(new Point(0, 0), _settingsTabCanvas);
-        double width = chip.Label.ActualWidth;
         double top = tab.Y + chip.Button.ActualHeight - 3;
-        var shift = _settingsTabIndicatorShift;
-        var scale = _settingsTabIndicatorScale;
-        double fromX = shift.X, fromY = shift.Y, fromWidth = scale.ScaleX;
-        if (Math.Abs(fromX - at.X) + Math.Abs(fromY - top) + Math.Abs(fromWidth - width) < 0.25) return;
-        shift.X = at.X; shift.Y = top; scale.ScaleX = width;
-        if (!animate || !_settingsTabIndicator.IsLoaded)
-        {
-            ResetTabIndicatorAnimation();
-            return;
-        }
-        var duration = TimeSpan.FromMilliseconds(Fluent.Motion.StateMs);
-        var slide = SettingsMotion(fromX, at.X, duration);
-        _tabSlide = slide;
-        slide.Completed += (_, _) => { if (ReferenceEquals(_tabSlide, slide)) _tabSlide = null; };
-        shift.BeginAnimation(TranslateTransform.XProperty, slide);
-        shift.BeginAnimation(TranslateTransform.YProperty, SettingsMotion(fromY, top, duration));
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, SettingsMotion(fromWidth, width, duration));
-    }
-
-    private void ResetTabIndicatorAnimation()
-    {
-        _tabSlide = null;
-        _settingsTabIndicatorShift.BeginAnimation(TranslateTransform.XProperty, null);
-        _settingsTabIndicatorShift.BeginAnimation(TranslateTransform.YProperty, null);
-        _settingsTabIndicatorScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        _settingsTabIndicator.MoveTo(new Rect(at.X, top, chip.Label.ActualWidth, 2.5), animate);
     }
 
     private void SyncTabStripHeight()

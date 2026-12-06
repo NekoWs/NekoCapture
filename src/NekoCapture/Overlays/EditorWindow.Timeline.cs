@@ -75,14 +75,17 @@ public sealed partial class EditorWindow
     {
         if (_encoding) return;
         if (_playing) TogglePlay();
+        _timelineSelectionAnchor = null;
         _rd.Count = _seq.Frames.Count;
         if (start) _rd.SetA(_index); else _rd.SetB(_index);
         Show(_index);
     }
 
-    void ResetTrim()
+    /// <summary>清除选段并恢复完整录制范围。</summary>
+    internal void ResetTrim()
     {
         if (_encoding) return;
+        _timelineSelectionAnchor = null;
         _rd.A = _rd.B = -1;
         Show(_index);
     }
@@ -154,8 +157,6 @@ public sealed partial class EditorWindow
 
     void DrawRange()
     {
-        _rd.Count = _seq.Frames.Count;
-        _rd.Width = _rangeCanvas.ActualWidth;
         _rangeCanvas.InvalidateVisual();
         UpdateTimelineStatus();
     }
@@ -176,6 +177,9 @@ public sealed partial class EditorWindow
         {
             var selected = new SolidColorBrush(Color.FromArgb(0x45, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B));
             context.DrawRoundedRectangle(selected, null, new Rect(left, 9, Math.Max(1, right - left), 20), 4, 4);
+            var edge = new Pen(accent, 2);
+            context.DrawLine(edge, new Point(Math.Max(1, left), 9), new Point(Math.Max(1, left), 29));
+            context.DrawLine(edge, new Point(Math.Min(width - 1, right), 9), new Point(Math.Min(width - 1, right), 29));
         }
         double tickStep = Math.Max(1, Math.Ceiling(10 / Math.Max(0.001, px)));
         var tickPen = new Pen(Theme.StrokeSoftBrush, 1);
@@ -194,10 +198,6 @@ public sealed partial class EditorWindow
             double x = Math.Clamp(index * px - label.Width / 2, 0, Math.Max(0, width - label.Width));
             context.DrawText(label, new Point(x, 31));
         }
-        bool active = _rd.A >= 0;
-        var handles = active ? accent : new SolidColorBrush(Color.FromArgb((byte)(_tlHover ? 0xD0 : 0x80), Theme.Text.R, Theme.Text.G, Theme.Text.B));
-        context.DrawRoundedRectangle(handles, null, new Rect(Math.Clamp(left - 2, 0, width - 4), 7, 4, 24), 2, 2);
-        context.DrawRoundedRectangle(handles, null, new Rect(Math.Clamp(right - 2, 0, width - 4), 7, 4, 24), 2, 2);
         double position = Math.Clamp(_index * px, 1, width - 1);
         var head = Theme.TextBrush;
         context.DrawLine(new Pen(head, 1.5), new Point(position, 5), new Point(position, 29));

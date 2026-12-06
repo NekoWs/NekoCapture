@@ -41,7 +41,10 @@ public static partial class K
             "托盘触发后倒数几秒再截——摆好菜单/悬停再入镜，支持自定义秒数",
             "Counts down before shooting so menus and tooltips stay on screen; the seconds are adjustable");
         public static readonly Str FilmStripHint = new("help.ctrlHBlendsTheFrames", "「生成胶片条」将录制中的抽样帧合成一张图片。", "Film strip combines sampled frames from a recording into one image.");
-        public static readonly Str CtrlWheel = new("help.ctrlWheel", "Ctrl+滚轮", "Ctrl+wheel");
+        /// <summary>编辑器画布的缩放输入。</summary>
+        public static readonly Str EditorWheel = new("help.ctrlWheel", "滚轮", "Wheel");
+        /// <summary>录制编辑器时间轴的帮助条目名称。</summary>
+        public static readonly Str RecordingTimeline = new("help.recordingTimeline", "录制时间轴", "Recording timeline");
         public static readonly Str DoubleClickTheCanvas = new("help.doubleClickTheCanvas", "双击画布", "Double-click the canvas");
         public static readonly Str DoneCopiesTheClipCancel = new("help.doneCopiesTheClipCancel", "完成编辑并按行为配置处理结果，或关闭编辑器", "Finish editing and run the configured actions, or close the editor");
         public static readonly Str Drag = new("help.drag", "拖动", "Drag");

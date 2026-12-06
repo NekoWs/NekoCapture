@@ -389,7 +389,8 @@ public sealed class HelpWindow : Window
             ("\uE70F", Loc.T(K.Common.Editor), Loc.T(K.Help.WatchTrimAnnotateCopy), p =>
             {
                 KV(p, EditorKeysFor("play-toggle", "frame-prev", "frame-next"), Loc.T(K.Help.PlayAndPauseStep), keys: true);
-                KV(p, Loc.T(K.Help.CtrlWheel), Loc.T(K.Help.ZoomToInspectPixels));
+                KV(p, Loc.T(K.Help.EditorWheel), Loc.T(K.Help.ZoomToInspectPixels));
+                KV(p, Loc.T(K.Help.RecordingTimeline), Loc.T(K.Editor.TimelineHint));
                 KV(p, EditorKeysFor("trim-a", "trim-b"), Loc.T(K.Help.TrimTheHead), keys: true);
                 KV(p, EditorKeysFor("commit", "close"), Loc.T(K.Help.DoneCopiesTheClipCancel), keys: true);
                 KV(p, EditorKeysFor("save-frame", "save-recording"), Loc.T(K.Help.SaveTheCurrentFrameAs), keys: true);
