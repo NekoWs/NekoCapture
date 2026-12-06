@@ -16,11 +16,8 @@ public sealed partial class SettingsWindow
     private string? _settingsIndicatorRoot;
     private Grid _settingsHost = null!;
     private ScrollViewer _settingsScroller = null!;
-    private Border _settingsHeadingHost = null!;
-    private Grid _settingsHeading = null!;
     private TextBlock _settingsHeader = null!;
-    private SettingsTitleVisual _settingsTitleVisual = null!;
-    private TextBlock _settingsSummary = null!;
+    private RollingTitle _settingsTitleVisual = null!;
     private Button _settingsAddBehavior = null!;
     private WrapPanel _settingsCrumbs = null!;
     private Border _settingsCrumbHost = null!;
@@ -80,28 +77,20 @@ public sealed partial class SettingsWindow
         _settingsHeader = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
             TextTrimming = TextTrimming.CharacterEllipsis };
         System.Windows.Automation.AutomationProperties.SetHeadingLevel(_settingsHeader, System.Windows.Automation.AutomationHeadingLevel.Level1);
-        _settingsSummary = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush,
-            Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap };
-        _settingsTitleVisual = new SettingsTitleVisual(_settingsHeader);
-        var titleLayer = new Grid { Children = { _settingsHeader, _settingsTitleVisual } };
-        var headingText = new StackPanel();
-        headingText.Children.Add(titleLayer); headingText.Children.Add(_settingsSummary);
-        _settingsHeading = new Grid { VerticalAlignment = VerticalAlignment.Top };
-        _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition());
-        _settingsHeading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _settingsHeading.Children.Add(headingText);
+        _settingsTitleVisual = new RollingTitle(_settingsHeader);
+        var titleLayer = new Grid { VerticalAlignment = VerticalAlignment.Center, Children = { _settingsHeader, _settingsTitleVisual } };
+        var heading = new Grid { Margin = new Thickness(24, 14, 24, 10) };
+        heading.ColumnDefinitions.Add(new ColumnDefinition());
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heading.Children.Add(titleLayer);
         _settingsAddBehavior = TriggerAddButton(K.Behaviors.Add, "settings-new-behavior", AddSettingsBehavior, primary: true);
         _settingsAddBehavior.HorizontalAlignment = HorizontalAlignment.Right;
         _settingsAddBehavior.VerticalAlignment = VerticalAlignment.Center;
         _settingsAddBehavior.Margin = new Thickness(12, 0, 0, 0);
-        _settingsAddBehavior.Visibility = Visibility.Collapsed;
+        _settingsAddBehavior.Visibility = Visibility.Hidden;
         Grid.SetColumn(_settingsAddBehavior, 1);
-        _settingsHeading.Children.Add(_settingsAddBehavior);
-        _settingsHeadingHost = new Border
-        {
-            Child = _settingsHeading, Margin = new Thickness(24, 16, 24, 10), ClipToBounds = true,
-        };
-        DockPanel.SetDock(_settingsHeadingHost, Dock.Top); right.Children.Add(_settingsHeadingHost);
+        heading.Children.Add(_settingsAddBehavior);
+        DockPanel.SetDock(heading, Dock.Top); right.Children.Add(heading);
         _settingsTabs = new WrapPanel { VerticalAlignment = VerticalAlignment.Top };
         _settingsTabIndicator = new SelectionHighlight(10);
         _settingsTabCanvas = new Grid { HorizontalAlignment = HorizontalAlignment.Left };

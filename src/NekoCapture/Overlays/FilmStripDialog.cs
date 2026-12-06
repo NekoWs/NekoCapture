@@ -111,7 +111,7 @@ public sealed class FilmStripDialog : Window
         Refresh(take, now: true);
         Loaded += (_, _) =>
         {
-            Fluent.CascadeRows(content, risePx: 6);
+            Fluent.CascadeIn(content.Children.OfType<FrameworkElement>().Skip(1).ToArray(), risePx: 6);
             slider.Focus();
         };
         Closed += (_, _) =>
@@ -124,17 +124,16 @@ public sealed class FilmStripDialog : Window
     StackPanel Build(Slider slider)
     {
         var root = new StackPanel();
-        root.Children.Add(new TextBlock
+        var title = RollingTitle.WithEntrance(new TextBlock
         {
             Text = Loc.T(K.Editor.FilmStrip), FontSize = 15, FontWeight = FontWeights.SemiBold,
             Foreground = Theme.TextBrush,
         });
-        root.Children.Add(new TextBlock
-        {
-            Text = Loc.F(K.Editor.SamplesTheCurrentRecordingInto, _total),
-            FontSize = 12, Foreground = Theme.TextDimBrush,
-            Margin = new Thickness(0, 3, 0, 12), TextWrapping = TextWrapping.Wrap,
-        });
+        title.Margin = new Thickness(0, 0, 0, 12);
+        root.Children.Add(title);
+        string frameHelp = Loc.F(K.Editor.SamplesTheCurrentRecordingInto, _total);
+        slider.ToolTip = frameHelp;
+        System.Windows.Automation.AutomationProperties.SetHelpText(slider, frameHelp);
 
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

@@ -27,17 +27,15 @@ public sealed partial class SettingsWindow
         var product = new Grid { Margin = new Thickness(8, 12, 8, 22) };
         product.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         product.ColumnDefinitions.Add(new ColumnDefinition());
-        for (int row = 0; row < 3; row++) product.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int row = 0; row < 2; row++) product.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var mark = Fluent.Vector("product-mark", 28, new SolidColorBrush(Color.FromRgb(0x49, 0xC0, 0xF2)));
         mark.Margin = new Thickness(0, 0, 10, 0);
         mark.VerticalAlignment = VerticalAlignment.Center;
         product.Children.Add(mark);
         AddProductText(new TextBlock { Text = Loc.T(K.About.Product), FontSize = 25,
             FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush }, 0);
-        AddProductText(new TextBlock { Text = Loc.T(K.About.Description), Foreground = Theme.TextBrush,
-            FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) }, 1);
         AddProductText(new TextBlock { Text = Loc.F(K.About.Version, UpdateService.CurrentVersion),
-            Foreground = Theme.TextDimBrush, FontSize = 12, Margin = new Thickness(0, 5, 0, 0) }, 2);
+            Foreground = Theme.TextDimBrush, FontSize = 12, Margin = new Thickness(0, 5, 0, 0) }, 1);
         panel.Children.Add(product);
         panel.Children.Add(SettingsPageEntry("updates"));
         panel.Children.Add(SettingsPageEntry("project"));

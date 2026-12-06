@@ -61,13 +61,12 @@ public sealed partial class EditorWindow
 
     void RefreshToolOptions()
     {
-        if (_activeToolLabel == null) return;
+        if (_activeToolLabel == null || _activeToolTitle == null) return;
         string name = _tool == Tool.Browse ? Loc.T(K.Editor.Browse)
             : Loc.T(ToolCatalog.Tools[Array.IndexOf(ToolOrder, _tool)].Tip);
-        bool nameChanged = _activeToolLabel.Text != name;
-        _activeToolLabel.Text = name;
+        if (_activeToolLabel.Text != name)
+            _activeToolTitle.SetTitle(name, _workspaceEntered && SystemParameters.ClientAreaAnimation);
         List<FrameworkElement?>? entered = null;
-        if (nameChanged) AddEntrance(_activeToolLabel);
 
         bool style = _sel != null || _tool is not (Tool.Browse or Tool.Select or Tool.Crop);
         bool text = TextRelevant;

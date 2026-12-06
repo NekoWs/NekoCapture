@@ -12,6 +12,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class EditorWindow
 {
     TextBlock? _titleLabel, _activeToolLabel, _contextHint, _dimensionsLabel;
+    RollingTitle? _workspaceTitle, _activeToolTitle;
     TextBlock? _exportLabel;
     Button? _browseButton, _finishButton, _saveButton, _resetCropButton, _zoomButton, _cancelExportButton, _deleteSelectionButton;
     Border? _busyPanel;
@@ -27,15 +28,20 @@ public sealed partial class EditorWindow
         { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         _root = root;
         Content = root;
-        var header = BuildHeader();
+        var header = BuildHeader(out var identity, out var workspaceTitleHost);
         root.Children.Add(header);
         _toolsBar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         _activeToolLabel = WorkspaceLabel(Loc.T(K.Editor.Browse), 13);
         _activeToolLabel.FontWeight = FontWeights.SemiBold;
         _activeToolLabel.Foreground = Theme.TextBrush;
-        _activeToolLabel.MinWidth = 62;
-        _activeToolLabel.Margin = new Thickness(4, 0, 12, 0);
-        _toolsBar.Children.Add(_activeToolLabel);
+        _activeToolLabel.MinWidth = MeasureToolTitleWidth(_activeToolLabel);
+        _activeToolTitle = new RollingTitle(_activeToolLabel);
+        var activeToolTitleHost = new Grid
+        {
+            Margin = new Thickness(4, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children = { _activeToolLabel, _activeToolTitle },
+        };
+        _toolsBar.Children.Add(activeToolTitleHost);
         _contextHint = WorkspaceLabel(Loc.T(K.Editor.BrowseHint));
         _contextHint.Margin = new Thickness(4, 4, 8, 4);
         _toolsBar.Children.Add(_contextHint);
@@ -97,35 +103,62 @@ public sealed partial class EditorWindow
         {
             ContentRendered -= AnimateWorkspaceEntrance;
             _workspaceEntered = true;
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                _workspaceTitle?.Enter();
+                _activeToolTitle?.Enter();
+            }
             var items = new List<FrameworkElement?>();
-            AddItems(header.Child as Panel);
+            AddItems(identity, workspaceTitleHost);
+            AddItems(header.Child as Panel, identity);
             items.Add(rail.Child as FrameworkElement);
-            AddItems(_toolsBar);
+            AddItems(_toolsBar, activeToolTitleHost);
             AddItems(_playPanel?.Child as Panel);
             AddItems(status.Child as Panel);
             Fluent.CascadeIn(items, risePx: 6, itemMs: Fluent.Motion.QuickMs,
                 budgetMs: Fluent.Motion.EditorEnterMs + Fluent.Motion.QuickMs);
 
-            void AddItems(Panel? panel)
+            void AddItems(Panel? panel, FrameworkElement? exclude = null)
             {
                 if (panel == null) return;
                 foreach (var child in panel.Children.OfType<FrameworkElement>())
-                    if (child.Visibility == Visibility.Visible) items.Add(child);
+                    if (child != exclude && child.Visibility == Visibility.Visible) items.Add(child);
             }
         }
     }
 
-    Border BuildHeader()
+    private static double MeasureToolTitleWidth(TextBlock label)
+    {
+        var space = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        string initial = label.Text;
+        label.Measure(space);
+        double width = Math.Max(62, label.DesiredSize.Width);
+        foreach (var tool in ToolCatalog.Tools)
+        {
+            label.Text = Loc.T(tool.Tip);
+            label.Measure(space);
+            width = Math.Max(width, label.DesiredSize.Width);
+        }
+        label.Text = initial;
+        return Math.Ceiling(width);
+    }
+
+    Border BuildHeader(out StackPanel identity, out Grid titleHost)
     {
         var grid = new Grid { MinHeight = 42 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var identity = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        identity = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         _titleLabel = WorkspaceLabel(Loc.T(MultiFrame ? K.Editor.VideoWorkspace : K.Editor.StillWorkspace), 15);
         _titleLabel.Foreground = Theme.TextBrush;
         _titleLabel.FontWeight = FontWeights.SemiBold;
-        _titleLabel.Margin = new Thickness(6, 0, 16, 0);
-        identity.Children.Add(_titleLabel);
+        _workspaceTitle = new RollingTitle(_titleLabel);
+        titleHost = new Grid
+        {
+            Margin = new Thickness(6, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children = { _titleLabel, _workspaceTitle },
+        };
+        identity.Children.Add(titleHost);
         _undoBtn = CommandIcon("undo", K.Editor.Undo, "undo", UndoAnn);
         _redoBtn = CommandIcon("redo", K.Editor.Redo, "redo", RedoAnn);
         identity.Children.Add(_undoBtn);

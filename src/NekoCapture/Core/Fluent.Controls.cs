@@ -171,8 +171,10 @@ public static partial class Fluent
             Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold,
             Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center,
         };
-        Grid.SetColumn(title1, 1);
-        grid.Children.Add(title1);
+        var titleHost = RollingTitle.WithEntrance(title1);
+        titleHost.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(titleHost, 1);
+        grid.Children.Add(titleHost);
         // 关闭按钮上下各留一档：32 方的按钮加 2px 外边距正好等于 36 的条带高，悬停高亮会顶到条带上下沿。
         // 收窄到 28 并居中，高亮块四周留出空隙，与 Windows 标题栏按钮的留白一致。
         close.Height = 28;

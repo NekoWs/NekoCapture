@@ -1,9 +1,9 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using NekoCapture.Core;
 using NekoCapture.Native;
 
@@ -19,11 +19,12 @@ public sealed class HelpWindow : Window
     static int _lastStep;   // 主题切换重建窗口时停留在原步骤；跨次打开也沿用（学到哪下次从哪继续）
 
     int _step;
-    StackPanel _stepIntro = null!, _body = null!;
-    TextBlock _bigIcon = null!, _bigTitle = null!, _bigSub = null!, _pager = null!;
+    StackPanel _body = null!;
+    TextBlock _bigIcon = null!, _pager = null!;
+    RollingTitle _stepTitle = null!;
     Button _prevBtn = null!, _nextBtn = null!;
     ScrollViewer _bodyScroll = null!;
-    List<(string icon, string title, string sub, Action<StackPanel> body)> _steps = null!;
+    List<(string icon, string title, Action<StackPanel> body)> _steps = null!;
 
     /// <summary>
     /// 打开使用指南：已开则激活既有窗口——同屏至多一张指南，重复触发不叠窗。
@@ -113,18 +114,22 @@ public sealed class HelpWindow : Window
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(introWidth) });
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var introHost = new Grid { Margin = new Thickness(2, 0, 10, 0) };
+        var introHost = new Grid { Margin = new Thickness(2, 0, 0, 0) };
         introHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star) });
         introHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(7, GridUnitType.Star) });
-        _stepIntro = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        var stepIntro = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         _bigIcon = Fluent.Glyph("\uE945", 34, Theme.AccentBrush);
-        _bigIcon.HorizontalAlignment = HorizontalAlignment.Left;   // 与下面那两行文字同一条左沿
+        _bigIcon.HorizontalAlignment = HorizontalAlignment.Left;
         _bigIcon.TextAlignment = TextAlignment.Left;
-        _bigTitle = new TextBlock { FontSize = 21, FontWeight = FontWeights.Bold, Foreground = Theme.TextBrush, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap };
-        _bigSub = new TextBlock { FontSize = 12, Foreground = Theme.TextDimBrush, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
-        _stepIntro.Children.Add(_bigIcon); _stepIntro.Children.Add(_bigTitle); _stepIntro.Children.Add(_bigSub);
-        Grid.SetRow(_stepIntro, 1);
-        introHost.Children.Add(_stepIntro);
+        var title = new TextBlock { FontSize = 21, FontWeight = FontWeights.Bold, Foreground = Theme.TextBrush,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        _stepTitle = new RollingTitle(title);
+        var titleLayer = new Grid { Margin = new Thickness(0, 10, 0, 0), Children = { title, _stepTitle } };
+        stepIntro.Children.Add(_bigIcon);
+        stepIntro.Children.Add(titleLayer);
+        Grid.SetRow(stepIntro, 1);
+        introHost.Children.Add(stepIntro);
         main.Children.Add(introHost);
 
         _body = new StackPanel { Margin = new Thickness(6, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -180,7 +185,9 @@ public sealed class HelpWindow : Window
         Fluent.PopupEnter(this);
         ContentRendered += (_, _) =>
         {
-            Fluent.CascadeIn([_stepIntro], risePx: 0, itemMs: Fluent.Motion.QuickMs);
+            if (!SystemParameters.ClientAreaAnimation) return;
+            _stepTitle.Enter();
+            Fluent.CascadeIn([_bigIcon], risePx: 0, itemMs: Fluent.Motion.QuickMs);
             Fluent.CascadeIn([.. _body.Children.OfType<FrameworkElement>(), foot], risePx: 6,
                 leadMs: Fluent.Motion.TitleEntranceDelayMs);
         };
@@ -215,40 +222,35 @@ public sealed class HelpWindow : Window
 
     void ShowStep(bool animate, int dir = 0)
     {
-        var (icon, title, sub, body) = _steps[_step];
-        SetStepIntro(icon, title, sub);
+        var (icon, title, body) = _steps[_step];
+        bool playMotion = animate && IsVisible && SystemParameters.ClientAreaAnimation;
+        _bigIcon.Text = icon;
+        _stepTitle.SetTitle(title, playMotion);
         _body.Children.Clear();
         body(_body);
         _pager.Text = Loc.F(K.Help.Step, _step + 1, _steps.Count);
         _prevBtn.IsEnabled = _step > 0;
         _prevBtn.Opacity = _prevBtn.IsEnabled ? 1 : 0.45;
         _nextBtn.Content = Loc.T(_step == _steps.Count - 1 ? K.Common.Done : K.Help.NextArrow);
-        if (animate && SystemParameters.ClientAreaAnimation)
+        if (playMotion)
         {
-            Fluent.CascadeIn([_stepIntro], risePx: 0, itemMs: Fluent.Motion.QuickMs);
+            Fluent.CascadeIn([_bigIcon], risePx: 0, itemMs: Fluent.Motion.QuickMs);
             Fluent.CascadeRows(_body, risePx: 6, riseX: dir >= 0 ? 10 : -10,
                 leadMs: Fluent.Motion.TitleEntranceDelayMs);
         }
         else
         {
-            _stepIntro.BeginAnimation(OpacityProperty, null);
-            _stepIntro.Opacity = 1;
+            _bigIcon.BeginAnimation(OpacityProperty, null);
+            _bigIcon.Opacity = 1;
             Fluent.ResetCascade(_body);
         }
-    }
-
-    void SetStepIntro(string icon, string title, string subtitle)
-    {
-        _bigIcon.Text = icon;
-        _bigTitle.Text = title;
-        _bigSub.Text = subtitle;
     }
 
     void ReserveStepIconHeight(double width)
     {
         var space = new Size(width, double.PositiveInfinity);
         double iconHeight = 0;
-        foreach (var (icon, _, _, _) in _steps)
+        foreach (var (icon, _, _) in _steps)
         {
             _bigIcon.Text = icon;
             _bigIcon.Measure(space);
@@ -356,7 +358,7 @@ public sealed class HelpWindow : Window
     {
         _steps = new()
         {
-            ("\uE945", Loc.T(K.Help.QuickStart), Loc.T(K.Help.SetARegionTriggerCopy), p =>
+            ("\uE945", Loc.T(K.Help.QuickStart), p =>
             {
                 KV(p, KeysFor(GestureActions.Select, GestureActions.SelectOnly), Loc.T(K.Help.SetTheCaptureRegionDrag), keys: true);
                 KV(p, KeysFor(GestureActions.GrabStill, GestureActions.GrabWindow, GestureActions.CaptureFrame), Loc.T(K.Help.CaptureTheShotLands), keys: true);
@@ -365,7 +367,7 @@ public sealed class HelpWindow : Window
                 Note(p, Loc.T(K.Help.EveryKeyIsADefault));
             }),
 
-            ("\uE7A8", Loc.T(K.Help.ChooseTheRegion), Loc.T(K.Help.CaptureExactlyWhatYouPoint), p =>
+            ("\uE7A8", Loc.T(K.Help.ChooseTheRegion), p =>
             {
                 KV(p, Loc.T(K.Help.DragABox), Loc.T(K.Help.AnyRectangleTheWheelResizes));
                 KV(p, Loc.T(K.Help.Hover), Loc.T(K.Help.SnapsToTheWholeWindow));
@@ -374,7 +376,7 @@ public sealed class HelpWindow : Window
                 Note(p, Loc.T(K.Help.SettingsCanKeepTheRegion));
             }),
 
-            ("\uE7B5", Loc.T(K.Common.Capture), Loc.T(K.Help.OneKeyStraight), p =>
+            ("\uE7B5", Loc.T(K.Common.Capture), p =>
             {
                 KV(p, Loc.T(K.Help.TriggerCaptures), Loc.T(K.Help.WithARegionItCaptures));
                 KV(p, Loc.T(K.Help.AfterCapture), Loc.T(K.Help.SetPerHotkeyFloatingCard));
@@ -383,7 +385,7 @@ public sealed class HelpWindow : Window
                 Note(p, Loc.T(K.Help.AfterCaptureIsSetPer));
             }),
 
-            ("\uE714", Loc.T(K.Common.Recording), Loc.T(K.Help.PressToRecordPressAgain), p =>
+            ("\uE714", Loc.T(K.Common.Recording), p =>
             {
                 KV(p, KeysFor(GestureActions.RecordToggle, GestureActions.RecordStart, GestureActions.RecordStop), Loc.T(K.Help.RecordStartStop), keys: true);
                 KV(p, Loc.T(K.Help.FrameRate), Loc.T(K.Help.ManualFollowMonitorRefreshRecords));
@@ -392,7 +394,7 @@ public sealed class HelpWindow : Window
                 Note(p, Loc.T(K.Help.TheRecordingBorder));
             }),
 
-            ("\uE70F", Loc.T(K.Common.Editor), Loc.T(K.Help.WatchTrimAnnotateCopy), p =>
+            ("\uE70F", Loc.T(K.Common.Editor), p =>
             {
                 KV(p, EditorKeysFor("play-toggle", "frame-prev", "frame-next"), Loc.T(K.Help.PlayAndPauseStep), keys: true);
                 KV(p, Loc.T(K.Help.EditorWheel), Loc.T(K.Help.ZoomToInspectPixels));
@@ -403,9 +405,9 @@ public sealed class HelpWindow : Window
                 Note(p, Loc.T(K.Help.FilmStripHint));
             }),
 
-            ("\uE71C", Loc.T(K.Help.EditorDrawing), Loc.T(K.Help.TheColumnOnTheLeft), p => Tools(p)),
+            ("\uE71C", Loc.T(K.Help.EditorDrawing), Tools),
 
-            ("\uE718", Loc.T(K.Common.Pin), Loc.T(K.Help.PinAnImageOnto), p =>
+            ("\uE718", Loc.T(K.Common.Pin), p =>
             {
                 KV(p, EditorKeysFor("pin-frame"), Loc.T(K.Help.PinsTheCurrentFrameFrom), keys: true);
                 KV(p, Loc.T(K.Help.Wheel), Loc.T(K.Help.ZoomThePinChangeOpacity));
@@ -415,14 +417,14 @@ public sealed class HelpWindow : Window
                 Note(p, Loc.T(K.Help.TheSnappingSwitchLives));
             }),
 
-            ("\uE8C1", Loc.T(K.Common.RecognizeText), Loc.T(K.Help.TurnTheText), p =>
+            ("\uE8C1", Loc.T(K.Common.RecognizeText), p =>
             {
                 KV(p, EditorKeysFor("ocr"), Loc.T(K.Help.RecognizeTheCurrentFrameResults), keys: true);
                 KV(p, Loc.T(K.Help.RightClickAPin), Loc.T(K.Help.PinsCanBeRead));
                 Note(p, Loc.T(K.Help.UsesTheBuiltInWindows));
             }),
 
-            ("\uE713", Loc.T(K.Help.MoreToTry), Loc.T(K.Help.HiddenInSettings), p =>
+            ("\uE713", Loc.T(K.Help.MoreToTry), p =>
             {
                 KV(p, Loc.T(K.Common.DelayedCapture), Loc.T(K.Help.CountsDownBeforeShootingSo));
                 KV(p, Loc.T(K.Common.ScrollingCapture), Loc.T(K.Help.StitchesALongPage));

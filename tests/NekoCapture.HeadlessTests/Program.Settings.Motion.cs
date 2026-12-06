@@ -52,7 +52,7 @@ static partial class Program
                     AutomationProperties.GetHeadingLevel(text) == AutomationHeadingLevel.Level1);
                 var titleLayer = (Grid)label.Parent;
                 var titleDrawing = VisualChildren(titleLayer).OfType<DrawingVisual>().Single();
-                var headingHost = (Border)((FrameworkElement)((FrameworkElement)titleLayer.Parent).Parent).Parent;
+                var heading = (Grid)titleLayer.Parent;
                 var scroller = VisualChildren(root).OfType<ScrollViewer>()
                     .Single(viewer => AutomationProperties.GetAutomationId(viewer) == "SettingsContent");
                 double BodyTop() => scroller.TranslatePoint(new Point(), root).Y;
@@ -81,7 +81,7 @@ static partial class Program
                     "The outgoing title must start from its displayed pose and the incoming title must start below it.");
                 double rollHeight = incoming[0].Transform.Value.OffsetY;
                 Arrange();
-                AwaitFrame(() => outgoing[0].Transform.Value.OffsetY < 0 && incoming[0].Opacity > 0.10
+                AwaitFrame(() => GlyphPose(titles[0], outgoing[0]).Y < 0 && incoming[0].Opacity > 0.10
                     && incoming[0].Transform.Value.OffsetY < rollHeight - 1
                     && incoming[^1].Transform.Value.OffsetY == rollHeight && incoming[^1].Opacity == 0);
                 AwaitFrame(() => incoming[0].Transform.Value.OffsetY < rollHeight * 0.5
@@ -91,10 +91,9 @@ static partial class Program
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-page-entrance");
                 AwaitFrame(() => incoming[0].Opacity == 1 && incoming[0].Transform.Value.OffsetY == 0
                     && incoming[^1].Transform.Value.OffsetY > 0 && label.Opacity == 0);
-                AwaitFrame(() => label.Opacity == 1 && modules.All(module => module.Opacity == 1) && body.RenderTransform.Value.IsIdentity
-                    && !headingHost.HasAnimatedProperties);
+                AwaitFrame(() => label.Opacity == 1 && modules.All(module => module.Opacity == 1) && body.RenderTransform.Value.IsIdentity);
                 Arrange();
-                double startHeight = headingHost.ActualHeight;
+                double startHeight = heading.ActualHeight;
                 double startBody = BodyTop();
                 var tabIndicator = VisualChildren(root).OfType<SelectionHighlight>().Single();
                 AwaitFrame(() => tabIndicator.IsLoaded && !tabIndicator.Bounds.IsEmpty);
@@ -106,12 +105,10 @@ static partial class Program
                 Require(label.Text == Loc.T(K.SettingsNavigation.Project) && Body("project").Visibility == Visibility.Visible,
                     "The tab label and content must switch together.");
                 Arrange();
-                double animatedBody = BodyTop();
-                AwaitFrame(() => !headingHost.HasAnimatedProperties && label.Opacity == 1);
-                Arrange();
-                Require(headingHost.ActualHeight > startHeight + 4 && BodyTop() > startBody + 4 && animatedBody < BodyTop(),
-                    $"A changed subtitle must adjust the viewport height. Heading {startHeight} → {headingHost.ActualHeight}, "
-                    + $"viewport {startBody} → {animatedBody} → {BodyTop()}, language {language}.");
+                Require(Math.Abs(heading.ActualHeight - startHeight) < 0.5 && Math.Abs(BodyTop() - startBody) < 0.5
+                    && VisualChildren(heading).OfType<TextBlock>().Count(text => text.IsVisible) == 1,
+                    $"Pages in the same tab group must share a single title row and viewport position ({language}).");
+                AwaitFrame(() => label.Opacity == 1);
 
                 Click(Tab(K.About.Title));
                 Require(label.Text == Loc.T(K.About.Title) && Body("about").Visibility == Visibility.Visible,
@@ -120,18 +117,21 @@ static partial class Program
                 var previousTitle = reverseTitles[0];
                 var previousGlyphs = GlyphFrames(previousTitle);
                 var nextGlyphs = GlyphFrames(reverseTitles[1]);
-                AwaitFrame(() => nextGlyphs[0].Opacity is > 0.15 and < 0.75 && previousGlyphs[0].Opacity > 0);
-                var previousPoses = previousGlyphs.Select(glyph => (glyph.Opacity, Y: glyph.Transform.Value.OffsetY)).ToArray();
+                AwaitFrame(() => nextGlyphs[0].Opacity is > 0.15 and < 0.75 && GlyphPose(previousTitle, previousGlyphs[0]).Opacity > 0);
+                var previousPoses = previousGlyphs.Select(glyph => GlyphPose(previousTitle, glyph)).ToArray();
                 Rect current = tabIndicator.Bounds;
                 Click(Tab(K.SettingsNavigation.Project));
                 Require(tabIndicator.Bounds == current && label.Text == Loc.T(K.SettingsNavigation.Project)
                     && Body("project").Visibility == Visibility.Visible,
                     "A rapid reversal must keep the selection continuous and show the latest page.");
                 Require(TitleFrames().Last() == previousTitle && previousGlyphs.Select((glyph, i) =>
-                    Math.Abs(glyph.Opacity - previousPoses[i].Opacity) < 0.001
-                    && Math.Abs(glyph.Transform.Value.OffsetY - previousPoses[i].Y) < 0.001).All(continuous => continuous),
+                    SamePose(GlyphPose(previousTitle, glyph), previousPoses[i])).All(continuous => continuous),
                     "Reversing the title must preserve the displayed position and opacity of every glyph.");
-                AwaitFrame(() => label.Opacity == 1 && !headingHost.HasAnimatedProperties);
+                Arrange(760);
+                Require(previousGlyphs.Select((glyph, i) => SamePose(GlyphPose(previousTitle, glyph), previousPoses[i]))
+                    .All(continuous => continuous), "Resizing during the handover must preserve each glyph's progress.");
+                AwaitFrame(() => label.Opacity == 1);
+                Arrange();
                 AwaitFrame(() => !tabIndicator.IsMoving);
                 Rect projectTab = tabIndicator.Bounds;
                 Require(!projectTab.IsEmpty && projectTab != initialTab,
@@ -151,8 +151,7 @@ static partial class Program
                 AwaitFrame(() => firstCard.Opacity > 0.2 && cardRows[0].Opacity > 0.16 && cardRows[2].Opacity < 0.02);
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-card-entrance");
                 AwaitFrame(() => label.Opacity == 1 && selection.Children.OfType<FrameworkElement>().All(module => module.Opacity == 1)
-                    && cardRows.All(row => row.Opacity == 1)
-                    && !headingHost.HasAnimatedProperties);
+                    && cardRows.All(row => row.Opacity == 1));
                 Arrange();
                 Require(VisualChildren(root).OfType<Button>().Where(button => Equals(button.Tag, "settings-tab"))
                     .All(button => button.TranslatePoint(new Point(button.ActualWidth, 0), root).X <= root.ActualWidth),
@@ -171,6 +170,14 @@ static partial class Program
                 Require(selection.Visibility == Visibility.Collapsed && Body("project").Visibility == Visibility.Collapsed
                     && overview.Visibility == Visibility.Visible && label.Text == Loc.T(K.SettingsNavigation.Overview),
                     "Rapid sidebar clicks must leave only the latest page visible.");
+                Click(Nav("hotkeys"));
+                Arrange();
+                double titleWidth = titleLayer.ActualWidth;
+                Click(Tab(K.Behaviors.Title));
+                Arrange();
+                Require(heading.Children.OfType<Button>().Single().IsVisible && Math.Abs(titleLayer.ActualWidth - titleWidth) < 0.5
+                    && Math.Abs(heading.ActualHeight - startHeight) < 0.5,
+                    "Showing the add-behavior action must keep the title's viewport stable.");
                 Require(new WindowInteropHelper(window).Handle == IntPtr.Zero && !window.IsVisible
                     && !Win32.IsWindowVisible(source.Handle), "Settings motion checks must stay off the desktop.");
 
@@ -184,6 +191,12 @@ static partial class Program
                 DrawingGroup[] TitleFrames() => titleDrawing.Drawing.Children.OfType<DrawingGroup>().ToArray();
 
                 static DrawingGroup[] GlyphFrames(DrawingGroup layer) => layer.Children.OfType<DrawingGroup>().ToArray();
+
+                static (double Opacity, double Y) GlyphPose(DrawingGroup layer, DrawingGroup glyph) =>
+                    (layer.Opacity * glyph.Opacity, layer.Transform.Value.OffsetY + glyph.Transform.Value.OffsetY);
+
+                static bool SamePose((double Opacity, double Y) first, (double Opacity, double Y) second) =>
+                    Math.Abs(first.Opacity - second.Opacity) < 0.001 && Math.Abs(first.Y - second.Y) < 0.001;
 
                 void Arrange(double width = 700)
                 {

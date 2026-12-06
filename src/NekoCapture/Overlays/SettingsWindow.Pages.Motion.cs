@@ -45,7 +45,7 @@ public sealed partial class SettingsWindow
         RestoreSettingsScroll(target.Id, incoming, generation, afterLayout);
     }
 
-    private void AnimateSettingsHeadingEntrance() => Fluent.CascadeIn([_settingsSummary, _settingsAddBehavior],
+    private void AnimateSettingsHeadingEntrance() => Fluent.CascadeIn([_settingsAddBehavior],
         risePx: 0, itemMs: Fluent.Motion.PageRowEntranceMs, leadMs: Fluent.Motion.TitleEntranceDelayMs + Fluent.Motion.CascadeIntervalMs / 2);
 
     private void AnimatePageEntrance(Panel page, double leadMs = 0)

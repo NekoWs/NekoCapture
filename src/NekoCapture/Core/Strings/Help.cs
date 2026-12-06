@@ -17,10 +17,6 @@ public static partial class K
             "选任意矩形；滚轮微调、方向键移动",
             "Any rectangle; the wheel resizes and the arrows move it");
         public static readonly Str ArrowKeys = new("help.arrowKeys", "方向键", "Arrow keys");
-        public static readonly Str CaptureExactlyWhatYouPoint = new(
-            "help.captureExactlyWhatYouPoint",
-            "指哪儿，截哪儿。",
-            "Capture exactly what you point at.");
         public static readonly Str CaptureTheShotLands = new("help.captureTheShotLands", "截图后按行为设置显示提示、复制或保存", "After capture, the behavior can show a preview, copy, or save the image");
         public static readonly Str ChooseTheRegion = new("help.chooseTheRegion", "选捕获范围", "Choose the region");
         public static readonly Str ClearTheRegion = new("help.clearTheRegion", "清除范围", "Clear the region");
@@ -66,10 +62,6 @@ public static partial class K
             "help.globalHotkeysAndTheEditor",
             "全局快捷键与编辑器里的键都在「设置 · 触发」这一页改",
             "Global hotkeys and the editor's keys are all rebound on the Settings · Triggers page");
-        public static readonly Str HiddenInSettings = new(
-            "help.hiddenInSettings",
-            "藏在设置和托盘里。",
-            "Hidden in Settings and the tray.");
         public static readonly Str Hover = new("help.hover", "悬停", "Hover");
         public static readonly Str InTheEditorDoneCopies = new("help.inTheEditorDoneCopies", "提交编辑结果或关闭编辑器", "Submit the edited result or close the editor");
         public static readonly Str InTheTrayMenuGoes = new(
@@ -95,16 +87,11 @@ public static partial class K
             "help.offFlickYourOwnOgg",
             "关闭 / 轻弹 / 自定义 ogg·wav，可试听",
             "Off / flick / your own ogg·wav, with a preview");
-        public static readonly Str OneKeyStraight = new("help.oneKeyStraight", "捕获后执行配置的动作。", "Run the configured actions after capture.");
         public static readonly Str OpensInTheEditor = new("help.opensInTheEditor", "内置录制预设在停录后打开编辑器，完成时复制成片", "The recording presets open the editor when recording stops and copy the result when you finish");
         public static readonly Str PauseGesturesClearRegionSettings = new(
             "help.pauseGesturesClearRegionSettings",
             "暂停手势 / 清除范围 / 设置…",
             "Pause gestures / clear region / Settings…");
-        public static readonly Str PinAnImageOnto = new(
-            "help.pinAnImageOnto",
-            "把图钉在屏幕上。",
-            "Pin an image onto the screen.");
         public static readonly Str PinsCanBeRead = new(
             "help.pinsCanBeRead",
             "也能对贴图识字",
@@ -125,7 +112,6 @@ public static partial class K
             "help.pressTheToolKeyAgain",
             "再按一次工具键或 {0} 退出绘制；滚轮调粗细，文字工具调字号；Alt 吸色。",
             "Press the tool key again or {0} to leave drawing; the wheel changes thickness, the text tool changes size; Alt picks a color.");
-        public static readonly Str PressToRecordPressAgain = new("help.pressToRecordPressAgain", "按预设或自定义方式开始与停止。", "Start and stop recording with a preset or custom trigger.");
         public static readonly Str QuickStart = new("help.quickStart", "快速上手", "Quick Start");
         public static readonly Str RecognizeTheCurrentFrameResults = new(
             "help.recognizeTheCurrentFrameResults",
@@ -136,7 +122,6 @@ public static partial class K
             "help.saveTheCurrentFrameAs",
             "存当前帧 PNG / 导出 MP4·WebM·GIF",
             "Save the current frame as PNG / export MP4·WebM·GIF");
-        public static readonly Str SetARegionTriggerCopy = new("help.setARegionTriggerCopy", "用当前快捷键选择范围和处理结果。", "Use your current shortcuts to select a region and work with the result.");
         public static readonly Str SetPerHotkeyFloatingCard = new("help.setPerHotkeyFloatingCard", "在「设置 → 触发 → 行为」添加提示、编辑、复制、保存或贴图动作", "Add preview, edit, copy, save, or pin actions under Settings → Triggers → Behaviors");
         public static readonly Str SetTheCaptureRegionDrag = new(
             "help.setTheCaptureRegionDrag",
@@ -158,10 +143,6 @@ public static partial class K
             "help.stitchesALongPage",
             "长网页/长对话自动拼接成一张",
             "Stitches a long page or conversation into one image");
-        public static readonly Str TheColumnOnTheLeft = new(
-            "help.theColumnOnTheLeft",
-            "左侧竖栏，单键切换。",
-            "The column on the left switches sections with a single key.");
         public static readonly Str TheRecordingBorder = new("help.theRecordingBorder", "默认排除录制提示。可在录制设置允许自身界面入镜，并单独设置鼠标指针。", "Recording overlays are excluded by default. Recording settings control app visibility and cursor capture separately.");
         public static readonly Str TheSnappingSwitchLives = new(
             "help.theSnappingSwitchLives",
@@ -185,17 +166,9 @@ public static partial class K
             "help.trimTheHead",
             "掐头 / 去尾，只导出要的一段",
             "Trim the head or the tail and export only the part you want");
-        public static readonly Str TurnTheText = new(
-            "help.turnTheText",
-            "图里的字，变文本。",
-            "Turn the text in an image into real text.");
         public static readonly Str PrevArrow = new("help.prevArrow", "← 上一页", "← Previous");
         public static readonly Str UsageGuide = new("help.usageGuide", "使用指南", "Usage Guide");
         public static readonly Str UsesTheBuiltInWindows = new("help.usesTheBuiltInWindows", "离线识别，在原图上拖选文字；关闭「OCR 选字预览」则直接复制全文。", "Recognize offline and select text on the image; turn off OCR text selection to copy all text directly.");
-        public static readonly Str WatchTrimAnnotateCopy = new(
-            "help.watchTrimAnnotateCopy",
-            "看、剪、标、复制。",
-            "Watch, trim, annotate, copy.");
         public static readonly Str Wheel = new("help.wheel", "滚轮 / +/-", "Wheel / +-");
         public static readonly Str WithARegionItCaptures = new(
             "help.withARegionItCaptures",

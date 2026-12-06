@@ -77,11 +77,11 @@ public sealed partial class SettingsWindow
         return true;
     }
 
-    private void RefreshSettingsPageTitle(bool animate = false)
+    private void RefreshSettingsPageTitle(bool animate = true)
     {
         if (_displayedSettingsBody?.Tag is not string id || !_settingsPages.TryGetValue(id, out var page)) return;
         string title = page.Label;
-        if (_settingsHeader.Text != title) _settingsTitleVisual.SetTitle(title, animate);
+        _settingsTitleVisual.SetTitle(title, animate && _settingsTitleVisual.IsLoaded);
         _settingsHeader.ToolTip = IsDetailPage(id) ? title : null;
     }
 
