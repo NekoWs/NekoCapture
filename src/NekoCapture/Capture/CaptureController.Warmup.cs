@@ -113,7 +113,7 @@ public sealed partial class CaptureController
         return string.Join('|', monitor.DeviceName, monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.W, monitor.Bounds.H,
             (int)Math.Round(sx * 1000), (int)Math.Round(sy * 1000),
             s.SnapContentArea, s.TrimControlBorder, s.PickerMagnifier, s.WindowCaptureEnabled, s.FreezePregrabMaxWindows,
-            s.WindowCaptureShadow, s.PickerRightClickCancel, s.SnapDwellMs, s.SnapLastRegion,
+            s.WindowCaptureShadow, s.PickerRightClickCancel, s.SnapDwellMs, s.SnapLastRegion, s.DragPreviewBorder,
             s.FreezeOnSelect, s.ColorCopyFormat, Loc.IsEnglish, Theme.IsDark, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B);
     }
 

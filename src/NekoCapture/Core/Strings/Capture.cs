@@ -21,6 +21,8 @@ public static partial class K
         public static readonly Str RecordCancelKey = new("capture.recordCancelKey", "取消录制 · {0}", "Cancel recording · {0}");
         /// <summary>开始选择录制范围时的操作提示。</summary>
         public static readonly Str RecordSelectHint = new("capture.recordSelectHint", "拖框选择录制范围 · 拖边框调整 · {0} 取消", "Draw a recording region · drag a border to resize · {0} to cancel");
+        /// <summary>预览边框不可拖动时的录制范围提示。</summary>
+        public static readonly Str RecordDrawHint = new("capture.recordDrawHint", "拖框选择录制范围 · {0} 取消", "Draw a recording region · {0} to cancel");
         /// <summary>调整录制范围时的操作提示。</summary>
         public static readonly Str RecordAdjustHint = new("capture.recordAdjustHint", "拖边框调整录制范围 · {0} 确认 · {1} 取消", "Drag a border to resize the recording region · {0} to confirm · {1} to cancel");
         /// <summary>调整选区期间的提示条：怎么改、怎么确认。</summary>
@@ -53,6 +55,10 @@ public static partial class K
         public static readonly Str DragToSelectHover = new("capture.dragToSelectHover", "拖框选择 · 点击吸附目标 · 拖边框调整 · {0} 复用上次选区 · {1} 取消", "Draw a region · click to select a target · drag a border to resize · {0} to reuse last region · {1} to cancel");
         /// <summary>尚无上次选区时的选择操作提示。</summary>
         public static readonly Str DragToSelectHover2 = new("capture.dragToSelectHover2", "拖框选择 · 点击吸附目标 · 拖边框调整 · {0} 取消", "Draw a region · click to select a target · drag a border to resize · {0} to cancel");
+        /// <summary>预览边框不可拖动时，提示可复用上次选区。</summary>
+        public static readonly Str SelectReuseHint = new("capture.selectReuseHint", "拖框选择 · 点击吸附目标 · {0} 复用上次选区 · {1} 取消", "Draw a region · click to select a target · {0} to reuse last region · {1} to cancel");
+        /// <summary>预览边框不可拖动且没有上次选区时的选择提示。</summary>
+        public static readonly Str SelectHint = new("capture.selectHint", "拖框选择 · 点击吸附目标 · {0} 取消", "Draw a region · click to select a target · {0} to cancel");
         public static readonly Str NekoCaptureIsReady = new(
             "capture.framecaptureIsReady",
             "NekoCapture 已就绪",

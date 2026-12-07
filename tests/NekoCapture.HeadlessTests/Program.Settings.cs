@@ -31,12 +31,16 @@ static partial class Program
         var settings = new SettingsService();
         Require(Path.GetFullPath(SettingsService.FilePath) == Path.Combine(_output, "profile", "settings.json"),
             "Settings must be written to the isolated test profile.");
-        Require(!settings.Current.TrimControlBorder, "Border cropping must be opt-in for new and existing profiles.");
+        Require(!settings.Current.TrimControlBorder && !previousProfile.TrimControlBorder,
+            "Border cropping must be opt-in for new and existing profiles.");
+        Require(!settings.Current.DragPreviewBorder && !previousProfile.DragPreviewBorder,
+            "Dragging preview borders must be opt-in for new and existing profiles.");
         settings.Mutate(value =>
         {
             value.UiLanguage = Loc.PrefEn;
             value.SnapDwellMs = 135;
             value.TrimControlBorder = true;
+            value.DragPreviewBorder = true;
             value.Fps = 60;
             value.FollowMonitorRefresh = false;
             value.RecordFormat = RecordFormat.Gif;
@@ -46,6 +50,7 @@ static partial class Program
         var restored = new SettingsService().Current;
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
             "Settings changed after writing and reloading the profile.");
+        Require(restored.DragPreviewBorder, "The preview border setting must be persisted.");
         Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh,
             "Explicit recording format and frame-rate choices must survive defaults and reloading.");
         Require(!restored.ShowRecordingBorder, "The outline setting must be persisted.");

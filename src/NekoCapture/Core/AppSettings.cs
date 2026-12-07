@@ -83,6 +83,9 @@ public sealed class AppSettings
     /// <summary>控件吸附的停留时间，单位毫秒；0 表示不等待停留。</summary>
     public int SnapDwellMs { get; set; } = 25;
 
+    /// <summary>允许直接拖动选区预览的边框调整范围。</summary>
+    public bool DragPreviewBorder { get; set; }
+
 /// <summary>可调整选区：松手后先给一个能拖边角改大小、可整块移动的框，确认才出图（默认关）。</summary>
 public bool EditableSelection { get; set; } = false;
 

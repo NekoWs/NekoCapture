@@ -8,6 +8,7 @@ namespace NekoCapture.Overlays;
 /// <summary>选区的鼠标拖框、吸附与调整输入。</summary>
 public sealed partial class RegionPickerWindow
 {
+    private readonly bool _dragPreviewBorder;
     private RectI? _clickedControlBounds;
     private RectI? _hoverOutline;
 
@@ -67,6 +68,7 @@ public sealed partial class RegionPickerWindow
 
     private (RectI Region, GrabKind Kind)? PreviewBorderAt((int X, int Y) point)
     {
+        if (!_dragPreviewBorder) return null;
         RectI? previous = _snapLastRegion ? _existing : null;
         return HitPreview(_hoverOutline) ?? HitPreview(previous);
 

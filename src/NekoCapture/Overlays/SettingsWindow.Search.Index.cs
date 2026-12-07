@@ -33,6 +33,7 @@ public sealed partial class SettingsWindow
         Index("selection", K.Settings.SnapToControls, K.SettingsNavigation.SearchSnap);
         Index("selection", K.Settings.SnapDwell, K.SettingsNavigation.SearchSnap, K.SettingsNavigation.SearchDelay);
         Index("selection", K.Settings.TrimControlBorder, K.Settings.TrimControlBorderHint, K.SettingsNavigation.SearchSnap);
+        Index("selection", K.Settings.DragPreviewBorder, K.Settings.DragPreviewBorderHint);
         Index("selection", K.Settings.FreezeTheScreenWhileSelecting);
         Index("selection", K.Settings.WindowsPreCapturedOnFreeze);
         Index("selection", K.Settings.RightClickCancelsPicker);

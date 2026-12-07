@@ -11,6 +11,10 @@ public static partial class K
     {
         /// <summary>选区操作与工具的分组标题。</summary>
         public static readonly Str SelectionControls = new("settings.selectionControls", "选区操作", "Selection controls");
+        /// <summary>直接拖动预览边框的开关标签。</summary>
+        public static readonly Str DragPreviewBorder = new("settings.dragPreviewBorder", "拖动预览边框", "Drag preview borders");
+        /// <summary>说明哪些预览可以拖动边框，以及如何完成选区。</summary>
+        public static readonly Str DragPreviewBorderHint = new("settings.dragPreviewBorderHint", "可直接拖动吸附目标或上次选区的预览边框，调整后确认。", "Drag the preview border of a snapped target or the last selection, then confirm the adjusted region.");
         /// <summary>历史收集开关的默认状态与关闭行为。</summary>
         public static readonly Str CaptureHistoryToggleHint = new("settings.captureHistoryToggleHint", "默认关闭。关闭后停止收集，仍可查看已有历史。", "Off by default. Turning it off stops collecting new entries. Existing entries remain available.");
         /// <summary>历史保留数量的设置标签。</summary>

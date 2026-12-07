@@ -373,11 +373,11 @@ public sealed partial class RegionPickerWindow
         if (_sel != null)
             _hintLabel.Text = Loc.F(RecordMode ? K.Capture.RecordAdjustHint : K.Capture.AdjustHint, confirm, cancel);
         else if (RecordMode)
-            _hintLabel.Text = Loc.F(K.Capture.RecordSelectHint, cancel);
+            _hintLabel.Text = Loc.F(_dragPreviewBorder ? K.Capture.RecordSelectHint : K.Capture.RecordDrawHint, cancel);
         else
             _hintLabel.Text = _existing != null
-                ? Loc.F(K.Capture.DragToSelectHover, confirm, cancel)
-                : Loc.F(K.Capture.DragToSelectHover2, cancel);
+                ? Loc.F(_dragPreviewBorder ? K.Capture.DragToSelectHover : K.Capture.SelectReuseHint, confirm, cancel)
+                : Loc.F(_dragPreviewBorder ? K.Capture.DragToSelectHover2 : K.Capture.SelectHint, cancel);
     }
 
     /// <summary>点模式开关的某一段，或由调用方在开窗之后摆正初值：改的是这一次选区的去向，不落盘。</summary>

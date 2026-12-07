@@ -32,6 +32,7 @@ public sealed partial class EditorWindow
         _hud.Foreground = Theme.TextBrush;
         RefreshWorkspaceButtons();
         RefreshToolHighlight();
+        RefreshCropOutline();
         if (_bPlay != null) Fluent.HighlightBtn(_bPlay, _playing);
         RefreshSwatches();
         RefreshWidths();
@@ -131,6 +132,7 @@ public sealed partial class EditorWindow
     void ResetCrop()
     {
         if (_encoding) return;
+        EndCropDrag();
         if (!_crop.RestoreFull()) return;
         _order.CropPushed();
         _zoom = ZoomMath.MinZoom; _panX = _panY = 0;

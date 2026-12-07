@@ -171,7 +171,8 @@ public sealed partial class CaptureController : IDisposable
             windowShadow: s.WindowCaptureShadow, frozenScreen: frozen,
             rightClickCancel: s.PickerRightClickCancel, recordMode: initialRecordMode,
             showModeSwitch: true, snapDwellMs: s.SnapDwellMs, snapLastRegion: s.SnapLastRegion,
-            warmup: warmup, frozenSource: source, trimControlBorder: s.TrimControlBorder);
+            warmup: warmup, frozenSource: source, trimControlBorder: s.TrimControlBorder,
+            dragPreviewBorder: s.DragPreviewBorder);
         picker.ShowModeSwitch(showModeSwitch);
         return picker;
     }

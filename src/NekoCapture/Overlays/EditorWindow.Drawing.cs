@@ -67,6 +67,7 @@ public sealed partial class EditorWindow
 
     void InitDrawing()
     {
+        InitCropLayer();
         _viewGrid.Background = Brushes.Transparent;
         _canvas.Background = Brushes.Transparent;
         // 画布常显（标注是画在它上面的，收起画布＝所有编辑凭空消失）。浏览态改「不可命中」而非 Collapsed：
@@ -75,8 +76,10 @@ public sealed partial class EditorWindow
         _viewGrid.MouseLeftButtonDown += Canvas_Down;
         _canvas.MouseMove += Canvas_Move;
         _canvas.MouseLeftButtonUp += Canvas_Up;
+        _canvas.LostMouseCapture += (_, _) => EndCropDrag();
+        _viewGrid.QueryCursor += QueryCropCursor;
         // 视图几何唯一驱动：_viewGrid——视图容器的尺寸即视口，与画布命中态无关
-        _viewGrid.SizeChanged += (_, _) => { UpdateImgRect(); RedrawAnns(); };
+        _viewGrid.SizeChanged += (_, _) => { EndCropDrag(); UpdateImgRect(); RedrawAnns(); };
 
         // 滚轮以光标为锚缩放。中键拖动平移，浏览态放大后也可用左键平移。
         _viewGrid.PreviewMouseWheel += (_, e) =>
@@ -167,9 +170,9 @@ public sealed partial class EditorWindow
         var c = _crop.Current;
         _view.Clip = new RectangleGeometry(new Rect(c.X * _imgRect.Width, c.Y * _imgRect.Height,
             c.W * _imgRect.Width, c.H * _imgRect.Height));
-        _canvas.Clip = new RectangleGeometry(new Rect(_imgRect.X + c.X * _imgRect.Width,
-            _imgRect.Y + c.Y * _imgRect.Height, c.W * _imgRect.Width, c.H * _imgRect.Height));
+        _canvas.Clip = new RectangleGeometry(CropBounds);
         _viewGrid.Clip = null;
+        RefreshCropOutline();
     }
 
     #region 缩放 / 平移
@@ -181,6 +184,7 @@ public sealed partial class EditorWindow
         var (z, px, py) = Core.ZoomMath.ZoomAt(_zoom, _panX, _panY, newZoom, cx, cy,
             _viewGrid.ActualWidth, _viewGrid.ActualHeight, fw, fh);
         if (Math.Abs(z - _zoom) < 1e-9 && Math.Abs(px - _panX) < 1e-9 && Math.Abs(py - _panY) < 1e-9) return;
+        EndCropDrag();
         _zoom = z; _panX = px; _panY = py;
         UpdateImgRect(); RedrawAnns(); Show(_index);
         Core.Trace.Log($"editor zoom={_zoom:F2} pan={_panX:F0},{_panY:F0}");
@@ -258,7 +262,14 @@ public sealed partial class EditorWindow
         _tool = Core.ToolToggle.Select(_tool, t, Tool.Browse);
         _sel = null; // 换工具即丢选中（选中只属于选中工具）
         _canvas.IsHitTestVisible = _tool != Tool.Browse;   // 浏览态画布不可命中（标注仍显示、平移穿透），绘制态可命中
-        _canvas.Cursor = _tool switch { Tool.Browse or Tool.Select => Cursors.Arrow, Tool.Text => Cursors.IBeam, _ => Cursors.Cross };
+        _canvas.Cursor = _tool switch
+        {
+            Tool.Browse or Tool.Select => Cursors.Arrow,
+            Tool.Crop => null,
+            Tool.Text => Cursors.IBeam,
+            _ => Cursors.Cross,
+        };
+        RefreshCropOutline();
         RefreshToolHighlight();
         RefreshToolOptions();
     }
@@ -321,21 +332,6 @@ public sealed partial class EditorWindow
     #endregion
 
     #region 裁剪
-
-    void ApplyCrop(Point a, Point b)
-    {
-        UpdateImgRect();
-        if (_imgRect.Width < 4 || _imgRect.Height < 4) return;
-        var f = Cur();
-        var n0 = Norm(a); var n1 = Norm(b); // 视口→全帧归一化（缩放/平移/已裁剪状态自动卷入）
-        // 最小 48 帧像素折算为归一化比例（宽高各按自身维度）
-        if (!_crop.Push(n0.X, n0.Y, n1.X, n1.Y, 48.0 / f.W, 48.0 / f.H)) return;
-        _order.CropPushed();
-        _zoom = Core.ZoomMath.MinZoom; _panX = 0; _panY = 0;   // 裁剪后回到「适配 + 居中」：防小裁剪停在放大/偏移态飞出视口、中键拖不回
-        UpdateImgRect(); RedrawAnns(); Show(_index); RefreshUndo();
-        var (cx, cy, cw, ch) = _crop.ToPixel(f.W, f.H);
-        Core.Trace.Log($"editor crop depth={_crop.Depth} px={cx},{cy} {cw}x{ch}");
-    }
 
     /// <summary>单帧导出（保存帧/复制帧）：标注按顺序合成后裁剪，与录制导出共用管线。</summary>
     Capture.CapturedFrame ExportFrame(int index)

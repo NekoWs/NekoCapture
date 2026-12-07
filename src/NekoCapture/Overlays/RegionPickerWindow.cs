@@ -205,7 +205,13 @@ public sealed partial class RegionPickerWindow : Window
     /// <param name="warmup">true = 只初始化隐藏窗口与布局，收到真实选区请求后才启用捕获。</param>
     /// <param name="frozenSource">冻结帧已转换的 WPF 位图；给了就不在界面线程再转一次 4K 像素。</param>
     /// <param name="trimControlBorder">启用按边框裁切，截图模式下控件吸附优先于上次选区。</param>
-    public RegionPickerWindow(MonitorInfo monitor, RectI? existing, bool snapContent = false, bool magnifier = false, Core.ColorCopyFormat colorFormat = Core.ColorCopyFormat.Hex, bool windowCapture = false, bool freeze = false, int pregrabMax = 0, bool windowShadow = false, CapturedFrame? frozenScreen = null, bool recordMode = false, bool rightClickCancel = true, bool showModeSwitch = true, int snapDwellMs = 25, bool snapLastRegion = true, bool warmup = false, System.Windows.Media.Imaging.BitmapSource? frozenSource = null, bool trimControlBorder = false)
+    /// <param name="dragPreviewBorder">允许直接拖动吸附目标或上次选区的预览边框。</param>
+    public RegionPickerWindow(MonitorInfo monitor, RectI? existing, bool snapContent = false, bool magnifier = false,
+        Core.ColorCopyFormat colorFormat = Core.ColorCopyFormat.Hex, bool windowCapture = false, bool freeze = false,
+        int pregrabMax = 0, bool windowShadow = false, CapturedFrame? frozenScreen = null, bool recordMode = false,
+        bool rightClickCancel = true, bool showModeSwitch = true, int snapDwellMs = 25, bool snapLastRegion = true,
+        bool warmup = false, System.Windows.Media.Imaging.BitmapSource? frozenSource = null, bool trimControlBorder = false,
+        bool dragPreviewBorder = false)
     {
         _warmup = warmup;
         _showModeSwitch = showModeSwitch;
@@ -214,6 +220,7 @@ public sealed partial class RegionPickerWindow : Window
         _monitor = monitor;
         _snapContent = snapContent;
         _trimControlBorder = trimControlBorder;
+        _dragPreviewBorder = dragPreviewBorder;
         _snapDwellMs = Math.Clamp(snapDwellMs, 0, 5000);
         _windowCapture = windowCapture;
         _magnifier = magnifier;

@@ -41,13 +41,26 @@ static partial class Program
         CheckPicker((picker, toDip) =>
         {
             picker.BeginPointer(toDip(outline.Right, 150));
+            Require(picker.Cursor == Cursors.Cross, "A saved edge must start a new selection by default.");
+            picker.EndPointer(toDip(outline.Right + 25, 175));
+        }, new RectI(outline.Right, 150, 25, 25));
+
+        CheckPicker((picker, toDip) =>
+        {
+            picker.BeginPointer(toDip(outline.Right, 150));
             Require(picker.Cursor == Cursors.SizeWE, "A visible saved edge must be directly draggable.");
             picker.EndPointer(toDip(outline.Right + 25, 175));
             var confirm = VisualChildren(picker.Content as DependencyObject ?? throw new InvalidOperationException())
                 .OfType<Border>()
                 .Single(b => b.Visibility == Visibility.Visible && b.Child is TextBlock text && text.Text == Loc.T(K.Common.Confirm));
             picker.BeginPointer(new Point(Canvas.GetLeft(confirm) + 1, Canvas.GetTop(confirm) + 1));
-        }, new RectI(outline.X, outline.Y, outline.W + 25, outline.H), requireConfirmation: true);
+        }, new RectI(outline.X, outline.Y, outline.W + 25, outline.H), dragPreviewBorder: true);
+
+        CheckPicker((picker, toDip) =>
+        {
+            picker.BeginPointer(toDip(outline.X + 1, 150));
+            picker.EndPointer(toDip(outline.X + 1, 150));
+        }, outline, dragPreviewBorder: true);
 
         CheckPicker((picker, toDip) =>
         {
@@ -62,9 +75,10 @@ static partial class Program
         }, new RectI(-200, 100, 120, 180));
 
         void CheckPicker(Action<RegionPickerWindow, Func<int, int, Point>> usePicker,
-            RectI expected, bool requireConfirmation = false)
+            RectI expected, bool dragPreviewBorder = false)
         {
-            var picker = new RegionPickerWindow(monitor, outline, showModeSwitch: false, warmup: true);
+            var picker = new RegionPickerWindow(monitor, outline, showModeSwitch: false, warmup: true,
+                dragPreviewBorder: dragPreviewBorder);
             try
             {
                 picker.PrepareHidden();
@@ -78,8 +92,7 @@ static partial class Program
                     completed++;
                 };
                 usePicker(picker, ToDip);
-                Require(completed == 1, requireConfirmation ? "Confirmation must complete the resized selection once."
-                    : "The direct selection must complete once on release.");
+                Require(completed == 1, "The selection must complete once.");
             }
             finally { picker.Close(); }
         }

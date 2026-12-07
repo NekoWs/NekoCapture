@@ -12,6 +12,8 @@ public sealed partial class SettingsWindow
     {
         var controls = new StackPanel();
         controls.Children.Add(EditableSelectionRow());
+        controls.Children.Add(ToggleRow("resize-region", Loc.T(K.Settings.DragPreviewBorder), Loc.T(K.Settings.DragPreviewBorderHint),
+            _settings.Current.DragPreviewBorder, v => _settings.Mutate(s => s.DragPreviewBorder = v)));
         controls.Children.Add(ToggleRow("mouse-cancel", Loc.T(K.Settings.RightClickCancelsPicker), Loc.T(K.Settings.RightClickCancelsPickerTip),
             _settings.Current.PickerRightClickCancel, v => _settings.Mutate(s => s.PickerRightClickCancel = v)));
         controls.Children.Add(ToggleRow("magnifier", Loc.T(K.Settings.SelectionMagnifier), Loc.T(K.Settings.WhileYouDragOrHover),

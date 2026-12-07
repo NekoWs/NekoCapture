@@ -26,6 +26,11 @@ public sealed partial class EditorWindow
         }
         Focus();
         e.Handled = true;
+        if (_tool == Tool.Crop)
+        {
+            BeginCropDrag(e.GetPosition(_canvas));
+            return;
+        }
         if (_tool == Tool.Select)
         {
             // 选中工具：点标注=选中并可拖移；点空白=取消选中
@@ -105,11 +110,6 @@ public sealed partial class EditorWindow
                 };
                 ((Polyline)_preview).Points.Add(_pressPos);
                 break;
-            case Tool.Crop:
-                _preview = new Rectangle { Stroke = new SolidColorBrush(Acc), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 }, Fill = new SolidColorBrush(Fluent.WithAlpha(Theme.Accent, 0x33)) };
-                _pending = null;
-                StartCropGuide();
-                break;
             case Tool.Mosaic:
                 _pending = null;
                 _preview = new Rectangle
@@ -123,7 +123,7 @@ public sealed partial class EditorWindow
         {
             // Line/Arrow/Freehand/Highlight 的形状内部用绝对画布坐标（X1/Y1、Points、Path 几何），
             // 元素须留在画布原点(0,0)——与提交态渲染一致；若按 _pressPos 落点会被二次偏移→预览跑到屏幕外。
-            // Rect/Ellipse/Crop/Mosaic 用相对 Width/Height，位置在 Canvas_Move 里按包围盒重设，这里先落 _pressPos 无妨。
+            // Rect/Ellipse/Mosaic 用相对 Width/Height，位置在 Canvas_Move 里按包围盒重设。
             if (_tool is not (Tool.Line or Tool.Arrow or Tool.Freehand or Tool.Highlight))
             {
                 Canvas.SetLeft(_preview, _pressPos.X);
@@ -136,6 +136,11 @@ public sealed partial class EditorWindow
 
     void Canvas_Move(object sender, MouseEventArgs e)
     {
+        if (_cropPress is Point cropPress)
+        {
+            UpdateCropGuide(CropDragBounds(cropPress, e.GetPosition(_canvas)));
+            return;
+        }
         if (_resizeDrag && _resizeAnn != null && _resizeOrigPts != null)
         {
             ResizeTo(e.GetPosition(_canvas));   // 实时缩放预览（标注 + 选中框一起跟手）
@@ -180,13 +185,6 @@ public sealed partial class EditorWindow
                 pl.Points.Add(p);
                 if (_pending != null) { var nn = Norm(p); _pending.Points.Add(((float)nn.X, (float)nn.Y)); }
                 break;
-            case Tool.Crop:
-                _preview.Width = Math.Abs(p.X - _pressPos.X);
-                _preview.Height = Math.Abs(p.Y - _pressPos.Y);
-                Canvas.SetLeft(_preview, Math.Min(_pressPos.X, p.X));
-                Canvas.SetTop(_preview, Math.Min(_pressPos.Y, p.Y));
-                UpdateCropGuide(_preview);
-                break;
             case Tool.Mosaic when _preview is Rectangle mr && mr.Fill is ImageBrush mb:
             {
                 var n0 = Norm(_pressPos); var n1 = Norm(p); var frame = Cur();
@@ -220,6 +218,14 @@ public sealed partial class EditorWindow
 
     void Canvas_Up(object sender, MouseButtonEventArgs e)
     {
+        if (_cropPress is Point cropPress)
+        {
+            var pointer = e.GetPosition(_canvas);
+            EndCropDrag();
+            ApplyCropDrag(cropPress, pointer);
+            e.Handled = true;
+            return;
+        }
         if (_resizeDrag)
         {
             _resizeDrag = false;
@@ -272,11 +278,7 @@ public sealed partial class EditorWindow
         _dragging = false;
         _canvas.ReleaseMouseCapture();
         var p = Constrain(e.GetPosition(_canvas));
-        if (_tool == Tool.Crop)
-        {
-            ApplyCrop(_pressPos, p);
-        }
-        else if (_tool == Tool.Mosaic)
+        if (_tool == Tool.Mosaic)
         {
             ApplyMosaic(_pressPos, p);
         }
@@ -294,18 +296,17 @@ public sealed partial class EditorWindow
         }
         _pending = null;
         if (_preview != null) { _canvas.Children.Remove(_preview); _preview = null; }
-        EndCropGuide();
         e.Handled = true;
     }
 
     /// <summary>丢弃进行中的一笔（Esc 退出绘制态时用：释放捕获、删预览、不提交）。</summary>
     void CancelPendingStroke()
     {
+        EndCropDrag();
         if (_dragging) { _dragging = false; _canvas.ReleaseMouseCapture(); }
         if (_moveDrag) { _moveDrag = false; _moveAnn = null; _canvas.ReleaseMouseCapture(); }
         _pending = null;
         if (_preview != null) { _canvas.Children.Remove(_preview); _preview = null; }
-        EndCropGuide();
     }
     #endregion
 

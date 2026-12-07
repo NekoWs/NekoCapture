@@ -18,7 +18,7 @@ public static partial class K
         public static readonly Str BehaviorResultReady = new("editor.behaviorResultReady", "关闭窗口后按行为设置处理编辑结果", "The behavior will use your edits when you close this window");
         public static readonly Str BrowseHint = new("editor.browseHint", "滚轮缩放 · 中键拖动平移", "Wheel to zoom · Middle-drag to pan");
         public static readonly Str SelectHint = new("editor.selectHint", "点击标注以移动、调整或删除", "Select an annotation to move, resize, or delete");
-        public static readonly Str CropHint = new("editor.cropHint", "拖动裁剪 · 撤销可恢复", "Drag to crop · Undo to restore");
+        public static readonly Str CropHint = new("editor.cropHint", "拖动边框或框选 · 撤销可恢复", "Drag an edge or draw a box · Undo to restore");
         public static readonly Str ResetCrop = new("editor.resetCrop", "还原裁剪", "Reset crop");
         public static readonly Str FitView = new("editor.fitView", "适配", "Fit");
         public static readonly Str TrimStart = new("editor.trimStart", "设为起点", "Set start");
