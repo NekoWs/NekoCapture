@@ -37,6 +37,7 @@ static partial class Program
             ("ocr-selection", TestOcrSelection),
             ("ocr-settings", TestOcrSettings),
             ("update-card-layout", TestUpdateCardLayout),
+            ("update-delta", TestUpdateDelta),
             ("guide-layout", TestGuideLayout),
             ("picker-startup", TestPickerStartup),
             ("picker-border-drag", TestPickerBorderDrag),

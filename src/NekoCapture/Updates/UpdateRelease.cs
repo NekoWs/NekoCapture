@@ -13,6 +13,9 @@ internal sealed record UpdateRelease(string Version, string Installer, long Leng
     /// <summary>发布仓库。</summary>
     internal const string Repository = "NekoWs/NekoCapture";
 
+    /// <summary>可选的相邻稳定版增量包。</summary>
+    internal UpdateDeltaRelease? Delta { get; init; }
+
     /// <summary>安装包在官方仓库的固定版本地址。</summary>
     internal string DownloadUrl => $"https://github.com/{Repository}/releases/download/v{Version}/{Installer}";
 
@@ -40,6 +43,40 @@ internal sealed record UpdateRelease(string Version, string Installer, long Leng
             || parsed.ToString(3) != version || installer != $"NekoCapture-Setup-{version}-x64.exe"
             || size is < 1024 or > 536870912 || sha.Length != 64 || sha.Any(c => !Uri.IsHexDigit(c)))
             throw new System.IO.InvalidDataException("Invalid update manifest");
-        return new(version, installer, size, sha.ToLowerInvariant());
+        return new(version, installer, size, sha.ToLowerInvariant())
+        {
+            Delta = root.TryGetProperty("delta", out var delta) ? UpdateDeltaRelease.Parse(delta, parsed, size) : null,
+        };
+    }
+}
+
+/// <summary>由发布清单授权的增量包和轻量安装器。</summary>
+/// <param name="From">适用的基础版本。</param>
+/// <param name="Length">增量包字节数。</param>
+/// <param name="Sha256">增量包 SHA256。</param>
+/// <param name="SetupLength">轻量安装器字节数。</param>
+/// <param name="SetupSha256">轻量安装器 SHA256。</param>
+internal sealed record UpdateDeltaRelease(string From, long Length, string Sha256, long SetupLength, string SetupSha256)
+{
+    /// <summary>解析可选增量条目，无效条目沿用整包。</summary>
+    /// <param name="value">签名清单内的增量条目。</param>
+    /// <param name="target">目标稳定版。</param>
+    /// <param name="fullLength">完整安装包字节数。</param>
+    /// <returns>可尝试的增量包。</returns>
+    internal static UpdateDeltaRelease? Parse(JsonElement value, Version target, long fullLength)
+    {
+        if (value.ValueKind != JsonValueKind.Object
+            || !Version.TryParse(String("from"), out var from) || from.Build < 0 || from.Revision != -1
+            || from.ToString(3) != String("from") || from >= target
+            || Number("length") is not (> 0 and var length) || length >= fullLength
+            || Number("setupLength") is not (>= 1024 and <= 4 * 1024 * 1024 and var setupLength)
+            || String("sha256") is not { Length: 64 } sha || !sha.All(Uri.IsHexDigit)
+            || String("setupSha256") is not { Length: 64 } setupSha || !setupSha.All(Uri.IsHexDigit)) return null;
+        return new(from.ToString(3), length, sha.ToLowerInvariant(), setupLength, setupSha.ToLowerInvariant());
+
+        string? String(string key) => value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String
+            ? field.GetString() : null;
+        long Number(string key) => value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.Number
+            && field.TryGetInt64(out long number) ? number : 0;
     }
 }

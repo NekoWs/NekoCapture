@@ -19,6 +19,8 @@ internal sealed partial class UpdateService
     internal UpdateRelease? Release { get; private set; }
     /// <summary>当前来源已下载的字节数。</summary>
     internal long Downloaded { get; private set; }
+    /// <summary>当前下载附件的总字节数。</summary>
+    internal long DownloadTotal { get; private set; }
     /// <summary>检查或更新事务仍未完成。</summary>
     internal bool Busy => _checkTask != null || _download != null;
     /// <summary>在界面线程通知状态与进度变更。</summary>
@@ -94,7 +96,7 @@ internal sealed partial class UpdateService
         _toastLease = BackgroundWork.Hold();
         _toast = new UpdateToast(CurrentVersion, release.Version, InstallUpdate, DismissUpdate);
         if (Stage is UpdateStage.Downloading or UpdateStage.Waiting or UpdateStage.Installing)
-            _toast.SetProgress(Downloaded, release.Length);
+            _toast.SetProgress(Downloaded, DownloadTotal);
         if (Stage is UpdateStage.Waiting or UpdateStage.Installing) _toast.SetWaiting(Stage == UpdateStage.Installing);
         if (Stage == UpdateStage.Failed) _toast.SetFailed();
         _toast.Show();

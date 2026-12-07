@@ -61,8 +61,9 @@ internal static partial class InstallEngine
     /// <param name="dir">候选目录，允许相对写法与尾随分隔符。</param>
     /// <param name="full">规范化后的绝对路径；不可用时为 <see cref="DefaultInstallDir"/>。</param>
     /// <param name="why">不可用的原因，一句话，可直接上屏。</param>
+    /// <param name="verifiedBytes">已验证载荷的解压大小，缺省时从安装包读取。</param>
     /// <returns>true = 可以装到这里。</returns>
-    internal static bool TryTarget(string? dir, out string full, out string why)
+    internal static bool TryTarget(string? dir, out string full, out string why, long? verifiedBytes = null)
     {
         full = DefaultInstallDir;
         why = "";
@@ -94,7 +95,7 @@ internal static partial class InstallEngine
 
         // 装到一半才发现盘满，用户看到的是一句「失败」加一串回滚日志；挑位置时先量一次。
         // 剩余空间查不到（网络路径、刚拔掉的盘）按不拦处理。
-        var need = PayloadBytes();
+        var need = verifiedBytes ?? PayloadBytes();
         var free = FreeBytes(p);
         if (need > 0 && free > 0 && free < need + (16L << 20))
         { why = $"这里只剩 {free >> 20} MB，装不下这 {need >> 20} MB"; return false; }
@@ -139,6 +140,7 @@ internal static partial class InstallEngine
     /// <returns>可读取的 zip 流；两处都没有时抛异常。</returns>
     internal static Stream OpenPayload()
     {
+        if (DeltaPayload.Enabled) throw new InvalidOperationException("Delta payload requires verification.");
         var asm = typeof(InstallEngine).Assembly;
         foreach (var name in asm.GetManifestResourceNames())
         {
@@ -208,8 +210,9 @@ internal static partial class InstallEngine
 
     /// <summary>执行安装。调用方负责提权。</summary>
     /// <param name="log">进度与结果文本。</param>
+    /// <param name="verifiedPayload">增量安装共享的已验证归档，由调用方释放。</param>
     /// <returns>true = 安装并登记成功。</returns>
-    internal static bool Install(IProgress<string> log)
+    internal static bool Install(IProgress<string> log, ZipArchive? verifiedPayload = null)
     {
         LastFailure = null;
         string? backup = null;
@@ -217,7 +220,9 @@ internal static partial class InstallEngine
         var registration = CaptureRegistration();
         try
         {
-            if (!TryTarget(InstallDir, out var target, out var why)) throw new IOException(why);
+            if (DeltaPayload.Enabled && verifiedPayload == null) throw new InvalidOperationException("Delta payload requires verification.");
+            if (!TryTarget(InstallDir, out var target, out var why,
+                    verifiedPayload?.Entries.Sum(entry => entry.Length))) throw new IOException(why);
             InstallDir = target;
             if (InstalledVersion is { } installed && installed > PackageVersion) throw new InvalidOperationException(Core.Loc.T(Core.K.Setup.NewerInstalled));
             ReleaseWorkingDirectory();
@@ -235,10 +240,10 @@ internal static partial class InstallEngine
 
             log.Report("正在释放文件");
             Directory.CreateDirectory(InstallDir); created = true;
-            using (var zip = OpenPayload())
-            using (var archive = new ZipArchive(zip, ZipArchiveMode.Read))
+            using (var zip = verifiedPayload == null ? OpenPayload() : null)
+            using (var archive = zip == null ? null : new ZipArchive(zip, ZipArchiveMode.Read))
             {
-                foreach (var e in archive.Entries)
+                foreach (var e in (verifiedPayload ?? archive!).Entries)
                 {
                     if (string.IsNullOrEmpty(e.Name)) continue;
                     var dest = Path.GetFullPath(Path.Combine(InstallDir, e.FullName));

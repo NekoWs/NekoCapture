@@ -60,21 +60,18 @@ internal static class UpdateTransport
             return UpdateRelease.Parse(output.ToArray());
         }, TimeSpan.FromSeconds(8), cancellation);
 
-    /// <summary>后台下载并校验安装包，失败来源的部分文件被覆盖，完成后才交付路径。</summary>
-    /// <param name="release">已签名的发布描述。</param>
-    /// <param name="progress">下载字节进度。</param>
+    /// <summary>将指定发布附件写入暂存文件，并校验签名清单给出的大小和散列。</summary>
+    /// <param name="url">官方附件 URL。</param>
+    /// <param name="path">本次下载的暂存文件。</param>
+    /// <param name="length">签名清单的附件字节数。</param>
+    /// <param name="sha256">签名清单的附件 SHA256。</param>
+    /// <param name="progress">已下载的字节数。</param>
     /// <param name="cancellation">取消信号。</param>
-    /// <returns>经过 SHA256 与长度校验的安装包路径。</returns>
-    internal static async Task<string> DownloadAsync(UpdateRelease release, IProgress<long> progress, CancellationToken cancellation)
-    {
-        string folder = Path.Combine(Path.GetTempPath(), "NekoCapture", "updates", Guid.NewGuid().ToString("N"));
-        string path = Path.Combine(folder, release.Installer);
-        Directory.CreateDirectory(folder);
-        try
-        {
-            return await TrySources(release.DownloadUrl, async (response, token) =>
+    /// <returns>验证通过后的暂存文件路径。</returns>
+    internal static Task<string> DownloadAssetAsync(string url, string path, long length, string sha256,
+        IProgress<long> progress, CancellationToken cancellation) => TrySources(url, async (response, token) =>
             {
-                if (response.Content.Headers.ContentLength is { } size && size != release.Length)
+                if (response.Content.Headers.ContentLength is { } size && size != length)
                     throw new InvalidDataException("Installer length mismatch");
                 await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                 await using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
@@ -89,20 +86,17 @@ internal static class UpdateTransport
                     int count = await input.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
                     if (count == 0) break;
                     total += count;
-                    if (total > release.Length) throw new InvalidDataException("Installer exceeds signed length");
+                    if (total > length) throw new InvalidDataException("Installer exceeds signed length");
                     long elapsed = Environment.TickCount64 - started;
                     if (elapsed > 8000 && total * 1000 / elapsed < 32768) throw new IOException("Update source is too slow");
                     hash.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     if (Environment.TickCount64 - lastReport >= 80) { progress.Report(total); lastReport = Environment.TickCount64; }
                 }
-                if (total != release.Length || Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant() != release.Sha256)
+                if (total != length || Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant() != sha256)
                     throw new CryptographicException("Installer SHA256 mismatch");
                 await output.FlushAsync(token).ConfigureAwait(false);
                 progress.Report(total);
                 return path;
-            }, TimeSpan.FromMinutes(10), cancellation).ConfigureAwait(false);
-        }
-        catch { try { File.Delete(path); Directory.Delete(folder); } catch { } throw; }
-    }
+            }, TimeSpan.FromMinutes(10), cancellation);
 }

@@ -20,7 +20,7 @@ public sealed partial class SettingsWindow
         if (service == null) return view;
 
         bool attached = false;
-        void Render() => view.Render(service.Stage, service.Release, service.Downloaded, service.Busy, animate: true);
+        void Render() => view.Render(service.Stage, service.Release, service.Downloaded, service.Busy, animate: true, service.DownloadTotal);
         void SyncAttachment()
         {
             bool visible = view.IsVisible && view.IsLoaded;
@@ -29,7 +29,7 @@ public sealed partial class SettingsWindow
             if (visible)
             {
                 service.AttachInlineView();
-                view.Render(service.Stage, service.Release, service.Downloaded, service.Busy, animate: false);
+                view.Render(service.Stage, service.Release, service.Downloaded, service.Busy, animate: false, service.DownloadTotal);
                 service.Changed += Render;
             }
             else
@@ -131,7 +131,8 @@ public sealed partial class SettingsWindow
         /// <param name="downloaded">已下载字节数。</param>
         /// <param name="busy">服务是否仍在执行事务。</param>
         /// <param name="animate">是否过渡到目标布局。</param>
-        internal void Render(UpdateStage stage, UpdateRelease? release, long downloaded, bool busy, bool animate)
+        /// <param name="downloadTotal">当前下载附件的总字节数。</param>
+        internal void Render(UpdateStage stage, UpdateRelease? release, long downloaded, bool busy, bool animate, long downloadTotal = 0)
         {
             _check.IsEnabled = _service != null && !busy;
             bool changed = _stage != stage || _offer != release?.Version;
@@ -148,8 +149,9 @@ public sealed partial class SettingsWindow
             void RefreshProgress()
             {
                 if (stage != UpdateStage.Downloading || release is not { Length: > 0 }) return;
-                _progress.Value = Math.Clamp(100.0 * downloaded / release.Length, 0, 100);
-                _amount.Text = Loc.F(K.Updates.Progress, downloaded / 1048576.0, release.Length / 1048576.0);
+                long total = downloadTotal > 0 ? downloadTotal : release.Length;
+                _progress.Value = Math.Clamp(100.0 * downloaded / total, 0, 100);
+                _amount.Text = Loc.F(K.Updates.Progress, downloaded / 1048576.0, total / 1048576.0);
             }
 
             void ApplyStage()

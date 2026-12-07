@@ -64,5 +64,12 @@
   <ItemGroup Condition="'$(PayloadZip)' != ''">
     <EmbeddedResource Include="$(PayloadZip)" LogicalName="NekoCapture.Setup.payload.zip" />
   </ItemGroup>
+  <ItemGroup Condition="'$(DeltaCatalog)' != ''">
+    <EmbeddedResource Include="$(DeltaCatalog)" LogicalName="NekoCapture.Setup.delta-catalog.tsv" />
+  </ItemGroup>
+  <Target Name="CheckSetupPayloadType" BeforeTargets="PrepareForBuild"
+          Condition="'$(PayloadZip)' != '' and '$(DeltaCatalog)' != ''">
+    <Error Text="Specify PayloadZip or DeltaCatalog for the installer, not both." />
+  </Target>
 
 </Project>

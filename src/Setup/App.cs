@@ -35,6 +35,18 @@ internal static class App
         // 自删除排在最前：这个形态只负责等另一个进程退出、删一个文件，不该拉起样式与窗口
         if (args.Length >= 3 && args[0] == ArgPurge) { Purge(args[1], args[2]); return; }
 
+        if (args.Length == 1 && args[0] == DeltaPayload.VerifyArgument)
+        {
+            Environment.ExitCode = DeltaPayload.TryOpen(out var verified) ? 0 : DeltaPayload.Rejected;
+            verified?.Dispose();
+            return;
+        }
+        if (DeltaPayload.Enabled && !args.Contains("--silent") && !(args.Length == 1 && args[0] == ArgUninstall))
+        {
+            Environment.ExitCode = DeltaPayload.Rejected;
+            return;
+        }
+
         InstallEngine.InstallDir = InstallEngine.DiscoverInstallDir();
         InstallEngine.SettingsFile = ValueAfter(args, "--settings");
         if (ValueAfter(args, "--language") is string language) Loc.IsEnglish = language == "en";

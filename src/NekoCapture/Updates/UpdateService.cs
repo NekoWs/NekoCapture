@@ -10,6 +10,7 @@ namespace NekoCapture.Updates;
 /// <summary>管理启动检查、版本跳过、下载与安装交接。</summary>
 internal sealed partial class UpdateService : IDisposable
 {
+    private const int DeltaRejected = 24;
     private readonly SettingsService _settings;
     private readonly CaptureController _controller;
     private readonly CancellationTokenSource _shutdown = new();
@@ -61,57 +62,50 @@ internal sealed partial class UpdateService : IDisposable
         using var activity = BackgroundWork.Hold();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
         _download = cancellation;
-        string? installer = null;
-        FileStream? verifiedInstaller = null;
+        UpdatePreparation.Ready? prepared = null;
         bool reserved = false;
         var disabled = new List<(System.Windows.Window Window, bool Enabled)>();
         try
         {
-            Downloaded = 0;
-            Publish(UpdateStage.Downloading);
-            _toast?.SetProgress(0, release.Length);
-            var progress = new Progress<long>(done =>
+            var delta = UpdateDeltaPackage.ForVersion(release, CurrentVersion);
+            do
             {
-                if (Stage != UpdateStage.Downloading) return;
-                Downloaded = done; _toast?.SetProgress(done, release.Length); Changed?.Invoke();
-            });
-            installer = await Task.Run(() => UpdateTransport.DownloadAsync(release, progress, cancellation.Token));
-            cancellation.Token.ThrowIfCancellationRequested();
-            verifiedInstaller = await BackgroundWork.Run(() =>
-            {
-                var file = new FileStream(installer, FileMode.Open, FileAccess.Read, FileShare.Read);
-                try
+                Downloaded = 0;
+                DownloadTotal = delta?.Length ?? release.Length;
+                Publish(UpdateStage.Downloading);
+                _toast?.SetProgress(0, DownloadTotal);
+                var progress = new Progress<(long Done, long Total)>(value =>
                 {
-                    if (file.Length != release.Length || Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file))
-                        .ToLowerInvariant() != release.Sha256) throw new IOException("Installer changed after download");
-                    return file;
+                    if (Stage != UpdateStage.Downloading) return;
+                    Downloaded = value.Done; DownloadTotal = value.Total;
+                    _toast?.SetProgress(Downloaded, DownloadTotal); Changed?.Invoke();
+                });
+                prepared = await Task.Run(() => UpdatePreparation.PrepareAsync(release, delta, AppContext.BaseDirectory,
+                    progress, cancellation.Token));
+                cancellation.Token.ThrowIfCancellationRequested();
+                Publish(UpdateStage.Waiting);
+                _toast?.SetWaiting(false);
+                while (BackgroundWork.ActiveCount > (_toastLease != null ? 2 : 1) || !_controller.TryReserveUpdate())
+                    await Task.Delay(250, cancellation.Token);
+                reserved = true;
+                foreach (System.Windows.Window window in System.Windows.Application.Current.Windows)
+                {
+                    if (ReferenceEquals(window, _toast)) continue;
+                    disabled.Add((window, window.IsEnabled)); window.IsEnabled = false;
                 }
-                catch { file.Dispose(); throw; }
-            });
-            cancellation.Token.ThrowIfCancellationRequested();
-            Publish(UpdateStage.Waiting);
-            _toast?.SetWaiting(false);
-            while (BackgroundWork.ActiveCount > (_toastLease != null ? 2 : 1) || !_controller.TryReserveUpdate())
-                await Task.Delay(250, cancellation.Token);
-            reserved = true;
-            foreach (System.Windows.Window window in System.Windows.Application.Current.Windows)
-            {
-                if (ReferenceEquals(window, _toast)) continue;
-                disabled.Add((window, window.IsEnabled)); window.IsEnabled = false;
-            }
-            await _controller.SaveResidentSessionAsync();
-            cancellation.Token.ThrowIfCancellationRequested();
-            Publish(UpdateStage.Installing);
-            _toast?.SetWaiting(true);
-            var start = new ProcessStartInfo(installer) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(installer)! };
-            if (!StartupService.IsElevated) start.Verb = "runas";
-            start.Arguments = "--silent --restart --dir \"" + AppContext.BaseDirectory.TrimEnd('\\')
-                + "\" --settings \"" + SettingsService.FilePath + "\" --language " + (Loc.IsEnglish ? "en" : "zh")
-                + (StartupService.IsElevated ? " --restart-elevated" : "");
-            using var process = Process.Start(start) ?? throw new IOException("Installer did not start");
-            await process.WaitForExitAsync(cancellation.Token);
-            if (process.ExitCode != 0) throw new IOException("Installer exit code " + process.ExitCode);
-            CloseToast();
+                await _controller.SaveResidentSessionAsync();
+                cancellation.Token.ThrowIfCancellationRequested();
+                Publish(UpdateStage.Installing);
+                _toast?.SetWaiting(true);
+                int exitCode = await RunInstallerAsync(prepared.Path, prepared.IsDelta, cancellation.Token);
+                if (exitCode == 0) { CloseToast(); break; }
+                // 增量安装器在关闭主程序和写入安装目录前报告载荷校验失败。
+                if (exitCode != DeltaRejected || !prepared.IsDelta) throw new IOException("Installer exit code " + exitCode);
+                Trace.Log("update delta fallback: installer rejected reconstructed payload");
+                prepared.Finish(false); prepared = null;
+                ReleaseHandoff();
+                delta = null;
+            } while (true);
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -128,13 +122,37 @@ internal sealed partial class UpdateService : IDisposable
         finally
         {
             _download = null; Changed?.Invoke();
-            if (reserved) _controller.ReleaseUpdate();
-            foreach (var item in disabled) item.Window.IsEnabled = item.Enabled;
-            bool retainInstaller = Stage == UpdateStage.Failed && verifiedInstaller != null;
-            verifiedInstaller?.Dispose();
-            if (installer != null && !retainInstaller)
-                try { await BackgroundWork.Run(() => { File.Delete(installer); Directory.Delete(Path.GetDirectoryName(installer)!); return true; }); } catch { }
+            ReleaseHandoff();
+            prepared?.Finish(Stage == UpdateStage.Failed);
         }
+
+        void ReleaseHandoff()
+        {
+            if (reserved) { _controller.ReleaseUpdate(); reserved = false; }
+            foreach (var item in disabled) item.Window.IsEnabled = item.Enabled;
+            disabled.Clear();
+        }
+    }
+
+    private static async Task<int> RunInstallerAsync(string installer, bool incremental, CancellationToken cancellation)
+    {
+        var start = new ProcessStartInfo(installer) { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory };
+        bool elevated = StartupService.IsElevated;
+        if (!elevated) start.Verb = "runas";
+        start.Arguments = StartupService.QuoteArguments(new[] { "--silent", "--restart", "--dir", Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),
+            "--settings", SettingsService.FilePath, "--language", Loc.IsEnglish ? "en" : "zh" }
+            .Concat(elevated ? new[] { "--restart-elevated" } : Array.Empty<string>()));
+        Process? launched;
+        try { launched = Process.Start(start); }
+        catch (System.ComponentModel.Win32Exception ex) when (incremental && ex.NativeErrorCode != 1223)
+        {
+            Trace.Log("update delta installer start: " + ex.Message);
+            return DeltaRejected;
+        }
+        if (launched == null && incremental) return DeltaRejected;
+        using var process = launched ?? throw new IOException("Installer did not start");
+        await process.WaitForExitAsync(cancellation);
+        return process.ExitCode;
     }
 
     /// <summary>停止检查与下载，关闭更新提示。</summary>

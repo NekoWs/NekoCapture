@@ -67,6 +67,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '构建失败' }
       - name: Package
         run: ./scripts/publish-release.ps1 -Flavor fd -NoRestart -OutDir release/github
+      - name: Build adjacent release delta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try {
+            ./scripts/build-update-delta.ps1 -OutDir release/github -Repository $env:GITHUB_REPOSITORY
+          } catch {
+            Write-Warning "无法生成增量包，本次仅发布完整安装包。$($_.Exception.Message)"
+            $global:LASTEXITCODE = 0
+          }
       - name: Sign update manifest
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -80,6 +90,9 @@ jobs:
         run: |
           $version = $env:RELEASE_TAG.TrimStart('v')
           $names = @("NekoCapture-Setup-$version-x64.exe", 'update.json', 'SHA256SUMS.txt')
+          $envelope = Get-Content -LiteralPath 'release/github/update.json' -Raw | ConvertFrom-Json
+          $manifest = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.manifest)) | ConvertFrom-Json
+          if ($manifest.delta) { $names += "NekoCapture-Delta-$($manifest.delta.from)-to-$version-x64.zip" }
           $files = @($names | ForEach-Object {
             $path = Join-Path 'release/github' $_
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "缺少发布附件: $_" }

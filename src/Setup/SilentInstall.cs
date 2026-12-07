@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Windows;
 using NekoCapture.Core;
 
@@ -14,31 +15,37 @@ internal static class SilentInstall
     internal static int Run(string[] args)
     {
         if (!App.Elevated) return App.RelaunchElevated(string.Join(" ", args.Select(InstallEngine.QuoteArgument))) ? 0 : 1223;
+        DeltaPayload? verified = null;
+        if (DeltaPayload.Enabled && !DeltaPayload.TryOpen(out verified, allowCleanup: true)) return DeltaPayload.Rejected;
+        using var delta = verified;
+        var payload = delta?.Archive;
         string logPath = Path.Combine(Path.GetTempPath(), "NekoCapture", "setup.log");
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
         var log = new LogProgress(logPath);
-        Exception? failure = Attempt(log);
+        Exception? failure = Attempt(log, payload);
         bool installed = failure == null;
         if (!installed)
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             Fluent.ApplyGlobalStyles();
             Theme.Apply(ThemeMode(), "#4CC2FF");
-            var window = new UpdateFailureWindow(failure!, logPath, () => Attempt(log));
+            var window = new UpdateFailureWindow(failure!, logPath, () => Attempt(log, payload));
             app.Run(window);
             installed = window.Completed;
         }
+        if (installed) delta?.DeleteOnClose();
         if (args.Contains("--restart")) LaunchApp(args.Contains("--restart-elevated"));
         return installed ? 0 : 1;
     }
 
-    private static Exception? Attempt(LogProgress log)
+    private static Exception? Attempt(LogProgress log, ZipArchive? payload)
     {
         log.Report("Setup " + InstallEngine.PackageVersion + " cwd=" + Environment.CurrentDirectory
             + " target=" + InstallEngine.InstallDir);
         try
         {
-            if (!InstallEngine.TryTarget(InstallEngine.InstallDir, out var target, out var why)) throw new IOException(why);
+            if (!InstallEngine.TryTarget(InstallEngine.InstallDir, out var target, out var why,
+                    payload?.Entries.Sum(entry => entry.Length))) throw new IOException(why);
             InstallEngine.InstallDir = target;
             if (!DotnetRuntime.Satisfied(out _))
             {
@@ -52,7 +59,7 @@ internal static class SilentInstall
                 }
                 finally { try { File.Delete(runtime); } catch { } }
             }
-            return InstallEngine.Install(log) ? null : InstallEngine.LastFailure ?? new IOException("Installation failed");
+            return InstallEngine.Install(log, payload) ? null : InstallEngine.LastFailure ?? new IOException("Installation failed");
         }
         catch (Exception ex) { log.Report(ex.ToString()); return ex; }
     }
