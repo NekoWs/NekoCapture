@@ -16,7 +16,9 @@ internal sealed partial class CaptureHistory
     /// <param name="Height">首帧高度，单位为像素。</param>
     /// <param name="Alpha">截图复制时是否提供透明 PNG。</param>
     /// <param name="Video">录制的帧仓描述，截图为空。</param>
-    internal sealed record Entry(Guid Id, DateTimeOffset Created, int Width, int Height, bool Alpha, VideoInfo? Video);
+    /// <param name="HasHdr">是否存有截图的 HDR 像素。</param>
+    internal sealed record Entry(Guid Id, DateTimeOffset Created, int Width, int Height, bool Alpha, VideoInfo? Video,
+        bool HasHdr = false);
 
     /// <summary>恢复录制所需的元数据。</summary>
     /// <param name="Format">帧仓格式版本。</param>
@@ -74,8 +76,12 @@ internal sealed partial class CaptureHistory
     /// <returns>完成归档尝试的任务。</returns>
     internal Task AddStill(CapturedFrame frame, bool alpha)
     {
-        var entry = new Entry(Guid.NewGuid(), DateTimeOffset.Now, frame.W, frame.H, alpha, null);
-        return Enqueue(() => Commit(entry, () => BgraImage.SavePng(frame, MediaPath(entry))));
+        var entry = new Entry(Guid.NewGuid(), DateTimeOffset.Now, frame.W, frame.H, alpha, null, frame.Hdr != null);
+        return Enqueue(() => Commit(entry, () =>
+        {
+            BgraImage.SavePng(frame, MediaPath(entry));
+            if (frame.Hdr is { } hdr) HdrStillStorage.Write(HdrPath(entry), hdr);
+        }));
     }
 
     /// <summary>保留独立帧租约，异步登记录制帧仓。</summary>
@@ -132,7 +138,7 @@ internal sealed partial class CaptureHistory
                     var entry = JsonSerializer.Deserialize<Entry>(File.ReadAllText(path));
                     if (entry?.Id == id && entry.Width > 0 && entry.Height > 0 && File.Exists(MediaPath(entry))
                         && (entry.Video == null || entry.Video.Format == FrameSpool.FormatVersion && File.Exists(IndexPath(entry))))
-                        entries.Add(entry);
+                        entries.Add(entry.HasHdr && !File.Exists(HdrPath(entry)) ? entry with { HasHdr = false } : entry);
                 }
                 catch (Exception error) { Trace.Log("capture archive entry: " + error); }
             }
@@ -140,7 +146,7 @@ internal sealed partial class CaptureHistory
             {
                 string extension = Path.GetExtension(path);
                 if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out Guid id)
-                    && (extension == ".tmp" || (extension is ".png" or ".fcf" or ".idx") && !ids.Contains(id)))
+                    && (extension == ".tmp" || (extension is ".png" or ".fcf" or ".idx" or ".hdr") && !ids.Contains(id)))
                     Drop(path);
             }
         }
@@ -165,6 +171,7 @@ internal sealed partial class CaptureHistory
             Drop(temporary);
             Drop(MediaPath(entry));
             if (entry.Video != null) Drop(IndexPath(entry));
+            if (entry.HasHdr) Drop(HdrPath(entry));
             throw;
         }
         Publish(_entries.Append(entry));
@@ -191,6 +198,7 @@ internal sealed partial class CaptureHistory
             if (!Drop(DescriptorPath(entry))) return false;
             Drop(MediaPath(entry));
             if (entry.Video != null) Drop(IndexPath(entry));
+            if (entry.HasHdr) Drop(HdrPath(entry));
             return true;
         }
     }
@@ -233,6 +241,7 @@ internal sealed partial class CaptureHistory
     private string PathFor(Entry entry, string extension) => Path.Combine(_directory, entry.Id.ToString("N") + extension);
     private string MediaPath(Entry entry) => PathFor(entry, entry.Video == null ? ".png" : ".fcf");
     private string IndexPath(Entry entry) => PathFor(entry, ".idx");
+    private string HdrPath(Entry entry) => PathFor(entry, ".hdr");
     private string DescriptorPath(Entry entry) => PathFor(entry, ".json");
 
     private static bool Drop(string path)

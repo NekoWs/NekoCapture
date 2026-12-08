@@ -62,6 +62,10 @@ public static partial class K
             "内置柔和「嘀」声，作听觉确认",
             "A soft built-in beep as an audible confirmation");
         public static readonly Str AutoSaveACopy = new("settings.autoSaveACopy", "自动保存副本", "Auto-save a copy");
+        /// <summary>截图的 HDR 文件保存偏好。</summary>
+        public static readonly Str PreferHdrPng = new("settings.preferHdrPng", "优先保存 HDR PNG", "Prefer HDR PNG");
+        /// <summary>HDR 保存偏好的范围说明。</summary>
+        public static readonly Str PreferHdrPngTip = new("settings.preferHdrPngTip", "截图带有 HDR 时，保存和自动保存保留原有亮度。预览与复制使用 SDR。", "Save and auto-save preserve the captured HDR brightness when available. Previews and copies use SDR.");
         public static readonly Str BorderFillColor = new(
             "settings.borderFillColor",
             "边框填充色",

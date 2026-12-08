@@ -241,15 +241,21 @@ public sealed partial class EditorWindow : Window
     async void SaveFrame()
     {
         if (_encoding || _userClosed) return;
-        var dlg = NewSaveDialog(Loc.T(K.Common.PngImagePng), $"frame-{_times[_index] / 1000.0:0.0}.png");
+        CommitTextInput();
+        bool canSaveHdr = !MultiFrame && _anns.Items.Count == 0 && Cur().Hdr != null;
+        string filter = Loc.T(K.Common.PngImagePng);
+        if (canSaveHdr) filter += "|" + Loc.T(K.Common.HdrPngImagePng);
+        var dlg = NewSaveDialog(filter, $"frame-{_times[_index] / 1000.0:0.0}.png");
+        if (canSaveHdr && _settings.Current.PreferHdrPng) dlg.FilterIndex = 2;
         if (dlg.ShowDialog(this) != true) return;
+        bool hdr = canSaveHdr && dlg.FilterIndex == 2;
         string path = EnsureExt(dlg.FileName, ".png");
         ClearOutputFeedback(copy: false);
-        await RunOutputAsync(Loc.F(K.Editor.Exporting, "PNG"), Loc.T(K.Common.SaveFailed), async ct =>
+        await RunOutputAsync(Loc.F(K.Editor.Exporting, hdr ? "HDR PNG" : "PNG"), Loc.T(K.Common.SaveFailed), async ct =>
         {
             var output = OutputSnapshot(_index, _index);
             using var lease = output.Frames as IDisposable;
-            await BackgroundWork.Run(() => { SaveOutputPng(output.Frames[0], path, ct); return true; }, ct);
+            await BackgroundWork.Run(() => { SaveOutputPng(output.Frames[0], path, ct, hdr); return true; }, ct);
             if (_userClosed) return;
             ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
             if (!MultiFrame) PublishOutput(output);

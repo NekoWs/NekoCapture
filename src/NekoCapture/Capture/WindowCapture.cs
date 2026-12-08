@@ -42,19 +42,19 @@ public static class WindowCapture
     /// <returns>Frame 为带 alpha 的 BGRA（圆角处 alpha=0，投影处是半透明黑）；
     /// Region 为该帧覆盖的矩形（物理像素、虚拟桌面绝对坐标），开投影时比 frame 外扩一圈。</returns>
     public static (CapturedFrame Frame, RectI Region) Grab(IntPtr hwnd, bool includeShadow)
-        => Grab(hwnd, includeShadow, null);
+        => Grab(hwnd, includeShadow, captureHdr: false);
 
-    /// <summary>截取窗口本体，定格选区中的 HDR 窗口同时进行色调映射。</summary>
+    /// <summary>截取窗口本体，可保留 HDR 像素及同帧的 SDR 映射。</summary>
     /// <param name="hwnd">目标窗口。</param>
     /// <param name="includeShadow">是否合成投影。</param>
-    /// <param name="freezeMonitor">打开定格选区的显示器。</param>
+    /// <param name="captureHdr">检测窗口所在显示器并尝试读取 HDR。</param>
     /// <returns>带透明度的帧和实际区域。</returns>
-    internal static (CapturedFrame Frame, RectI Region) Grab(IntPtr hwnd, bool includeShadow, MonitorInfo? freezeMonitor)
+    internal static (CapturedFrame Frame, RectI Region) Grab(IntPtr hwnd, bool includeShadow, bool captureHdr)
     {
         if (hwnd == IntPtr.Zero) throw new ArgumentException("hwnd=0");
 
         // 1) 窗口本体：WGC 按窗口捕获（独立 MTA 线程，避免在 WPF STA 线程激活 WinRT 死锁）
-        var (body, bw, bh) = WgcGrab(hwnd, freezeMonitor);
+        var body = WgcGrab(hwnd, captureHdr);
 
         // 2) 窗口 frame 矩形（DWM 扩展边界，物理像素，虚拟桌面坐标）
         var frame = GetFrameBounds(hwnd);
@@ -62,6 +62,8 @@ public static class WindowCapture
         // 3) 外扩矩形（给合成阴影留位），并裁到虚拟桌面（屏幕外无阴影可看，省内存）
         int margin = includeShadow ? ShadowMargin(hwnd) : 0;
         var outer = Intersect(Inflate(frame, margin), VirtualDesktop());
+        if (outer.Equals(frame) && margin == 0 && body.W == outer.W && body.H == outer.H)
+            return (body, outer);
 
         // 4) 输出缓冲（全透明）
         var outBgra = new byte[(long)outer.W * outer.H * 4];
@@ -71,14 +73,30 @@ public static class WindowCapture
         if (includeShadow && margin > 0)
         {
             var (radius, offsetY) = ShadowShape(margin);
-            SyntheticShadow(outBgra, outer.W, outer.H, body, bw, bh, bx, by, radius, ShadowStrength, offsetY);
+            SyntheticShadow(outBgra, outer.W, outer.H, body.Bgra, body.W, body.H, bx, by, radius, ShadowStrength, offsetY);
         }
 
         // 6) 本体盖到 frame 位置（带 alpha，直接覆盖 → 圆角处透明、其下阴影被本体盖住）
-        BlitBody(outBgra, outer.W, outer.H, body, bw, bh, bx, by);
+        var hdr = PlaceHdrBody(body, outBgra, outer.W, outer.H, bx, by, includeShadow && margin > 0);
+        BlitBody(outBgra, outer.W, outer.H, body.Bgra, body.W, body.H, bx, by);
 
-        var f = new CapturedFrame { Bgra = outBgra, W = outer.W, H = outer.H, TimeMs = 0 };
+        var f = new CapturedFrame { Bgra = outBgra, Hdr = hdr, W = outer.W, H = outer.H, TimeMs = 0 };
         return (f, outer);
+    }
+
+    private static HdrImage? PlaceHdrBody(CapturedFrame body, byte[] shadow, int w, int h, int bx, int by, bool includeShadow)
+    {
+        if (body.Hdr is not { } image) return null;
+        var rgba = new short[shadow.Length];
+        if (includeShadow)
+            for (int i = 3; i < rgba.Length; i += 4)
+                rgba[i] = BitConverter.HalfToInt16Bits((Half)(shadow[i] / 255f));
+
+        int left = Math.Max(0, bx), right = Math.Min(w, bx + body.W);
+        if (right > left)
+            for (int y = Math.Max(0, by); y < Math.Min(h, by + body.H); y++)
+                Array.Copy(image.Rgba, ((y - by) * body.W + left - bx) * 4, rgba, (y * w + left) * 4, (right - left) * 4);
+        return new HdrImage(rgba);
     }
 
     #region 纯几何/像素函数（可单测）
@@ -122,6 +140,7 @@ public static class WindowCapture
     {
         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by);
         int x1 = Math.Min(dw, bx + sw), y1 = Math.Min(dh, by + sh);
+        if (x1 <= x0) return;
         for (int y = y0; y < y1; y++)
         {
             int srow = ((y - by) * sw + (x0 - bx)) * 4;
@@ -223,21 +242,19 @@ public static class WindowCapture
 
     #region WGC 按窗口一次性取帧
 
-    static (byte[] bgra, int w, int h) WgcGrab(IntPtr hwnd, MonitorInfo? freezeMonitor)
+    static CapturedFrame WgcGrab(IntPtr hwnd, bool captureHdr)
     {
-        byte[]? res = null; int rw = 0, rh = 0; Exception? err = null;
+        CapturedFrame? res = null;
+        Exception? err = null;
         using var done = new ManualResetEventSlim();
         var th = new Thread(() =>
         {
             try
             {
-                if (freezeMonitor != null && DisplayHdr.GetSdrWhiteScale(freezeMonitor.DeviceName) is { } white)
-                {
-                    var frame = DesktopSnapshot.GrabScRgb(WgcNative.CreateItemForWindow(hwnd),
-                        freezeMonitor.ResolveHMonitor(), white, preserveAlpha: true);
-                    (res, rw, rh) = (frame.Bgra, frame.W, frame.H);
-                }
-                else (res, rw, rh) = WgcGrabCore(hwnd);
+                res = captureHdr ? TryGrabHdrWindow(hwnd) : null;
+                if (res != null) return;
+                var (bgra, w, h) = WgcGrabCore(hwnd);
+                res = new CapturedFrame { Bgra = bgra, W = w, H = h };
             }
             catch (Exception e) { err = e; }
             finally { Wake.Set(done); }
@@ -245,8 +262,26 @@ public static class WindowCapture
         th.Start();
         if (!done.Wait(3500)) throw new TimeoutException("wgc window grab timeout");
         if (err != null) throw err;
-        if (res == null || rw < 2 || rh < 2) throw new InvalidOperationException("wgc window grab empty");
-        return (res, rw, rh);
+        if (res == null || res.W < 2 || res.H < 2) throw new InvalidOperationException("wgc window grab empty");
+        return res;
+    }
+
+    private static CapturedFrame? TryGrabHdrWindow(IntPtr hwnd)
+    {
+        try
+        {
+            var screen = System.Windows.Forms.Screen.FromHandle(hwnd);
+            if (DisplayHdr.GetSdrWhiteScale(screen.DeviceName) is not { } white) return null;
+            var monitor = new MonitorInfo(screen.DeviceName, new RectI(screen.Bounds.X, screen.Bounds.Y,
+                screen.Bounds.Width, screen.Bounds.Height), screen.Primary);
+            return DesktopSnapshot.GrabScRgb(WgcNative.CreateItemForWindow(hwnd),
+                monitor.ResolveHMonitor(), white, preserveAlpha: true);
+        }
+        catch (Exception ex)
+        {
+            Trace.Log($"HDR window snapshot: {ex.Message}");
+            return null;
+        }
     }
 
     static (byte[], int, int) WgcGrabCore(IntPtr hwnd)

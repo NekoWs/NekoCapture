@@ -339,12 +339,11 @@ public sealed partial class CaptureController
                 {
                     try
                     {
-                        var monitor = frozen == null ? null : Monitors.ByDevice(region.DeviceName);
-                        var (f, r) = WindowCapture.Grab(target, shadow, monitor);
+                        var (f, r) = WindowCapture.Grab(target, shadow, captureHdr: true);
                         return (f, r);
                     }
                     catch (Exception ex) { Trace.Log($"window capture failed hwnd={target}: {ex}"); return null; }
-                }, frozen, frozenOrigin, region.Bounds, r => LiveCapture.Grab(r));
+                }, frozen, frozenOrigin, region.Bounds, r => DesktopSnapshot.GrabRegion(r, region.DeviceName));
             if (trimControl && !wholeWindow && still != null && bounds.Equals(region.Bounds)
                 && ControlBorderCrop.TryCrop(still) is { } crop)
             {

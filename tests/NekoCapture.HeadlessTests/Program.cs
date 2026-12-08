@@ -41,6 +41,8 @@ static partial class Program
             ("guide-layout", TestGuideLayout),
             ("picker-startup", TestPickerStartup),
             ("picker-hdr-snapshot", TestPickerHdrSnapshot),
+            ("hdr-png", TestHdrPng),
+            ("hdr-history", TestHdrHistory),
             ("picker-border-drag", TestPickerBorderDrag),
         };
         if (args is ["--list"])

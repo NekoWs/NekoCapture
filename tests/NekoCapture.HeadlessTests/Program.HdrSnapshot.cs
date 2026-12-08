@@ -1,4 +1,5 @@
 using NekoCapture.Capture;
+using NekoCapture.Services;
 
 namespace NekoCapture.HeadlessTests;
 
@@ -28,6 +29,23 @@ static partial class Program
             0.5f, preserveAlpha: true);
         Require(bgra.AsSpan(0, 4).SequenceEqual(new byte[] { 0, 0, 188, 128 }),
             "定格窗口应保留半透明像素的颜色与 alpha。");
+
+        short[] window =
+        [
+            HalfBits(2), HalfBits(-0.125f), HalfBits(0.25f), HalfBits(0.5f),
+            HalfBits(1), HalfBits(2), HalfBits(3), HalfBits(0),
+        ];
+        DesktopSnapshot.NormalizeHdr(window, preserveAlpha: true);
+        Require(window.AsSpan(0, 4).SequenceEqual(new short[] { HalfBits(4), HalfBits(-0.25f), HalfBits(0.5f), HalfBits(0.5f) })
+            && window.AsSpan(4, 4).SequenceEqual(new short[4]),
+            "HDR 窗口应保留直通道高光、负色值及透明度，并清除完全透明的颜色。");
+
+        var source = new CapturedFrame { Bgra = bgra, W = 5, H = 1, Hdr = new HdrImage(rgba) };
+        var crop = BgraImage.Crop(source, 3, 0, 4, 1) ?? throw new InvalidOperationException("HDR crop is empty.");
+        Require(crop.W == 2 && crop.H == 1 && crop.Bgra.AsSpan().SequenceEqual(bgra.AsSpan(12))
+            && crop.Hdr is { } hdr && hdr.Rgba.AsSpan().SequenceEqual(rgba.AsSpan(12))
+            && crop.PixelBytes == 24,
+            "HDR 与 SDR 裁切应有相同的像素起点与交集尺寸，缓存预算应计入两份数据。");
     }
 
     static short HalfBits(float value) => BitConverter.HalfToInt16Bits((Half)value);

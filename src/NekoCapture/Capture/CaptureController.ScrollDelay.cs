@@ -420,7 +420,7 @@ public sealed partial class CaptureController : IDisposable
         HideDelayOutline();
         try
         {
-            var frame = await BackgroundWork.Run(() => LiveCapture.Grab(region.Bounds));
+            var frame = await BackgroundWork.Run(() => DesktopSnapshot.GrabRegion(region.Bounds, region.DeviceName));
             if (_disposed || generation != _delayGeneration || completion?.Task.IsCompleted == true) return;
             if (frame == null) { completion?.TrySetResult(false); return; }
             DispatchStill(frame, region.Bounds, region.DeviceName, context: context);

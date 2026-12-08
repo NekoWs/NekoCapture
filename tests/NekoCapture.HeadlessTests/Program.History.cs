@@ -83,6 +83,68 @@ static partial class Program
         W = 2, H = 1, Bgra = [17, 63, 127, alpha, 9, 14, 129, 255], TimeMs = time
     };
 
+    static void TestHdrHistory()
+    {
+        string directory = Path.Combine(_output, "hdr-history");
+        short white = BitConverter.HalfToInt16Bits((Half)1);
+        short highlight = BitConverter.HalfToInt16Bits((Half)10);
+        short[] samples = [white, white, white, white, highlight, highlight, highlight, white];
+        var frame = new CapturedFrame { W = 2, H = 1, Bgra = HistoryFrame(255, 0).Bgra, Hdr = new HdrImage(samples) };
+        var history = new CaptureHistory(directory, 2, 1);
+        history.AddStill(frame, alpha: false).GetAwaiter().GetResult();
+        var entry = history.Entries.Single();
+        string cache = Path.Combine(directory, entry.Id.ToString("N") + ".hdr");
+        var restored = new CaptureHistory(directory, 2, 1);
+        restored.ApplyLimits(2, 1).GetAwaiter().GetResult();
+        entry = restored.Entries.Single();
+        Require(entry.HasHdr && restored.ReadStill(entry).Hdr?.Rgba.SequenceEqual(samples) == true,
+            "History must restore the original signed FP16 pixel data.");
+        Require(restored.ReadStill(entry, includeHdr: false).Hdr == null, "An SDR read must skip the HDR file.");
+        string export = Path.Combine(_output, "history-hdr.png");
+        restored.SaveStillAsAsync(entry, export, default, hdr: true).GetAwaiter().GetResult();
+        var png = File.ReadAllBytes(export);
+        Require(png.AsSpan().IndexOf("cICP"u8) >= 0, "History HDR export must include HDR color signaling.");
+
+        try
+        {
+            restored.SaveStillAsAsync(entry, export, new CancellationToken(true), hdr: true).GetAwaiter().GetResult();
+            throw new InvalidOperationException("Canceled export did not throw.");
+        }
+        catch (OperationCanceledException) { }
+        Require(File.ReadAllBytes(export).SequenceEqual(png), "Cancellation must preserve the previous destination file.");
+
+        File.WriteAllBytes(cache, "NCH1"u8.ToArray());
+        var fallback = restored.ReadStill(entry);
+        Require(fallback.Hdr == null && fallback.Bgra.SequenceEqual(frame.Bgra), "A corrupted HDR cache must leave SDR intact.");
+        File.Delete(cache);
+        var missing = new CaptureHistory(directory, 2, 1);
+        missing.ApplyLimits(2, 1).GetAwaiter().GetResult();
+        Require(!missing.Entries.Single().HasHdr, "A missing HDR cache must be omitted from available formats.");
+
+        missing.ApplyLimits(1, 1).GetAwaiter().GetResult();
+        missing.AddStill(frame, alpha: false).GetAwaiter().GetResult();
+        cache = Path.Combine(directory, missing.Entries.Single().Id.ToString("N") + ".hdr");
+        Require(File.Exists(cache), "HDR cache must exist while its entry is retained.");
+        missing.AddStill(HistoryFrame(255, 0), alpha: false).GetAwaiter().GetResult();
+        Require(!File.Exists(cache), "History eviction must delete the HDR cache as well.");
+
+        var raw = new CapturedFrame { W = 16, H = 8, TimeMs = 40, Bgra = new byte[16 * 8 * 4],
+            Hdr = new HdrImage(Enumerable.Range(0, 16 * 8 * 4).Select(value => (short)value).ToArray()) };
+        var crop = Drawing.Bake.CropFrame(raw, 5, 0, 8, 8);
+        Require(crop.TimeMs == 40 && crop.Hdr?.Rgba[32] == raw.Hdr.Rgba[84],
+            "Editor cropping must retain HDR samples at the exact same coordinates and preserve time.");
+
+        Directory.CreateDirectory(SettingsService.Dir);
+        string CacheFile() => Path.Combine(SettingsService.Dir, $"resident-still-{Guid.NewGuid():N}.fcf.hdr");
+        string stale = CacheFile(), retained = CacheFile(), recent = CacheFile();
+        foreach (var path in new[] { stale, retained, recent }) File.WriteAllBytes(path, []);
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddDays(-2));
+        File.SetLastWriteTimeUtc(retained, DateTime.UtcNow.AddDays(-2));
+        CaptureController.SweepUnreferencedStills([retained]);
+        Require(!File.Exists(stale) && File.Exists(retained) && File.Exists(recent),
+            "Startup cleanup must only remove unreferenced expired HDR files.");
+    }
+
     static CapturedSequence HistorySequence(IReadOnlyList<CapturedFrame> frames) => new()
     {
         Frames = frames, Fps = 25, Region = new RectI(0, 0, 2, 1), MonitorBounds = new RectI(0, 0, 1280, 720)

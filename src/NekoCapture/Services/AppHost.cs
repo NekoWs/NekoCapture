@@ -84,6 +84,7 @@ public sealed class AppHost
                 string[] retained = CaptureController.ResidentFiles();
                 int removed = Core.TempFiles.SweepStale(retained);
                 Capture.FrameSpool.CleanupStale(retained);
+                CaptureController.SweepUnreferencedStills(retained);
                 Trace.Log($"temp sweep done removed={removed}");
             }
             catch (Exception error)

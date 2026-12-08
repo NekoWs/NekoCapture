@@ -8,31 +8,45 @@ namespace NekoCapture.Capture;
 /// <summary>按需打开捕获媒体，列表只读取轻量目录。</summary>
 internal sealed partial class CaptureHistory
 {
-    /// <summary>读取单张截图的原始 BGRA 像素。</summary>
+    /// <summary>读取单张截图，按需恢复 HDR 像素。</summary>
     /// <param name="entry">截图条目。</param>
+    /// <param name="includeHdr">是否读取额外的 HDR 像素。</param>
     /// <returns>保留原始透明度的图像。</returns>
-    internal CapturedFrame ReadStill(Entry entry)
+    internal CapturedFrame ReadStill(Entry entry, bool includeHdr = true)
     {
         using var stream = OpenFile(MediaPath(entry));
         var bitmap = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        return BgraImage.FromSource(bitmap) ?? throw new InvalidDataException("empty capture archive image");
+        var frame = BgraImage.FromSource(bitmap) ?? throw new InvalidDataException("empty capture archive image");
+        var hdr = includeHdr && entry.HasHdr ? HdrStillStorage.TryRead(HdrPath(entry), frame.W, frame.H) : null;
+        return hdr == null ? frame : new CapturedFrame { Bgra = frame.Bgra, W = frame.W, H = frame.H, Hdr = hdr };
     }
 
-    /// <summary>将已编码的 PNG 原子复制到选择的目标。</summary>
+    /// <summary>原子保存所选的 SDR 或 HDR PNG。</summary>
     /// <param name="entry">截图条目。</param>
     /// <param name="path">用户选择的目标路径。</param>
     /// <param name="cancellation">复制的取消信号。</param>
+    /// <param name="hdr">是否按原始 HDR 像素编码。</param>
     /// <returns>目标写入完成的任务。</returns>
-    internal async Task SaveStillAsAsync(Entry entry, string path, CancellationToken cancellation)
+    internal async Task SaveStillAsAsync(Entry entry, string path, CancellationToken cancellation, bool hdr = false)
     {
         using var activity = BackgroundWork.Hold();
         string temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".nc-{Guid.NewGuid():N}.tmp");
         try
         {
-            using var source = OpenFile(MediaPath(entry));
-            await using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                bufferSize: 64 * 1024, useAsync: true))
+            cancellation.ThrowIfCancellationRequested();
+            if (hdr)
+            {
+                var image = HdrStillStorage.TryRead(HdrPath(entry), entry.Width, entry.Height, cancellation)
+                    ?? throw new InvalidDataException("HDR screenshot pixels unavailable");
+                SaveService.WriteHdrPng(image, entry.Width, entry.Height, temporary, cancellation);
+            }
+            else
+            {
+                using var source = OpenFile(MediaPath(entry));
+                await using var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    bufferSize: 64 * 1024, useAsync: true);
                 await source.CopyToAsync(target, cancellation).ConfigureAwait(false);
+            }
             cancellation.ThrowIfCancellationRequested();
             File.Move(temporary, path, overwrite: true);
         }

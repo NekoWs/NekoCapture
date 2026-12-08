@@ -245,9 +245,8 @@ public static class Bake
     {
         if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > f.W || y + h > f.H)
             throw new ArgumentException("crop out of bounds");
-        byte[] dst = new byte[w * h * 4];
-        for (int row = 0; row < h; row++)
-            Buffer.BlockCopy(f.Bgra, ((y + row) * f.W + x) * 4, dst, row * w * 4, w * 4);
-        return new Capture.CapturedFrame { Bgra = dst, W = w, H = h, TimeMs = f.TimeMs };
+        var crop = Services.BgraImage.Crop(f, x, y, w, h)!;
+        crop.TimeMs = f.TimeMs;
+        return crop;
     }
 }

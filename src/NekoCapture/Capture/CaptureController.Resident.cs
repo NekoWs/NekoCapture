@@ -27,16 +27,41 @@ public sealed partial class CaptureController
 
     /// <summary>最近产物仍引用的临时文件，过期清理必须保留。只认当前帧仓格式：旧格式的录制读不出来，
     /// 不该再为它挡住清理。</summary>
-    /// <returns>录制与滚动截图缓存路径。</returns>
+    /// <returns>静图、录制与滚动截图缓存路径。</returns>
     /// <exception cref="System.IO.IOException">常驻会话文件读不出来：调用方应跳过本轮清理，
     /// 否则会按「没有保留文件」误删最近一次录制。</exception>
     internal static string[] ResidentFiles()
     {
         var session = TryReadSession() ?? throw new System.IO.IOException("resident session unreadable");
-        var files = new List<string>(2);
+        var files = new List<string>(4);
+        if (session.Still is { Path.Length: > 0 } still)
+        {
+            files.Add(still.Path);
+            if (still.HasHdr) files.Add(still.Path + ".hdr");
+        }
         if (session.Video is { Path.Length: > 0 } video && video.Format == FrameSpool.FormatVersion) files.Add(video.Path);
         if (session.Scroll is { Path.Length: > 0 } scroll) files.Add(scroll.Path);
         return files.ToArray();
+    }
+
+    /// <summary>清理进程意外退出后未登记的过期静图缓存。</summary>
+    /// <param name="retained">当前会话仍引用的文件。</param>
+    internal static void SweepUnreferencedStills(string[] retained)
+    {
+        string directory = SettingsService.Dir;
+        if (!Directory.Exists(directory)) return;
+        var cutoff = DateTime.UtcNow.AddHours(-24);
+        foreach (string path in Directory.EnumerateFiles(directory, "resident-still-*.fcf*"))
+        {
+            if (retained.Contains(path, StringComparer.OrdinalIgnoreCase) || File.GetLastWriteTimeUtc(path) >= cutoff)
+                continue;
+            string name = Path.GetFileName(path);
+            int extension = name.IndexOf('.', "resident-still-".Length);
+            if (extension < 0 || name[extension..] is not (".fcf" or ".fcf.hdr") ||
+                !Guid.TryParseExact(name.AsSpan("resident-still-".Length, extension - "resident-still-".Length), "N", out _))
+                continue;
+            DeleteReplaced(path, null, directory, "resident-still-");
+        }
     }
 
     /// <summary>从本配置目录恢复上次产物；像素保持惰性读取，损坏的缓存被忽略。</summary>
@@ -46,7 +71,7 @@ public sealed partial class CaptureController
         {
             var session = ReadSession();
             if (session.Still is { } still && File.Exists(still.Path))
-                _lastStill.Restore(() => LoadStill(still.Path), still.Region, still.Device, still.WindowCapture);
+                _lastStill.Restore(() => LoadStill(still.Path, still.HasHdr), still.Region, still.Device, still.WindowCapture);
             if (session.Video is { } video && File.Exists(video.Path))
             {
                 // 旧代帧仓（无逐帧压缩头）偏移对不上：丢掉这条录制，别把错误偏移读成像素。
@@ -99,7 +124,9 @@ public sealed partial class CaptureController
                     using var file = new FileStream(newStill, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
                     using var writer = new BinaryWriter(file);
                     writer.Write(frame.W); writer.Write(frame.H); writer.Write(frame.TimeMs); writer.Write(frame.Bgra.Length); writer.Write(frame.Bgra);
-                    session.Still = new StillSession { Path = newStill, Region = stillRegion, Device = stillDevice, WindowCapture = transparent };
+                    if (frame.Hdr is { } hdr) HdrStillStorage.Write(newStill + ".hdr", hdr);
+                    session.Still = new StillSession { Path = newStill, Region = stillRegion, Device = stillDevice,
+                        WindowCapture = transparent, HasHdr = frame.Hdr != null };
                 }
                 else if (!empty) session.Still = previous.Still;
                 if (video != null && video.Frames.Count > 0)
@@ -121,11 +148,17 @@ public sealed partial class CaptureController
                 retained?.RetainFile();
                 if (retained != null && !ReferenceEquals(retained, video?.Frames)) retained.Dispose();
                 DeleteReplaced(previous.Still?.Path, session.Still?.Path, SettingsService.Dir, "resident-still-");
+                if (previous.Still is { HasHdr: true } previousStill)
+                    DeleteReplaced(previousStill.Path + ".hdr", session.Still?.Path + ".hdr", SettingsService.Dir, "resident-still-");
                 DeleteReplaced(previous.Video?.Path, session.Video?.Path, Path.Combine(Path.GetTempPath(), "NekoCapture"), "spool-");
             }
             catch
             {
-                if (newStill != null) try { File.Delete(newStill); } catch { }
+                if (newStill != null)
+                {
+                    DeleteReplaced(newStill, null, SettingsService.Dir, "resident-still-");
+                    DeleteReplaced(newStill + ".hdr", null, SettingsService.Dir, "resident-still-");
+                }
                 if (retained != null && !ReferenceEquals(retained, video?.Frames)) retained.Dispose();
                 throw;
             }
@@ -153,7 +186,7 @@ public sealed partial class CaptureController
         catch { return new ResidentSession(); }
     }
 
-    private static CapturedFrame? LoadStill(string path)
+    private static CapturedFrame? LoadStill(string path, bool hasHdr)
     {
         try
         {
@@ -162,7 +195,8 @@ public sealed partial class CaptureController
             int w = reader.ReadInt32(), h = reader.ReadInt32(); double time = reader.ReadDouble(); int length = reader.ReadInt32();
             if (w <= 0 || h <= 0 || (long)w * h * 4 != length || file.Length != length + 20L) return null;
             byte[] pixels = GC.AllocateUninitializedArray<byte>(length); file.ReadExactly(pixels);
-            return new CapturedFrame { W = w, H = h, Bgra = pixels, TimeMs = time };
+            var hdr = hasHdr ? HdrStillStorage.TryRead(path + ".hdr", w, h) : null;
+            return new CapturedFrame { W = w, H = h, Bgra = pixels, TimeMs = time, Hdr = hdr };
         }
         catch { return null; }
     }
@@ -201,6 +235,8 @@ public sealed partial class CaptureController
         public string Device { get; set; } = "";
         /// <summary>窗口透明通道标记。</summary>
         public bool WindowCapture { get; set; }
+        /// <summary>缓存旁是否另有同一截图的 HDR 像素。</summary>
+        public bool HasHdr { get; set; }
     }
     private sealed class VideoSession
     {

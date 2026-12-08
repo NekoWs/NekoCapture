@@ -15,15 +15,19 @@ internal sealed partial class CaptureHistoryWindow
     {
         if (_selection is not { } entry || _operation != null || IsClosing) return;
         bool video = entry.Video != null;
+        string filter = Loc.T(video ? K.Editor.Mp4VideoMp4WebmVideo : K.Common.PngImagePng);
+        if (!video && entry.HasHdr) filter += "|" + Loc.T(K.Common.HdrPngImagePng);
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
             FileName = "capture-" + entry.Created.LocalDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture),
-            Filter = Loc.T(video ? K.Editor.Mp4VideoMp4WebmVideo : K.Common.PngImagePng),
-            FilterIndex = video ? _settings.Current.RecordFormat switch { RecordFormat.Mp4 => 1, RecordFormat.WebM => 2, _ => 3 } : 1,
+            Filter = filter,
+            FilterIndex = video ? _settings.Current.RecordFormat switch { RecordFormat.Mp4 => 1, RecordFormat.WebM => 2, _ => 3 }
+                : entry.HasHdr && _settings.Current.PreferHdrPng ? 2 : 1,
             AddExtension = true,
             OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != true) return;
+        bool hdr = !video && entry.HasHdr && dialog.FilterIndex == 2;
         string path = dialog.FileName;
         var format = Path.GetExtension(path).ToLowerInvariant() switch
         {
@@ -38,9 +42,9 @@ internal sealed partial class CaptureHistoryWindow
             _status.Text = Loc.T(K.History.ExtensionMismatch);
             return;
         }
-        await RunOperationAsync(Loc.F(K.Editor.Exporting, extension[1..].ToUpperInvariant()), K.Common.SaveFailed, async ct =>
+        await RunOperationAsync(Loc.F(K.Editor.Exporting, hdr ? "HDR PNG" : extension[1..].ToUpperInvariant()), K.Common.SaveFailed, async ct =>
         {
-            if (!video) await Task.Run(() => _history.SaveStillAsAsync(entry, path, ct), ct);
+            if (!video) await Task.Run(() => _history.SaveStillAsAsync(entry, path, ct, hdr), ct);
             else
             {
                 if (format != RecordFormat.Gif && await BackgroundWork.Run(() =>
@@ -62,7 +66,7 @@ internal sealed partial class CaptureHistoryWindow
             bool copied;
             if (entry.Video == null)
             {
-                var frame = await BackgroundWork.Run(() => _history.ReadStill(entry), ct);
+                var frame = await BackgroundWork.Run(() => _history.ReadStill(entry, includeHdr: false), ct);
                 copied = await ClipboardService.SetFrameAsync(frame, entry.Alpha, ct);
             }
             else

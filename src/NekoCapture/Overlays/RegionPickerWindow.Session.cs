@@ -43,7 +43,7 @@ public sealed partial class RegionPickerWindow
         EndSession();
         if (IsMouseCaptured) ReleaseMouseCapture();
         Hide();
-        long bigBytes = (_snapFrame != null ? (long)_snapFrame.W * _snapFrame.H * 4 : 0)
+        long bigBytes = (_snapFrame?.PixelBytes ?? 0)
             + System.Threading.Interlocked.Read(ref _pregrabBytes);
         ReleaseFrame();
         ReclaimAfterClose(bigBytes);

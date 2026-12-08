@@ -165,23 +165,27 @@ internal static partial class ControlBorderCrop
                 double distance = arc.Radius - length;
                 if (distance >= MatteBand) continue;
                 var (px, py) = corner.Position(roundBounds, x, y);
-                var pixel = result.Bgra.AsSpan((py * result.W + px) * 4, 4);
-                if (distance <= -MatteBand) { pixel.Clear(); continue; }
+                int offset = (py * result.W + px) * 4;
+                var pixel = result.Bgra.AsSpan(offset, 4);
+                if (distance <= -MatteBand) { pixel.Clear(); ApplyHdrMatte(result, offset, source); continue; }
                 double coverage = ArcCoverage(arc, x, y);
                 double maximum = InwardOpacity(result, corner, px, py);
-                Tone? backdrop = OutsideTone(source, bounds, corner, x, y, arc.Edge(y + 1), transpose.Edge(x + 1));
-                if (backdrop == null)
+                var outside = OutsidePosition(bounds, corner, x, y, arc.Edge(y + 1), transpose.Edge(x + 1));
+                if (outside is not { } background)
                 {
                     WriteMatte(pixel, Math.Min(coverage, maximum));
+                    ApplyHdrMatte(result, offset, source);
                     continue;
                 }
+                var backdrop = At(source, background.X, background.Y);
                 int stepX = dx >= dy ? 1 : 0, stepY = 1 - stepX;
                 var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
                 var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
                 double nx = dx / length, ny = dy / length;
                 var stroke = ReadCornerStroke(source, bounds, corner, x, y, nx, ny,
-                    distance, backdrop.Value, CornerTone(source, bounds, corner, x, y), straight);
-                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke, JunctionWeight(nx, ny));
+                    distance, backdrop, CornerTone(source, bounds, corner, x, y), straight);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop, near, far, stroke, JunctionWeight(nx, ny));
+                ApplyHdrMatte(result, offset, source, background, corner.Position(bounds, x + 2 * stepX, y + 2 * stepY));
             }
     }
 
@@ -214,8 +218,9 @@ internal static partial class ControlBorderCrop
                 double distance = (x + 0.5 - middle) / normal;
                 if (distance >= MatteBand) continue;
                 var (px, py) = corner.Position(local, x, y);
-                var pixel = result.Bgra.AsSpan((py * result.W + px) * 4, 4);
-                if (distance <= -MatteBand) { pixel.Clear(); continue; }
+                int offset = (py * result.W + px) * 4;
+                var pixel = result.Bgra.AsSpan(offset, 4);
+                if (distance <= -MatteBand) { pixel.Clear(); ApplyHdrMatte(result, offset, source); continue; }
                 double coverage = 0;
                 for (int row = 0; row < CoverageSamples; row++)
                     coverage += Math.Clamp(x + 1 - Edge(y + (row + 0.5) / CoverageSamples), 0, 1);
@@ -224,19 +229,22 @@ internal static partial class ControlBorderCrop
                 double maximum = InwardOpacity(result, corner, px, py);
                 int columnEdge = 0;
                 while (columnEdge < y && Edge(columnEdge + 1) >= x + 1) columnEdge++;
-                var backdrop = OutsideTone(source, bounds, corner, x, y, end, columnEdge);
-                if (backdrop == null)
+                var outside = OutsidePosition(bounds, corner, x, y, end, columnEdge);
+                if (outside is not { } background)
                 {
                     WriteMatte(pixel, Math.Min(coverage, maximum));
+                    ApplyHdrMatte(result, offset, source);
                     continue;
                 }
+                var backdrop = At(source, background.X, background.Y);
                 int stepX = slope <= 1 ? 1 : 0, stepY = 1 - stepX;
                 var near = CornerTone(source, bounds, corner, x + stepX, y + stepY);
                 var far = CornerTone(source, bounds, corner, x + 2 * stepX, y + 2 * stepY);
                 double nx = 1 / normal, ny = slope / normal;
                 var stroke = ReadCornerStroke(source, bounds, corner, x, y, nx, ny,
-                    distance, backdrop.Value, CornerTone(source, bounds, corner, x, y), straight);
-                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop.Value, near, far, stroke, JunctionWeight(nx, ny));
+                    distance, backdrop, CornerTone(source, bounds, corner, x, y), straight);
+                ApplyEdgeMatte(pixel, coverage, distance, maximum, backdrop, near, far, stroke, JunctionWeight(nx, ny));
+                ApplyHdrMatte(result, offset, source, background, corner.Position(bounds, x + 2 * stepX, y + 2 * stepY));
             }
         }
 
@@ -250,14 +258,37 @@ internal static partial class ControlBorderCrop
         }
     }
 
-    private static Tone? OutsideTone(CapturedFrame source, RectI bounds, Corner corner, int x, int y, double rowEdge, double columnEdge)
+    private static (int X, int Y)? OutsidePosition(RectI bounds, Corner corner, int x, int y, double rowEdge, double columnEdge)
     {
         // 避开抗锯齿过渡，选同一行或列最近的完整外侧像素。
         int outsideX = (int)Math.Floor(rowEdge - 0.5) - 1;
         int outsideY = (int)Math.Floor(columnEdge - 0.5) - 1;
         if (outsideX >= 0 && (outsideY < 0 || x - outsideX <= y - outsideY))
-            return CornerTone(source, bounds, corner, outsideX, y);
-        return outsideY >= 0 ? CornerTone(source, bounds, corner, x, outsideY) : null;
+            return corner.Position(bounds, outsideX, y);
+        return outsideY >= 0 ? corner.Position(bounds, x, outsideY) : null;
+    }
+
+    private static void ApplyHdrMatte(CapturedFrame result, int offset, CapturedFrame source,
+        (int X, int Y)? backdrop = null, (int X, int Y) inward = default)
+    {
+        if (result.Hdr is not { } hdr) return;
+        var pixel = hdr.Rgba.AsSpan(offset, 4);
+        float alpha = result.Bgra[offset + 3] / 255f;
+        if (alpha == 0) { pixel.Clear(); return; }
+        if (alpha == 1) return;
+        pixel[3] = BitConverter.HalfToInt16Bits((Half)alpha);
+        if (source.Hdr is not { } input || backdrop is not { } background) return;
+        int b = (background.Y * source.W + background.X) * 4, f = (inward.Y * source.W + inward.X) * 4;
+        for (int c = 0; c < 3; c++)
+        {
+            float observed = (float)BitConverter.Int16BitsToHalf(pixel[c]);
+            float bg = (float)BitConverter.Int16BitsToHalf(input.Rgba[b + c]);
+            float reference = (float)BitConverter.Int16BitsToHalf(input.Rgba[f + c]);
+            // 使用相同轮廓覆盖率在线性光中分离底色，并限制低覆盖率的噪声。
+            float corrected = Math.Clamp(bg + (observed - bg) / alpha,
+                Math.Min(observed, reference), Math.Max(observed, reference));
+            pixel[c] = BitConverter.HalfToInt16Bits((Half)corrected);
+        }
     }
 
     private static double InwardOpacity(CapturedFrame result, Corner corner, int x, int y)

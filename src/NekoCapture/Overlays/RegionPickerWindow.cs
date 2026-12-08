@@ -106,6 +106,7 @@ public sealed partial class RegionPickerWindow : Window
         if (System.Threading.Interlocked.Exchange(ref _pregrabStarted, 1) != 0) return;
         var self = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         int max = _pregrabMax; bool shadow = _windowShadow; var mon = _monitorPhys;
+        int bytesPerPixel = _snapFrame?.Hdr != null ? 12 : 4;
         _ = Task.Run(() =>
         {
             try
@@ -127,14 +128,14 @@ public sealed partial class RegionPickerWindow : Window
                 {
                     if (_finished) return; // 选区已结束，别再抓
                     if (System.Threading.Interlocked.Read(ref _pregrabBytes) >= PregrabBudgetBytes) break;
-                    if (sizes.TryGetValue(h, out var expected) && (expected.W + 64L) * (expected.H + 64L) * 4
+                    if (sizes.TryGetValue(h, out var expected) && (expected.W + 64L) * (expected.H + 64L) * bytesPerPixel
                         > PregrabBudgetBytes - System.Threading.Interlocked.Read(ref _pregrabBytes)) continue;
                     try
                     {
-                        var (f, r) = WindowCapture.Grab(h, shadow, _monitor);
-                        if (_finished || f.Bgra.LongLength > PregrabBudgetBytes - System.Threading.Interlocked.Read(ref _pregrabBytes)) continue;
+                        var (f, r) = WindowCapture.Grab(h, shadow, captureHdr: true);
+                        if (_finished || f.PixelBytes > PregrabBudgetBytes - System.Threading.Interlocked.Read(ref _pregrabBytes)) continue;
                         _winCache[h] = (f, r);
-                        System.Threading.Interlocked.Add(ref _pregrabBytes, (long)f.W * f.H * 4);
+                        System.Threading.Interlocked.Add(ref _pregrabBytes, f.PixelBytes);
                     }
                     catch { }
                 }
@@ -366,7 +367,7 @@ public sealed partial class RegionPickerWindow : Window
         {
             EndSession();
             var sf = _snapFrame;
-            ReclaimAfterClose((sf != null ? (long)sf.W * sf.H * 4 : 0) + System.Threading.Interlocked.Read(ref _pregrabBytes));
+            ReclaimAfterClose((sf?.PixelBytes ?? 0) + System.Threading.Interlocked.Read(ref _pregrabBytes));
         };
 
         BuildPickerSurface();

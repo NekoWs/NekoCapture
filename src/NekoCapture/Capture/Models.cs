@@ -84,12 +84,20 @@ public readonly record struct Selection(string DeviceName, RectI Bounds, IntPtr 
     public Selection WithWindowHonor(bool honorWindow) => honorWindow ? this : this with { Window = IntPtr.Zero };
 }
 
-/// <summary>单帧：紧凑 BGRA（无 padding，长度 = W*H*4）。</summary>
+/// <summary>与 SDR 帧尺寸一致的线性 scRGB 像素。</summary>
+/// <param name="Rgba">紧凑的 FP16 位模式，按直通道 RGBA 排列，颜色值 1 对应 80 nits。</param>
+internal sealed record HdrImage(short[] Rgba);
+
+/// <summary>单帧：紧凑 BGRA，可附带同尺寸的线性 HDR 像素。</summary>
 public sealed class CapturedFrame
 {
     /// <summary>像素本体。</summary>
     /// <value>行主序 BGRA，长度恒等于 W*H*4，行间无 padding；帧本身不可变，要改先拷。</value>
     public required byte[] Bgra { get; init; }
+    /// <summary>与 BGRA 来自同次采样的 HDR 像素，有效时长度为 W*H*4。</summary>
+    internal HdrImage? Hdr { get; init; }
+    /// <summary>此帧两种像素缓冲占用的总字节数。</summary>
+    internal long PixelBytes => Bgra.LongLength + (Hdr?.Rgba.LongLength ?? 0) * sizeof(short);
     public required int W { get; init; }
     public required int H { get; init; }
     /// <summary>相对捕获开始的毫秒时间戳。</summary>

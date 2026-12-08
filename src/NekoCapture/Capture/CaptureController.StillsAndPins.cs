@@ -48,7 +48,7 @@ public sealed partial class CaptureController : IDisposable
         try
         {
             var region = stored ? StoredRegion() ?? FullMonitorAtCursor() : FullMonitorAtCursor();
-            var frame = await BackgroundWork.Run(() => LiveCapture.Grab(region.Bounds));
+            var frame = await BackgroundWork.Run(() => DesktopSnapshot.GrabRegion(region.Bounds, region.DeviceName));
             if (_disposed || frame == null) return;
             State = Phase.Idle;
             DispatchStill(frame, region.Bounds, region.DeviceName);

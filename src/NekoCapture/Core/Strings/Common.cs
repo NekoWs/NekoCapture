@@ -41,6 +41,8 @@ public static partial class K
         public static readonly Str Palette = new("common.palette", "配色", "Palette");
         public static readonly Str Pin = new("common.pin", "贴图", "Pin");
         public static readonly Str PngImagePng = new("common.pngImagePng", "PNG 图片|*.png", "PNG image|*.png");
+        /// <summary>16 位 HDR PNG 的文件筛选项。</summary>
+        public static readonly Str HdrPngImagePng = new("common.hdrPngImagePng", "HDR PNG 图片|*.png", "HDR PNG image|*.png");
         public static readonly Str Preview = new("common.preview", "预览", "Preview");
         public static readonly Str SelectAll = new("common.selectAll", "全选", "Select all");
         public static readonly Str RecognitionFailed = new("common.recognitionFailed", "识别失败", "Recognition failed");

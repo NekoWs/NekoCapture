@@ -25,6 +25,9 @@ static partial class Program
 
         var flush = new RectI(0, 0, 116, 80);
         var rounded = DrawControl(flush.W, flush.H, flush, 12);
+        var rgba = new short[rounded.Bgra.Length];
+        for (int i = 0; i < rgba.Length; i += 4) rgba[i] = HalfBits(4);
+        rounded = new CapturedFrame { Bgra = rounded.Bgra, W = rounded.W, H = rounded.H, Hdr = new HdrImage(rgba) };
         rounded.Bgra[3] = 255;
         var masked = ControlBorderCrop.TryCrop(rounded) ?? throw new InvalidOperationException("Rounded border was not detected.");
         Require(masked.Bounds.Equals(flush) && masked.Transparent, "A flush rounded border should retain its overall dimensions.");
@@ -33,6 +36,11 @@ static partial class Program
                 Require(Pixel(masked.Frame, x, y).SequenceEqual(new byte[4]), "All outside corners must be transparent.");
         Require(Pixel(masked.Frame, flush.W / 2, 0)[3] == 255 && Pixel(masked.Frame, flush.W / 2, flush.H / 2)[3] == 255,
             "The visible border and interior must be opaque.");
+        var maskedHdr = masked.Frame.Hdr?.Rgba ?? throw new InvalidOperationException("HDR corner mask is missing.");
+        int center = (flush.H / 2 * flush.W + flush.W / 2) * 4;
+        Require(maskedHdr.AsSpan(0, 4).SequenceEqual(new short[4])
+            && maskedHdr[center] == HalfBits(4) && maskedHdr[center + 3] == HalfBits(1)
+            && rgba[0] == HalfBits(4), "The HDR mask must keep transparent corners and opaque highlights without modifying its source.");
         Require(Enumerable.Range(0, 12).Any(y => Enumerable.Range(0, 12)
             .Any(x => Pixel(masked.Frame, x, y)[3] is > 0 and < 255)), "A detected high-contrast corner should have an antialiased edge.");
         Require(Pixel(rounded, 0, 0)[3] == 255, "Clipping a snapshot must not alter its source pixels.");

@@ -132,6 +132,9 @@ public bool EditableSelection { get; set; } = false;
     /// 默认关（不意外落盘）；开启后写盘失败只记日志，绝不影响剪贴板主流程。</summary>
     public bool AutoSaveCopy { get; set; } = false;
 
+    /// <summary>保存和自动保存截图时，优先使用可用的 HDR 像素。</summary>
+    public bool PreferHdrPng { get; set; }
+
     /// <summary>自动保存目录；空 = 图片\NekoCapture。</summary>
     public string AutoSavePath { get; set; } = "";
 

@@ -16,8 +16,7 @@ public static partial class SaveService
     {
         try
         {
-            var dir = ResolveFolder();
-            BgraImage.SavePng(frame, Path.Combine(dir, UniqueName(dir, Stamp(), "png")));
+            SaveNewStill(frame, Stamp(), SettingsService.Shared?.Current.PreferHdrPng == true);
             return true;
         }
         catch (Exception ex) { Trace.Log($"save png failed: {ex.Message}"); return false; }
@@ -82,17 +81,7 @@ public static partial class SaveService
             {
                 seq = BakedFrameList.Retain(seq);
                 using var lease = seq.Frames as IDisposable;
-                await BackgroundWork.Run(() =>
-                {
-                    string dir = ResolveFolder();
-                    string temp = Path.Combine(dir, $".fc-save-{Guid.NewGuid():N}.png");
-                    try
-                    {
-                        BgraImage.SavePng(seq.Frames[0], temp);
-                        return MoveToAvailableName(temp, dir, stem, "png");
-                    }
-                    finally { try { File.Delete(temp); } catch { } }
-                });
+                await BackgroundWork.Run(() => SaveNewStill(seq.Frames[0], stem, settings.PreferHdrPng));
                 return;
             }
 
@@ -113,19 +102,66 @@ public static partial class SaveService
     /// <param name="frame">待存的原始帧，BGRA 长度须为 <c>W*H*4</c>。本方法只读不改。</param>
     public static void MaybeSavePng(CapturedFrame frame)
     {
-        if (SettingsService.Shared?.Current.AutoSaveCopy != true) return;
+        if (SettingsService.Shared?.Current is not { AutoSaveCopy: true } settings) return;
+        bool preferHdr = settings.PreferHdrPng;
         _ = BackgroundWork.Run(() =>
         {
             try
             {
-                var dir = ResolveFolder();
-                var path = Path.Combine(dir, UniqueName(dir, Stamp(), "png"));
-                BgraImage.SavePng(frame, path);
+                var path = SaveNewStill(frame, Stamp(), preferHdr);
                 Trace.Log($"autosave png {path} {frame.W}x{frame.H}");
             }
             catch (Exception ex) { Trace.Log($"autosave png failed: {ex.Message}"); }
             return true;
         });
+    }
+
+    private static string SaveNewStill(CapturedFrame frame, string stem, bool preferHdr)
+    {
+        string dir = ResolveFolder();
+        string temporary = Path.Combine(dir, $".fc-save-{Guid.NewGuid():N}.png");
+        try
+        {
+            WriteStillPng(frame, temporary, hdr: preferHdr && frame.Hdr != null);
+            return MoveToAvailableName(temporary, dir, stem, "png");
+        }
+        finally { try { File.Delete(temporary); } catch { } }
+    }
+
+    /// <summary>写入所选动态范围的 PNG，HDR 导出需要完整的原始 HDR 像素。</summary>
+    /// <param name="frame">待写入的截图。</param>
+    /// <param name="path">新文件路径。</param>
+    /// <param name="hdr">是否输出 HDR PNG。</param>
+    /// <param name="cancellation">编码期间检查的取消信号。</param>
+    internal static void WriteStillPng(CapturedFrame frame, string path, bool hdr, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (hdr)
+            WriteHdrPng(frame.Hdr ?? throw new InvalidDataException("HDR screenshot pixels unavailable"),
+                frame.W, frame.H, path, cancellation);
+        else
+            BgraImage.SavePng(frame, path);
+    }
+
+    /// <summary>将原始 HDR 截图编码到新的 PNG 文件。</summary>
+    /// <param name="image">HDR 像素。</param>
+    /// <param name="width">图片宽度。</param>
+    /// <param name="height">图片高度。</param>
+    /// <param name="path">新文件路径。</param>
+    /// <param name="cancellation">编码期间检查的取消信号。</param>
+    internal static void WriteHdrPng(HdrImage image, int width, int height, string path, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        bool alpha = false;
+        var rgba = image.Rgba;
+        for (int i = 3; i < rgba.Length; i += 4)
+        {
+            if (rgba[i] == 0x3c00) continue; // FP16 的 1.0
+            alpha = true;
+            break;
+        }
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        Encoding.HdrPngEncoder.Write(file, rgba, width, height, alpha, cancellation);
     }
 
     /// <summary>

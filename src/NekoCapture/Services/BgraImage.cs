@@ -138,9 +138,16 @@ public static partial class BgraImage
         int cw = x1 - x0, ch = y1 - y0;
         if (cw < 1 || ch < 1) return null;
         var dst = new byte[(long)cw * ch * 4];
+        var sourceHdr = src.Hdr?.Rgba;
+        var hdr = sourceHdr != null ? new short[dst.Length] : null;
         for (int r = 0; r < ch; r++)
-            Buffer.BlockCopy(src.Bgra, (int)(((long)(y0 + r) * src.W + x0) * 4), dst, (int)((long)r * cw * 4), cw * 4);
-        return new CapturedFrame { Bgra = dst, W = cw, H = ch, TimeMs = 0 };
+        {
+            int offset = ((y0 + r) * src.W + x0) * 4;
+            int target = r * cw * 4, length = cw * 4;
+            Buffer.BlockCopy(src.Bgra, offset, dst, target, length);
+            if (hdr != null) Array.Copy(sourceHdr!, offset, hdr, target, length);
+        }
+        return new CapturedFrame { Bgra = dst, Hdr = hdr != null ? new HdrImage(hdr) : null, W = cw, H = ch, TimeMs = 0 };
     }
 
     /// <summary>

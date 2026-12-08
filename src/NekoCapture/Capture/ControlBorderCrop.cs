@@ -122,6 +122,8 @@ internal static partial class ControlBorderCrop
     {
         // 桌面合成帧的 alpha 不表示控件遮罩。
         for (int i = 3; i < frame.Bgra.Length; i += 4) frame.Bgra[i] = 255;
+        if (frame.Hdr is { } hdr)
+            for (int i = 3; i < hdr.Rgba.Length; i += 4) hdr.Rgba[i] = BitConverter.HalfToInt16Bits((Half)1);
     }
 
     private static List<Edge> Scan(CapturedFrame frame, Side side, int maxInset)

@@ -128,12 +128,12 @@ public sealed partial class EditorWindow : Window
     static string OutputTempFile(string path) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,
         $".fc-export-{Guid.NewGuid():N}{Path.GetExtension(path)}");
 
-    static void SaveOutputPng(CapturedFrame frame, string path, CancellationToken ct)
+    static void SaveOutputPng(CapturedFrame frame, string path, CancellationToken ct, bool hdr = false)
     {
         string temporary = OutputTempFile(path);
         try
         {
-            BgraImage.SavePng(frame, temporary);
+            SaveService.WriteStillPng(frame, temporary, hdr, ct);
             ct.ThrowIfCancellationRequested();
             File.Move(temporary, path, overwrite: true);
         }
