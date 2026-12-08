@@ -52,7 +52,7 @@ public sealed partial class EditorWindow : Window
                         string ffmpeg = FfmpegLocator.Find(videoFmt.Value)
                             ?? throw new InvalidOperationException("ffmpeg not found");
                         VideoEncoder.Encode(frames, ffmpeg, temporary!, videoFmt.Value,
-                            VideoEncoder.FpsFromFrames(frames), progress, ct, matte);
+                            sequence.Fps, preserveTiming: true, progress, ct, matte);
                     }
                     ct.ThrowIfCancellationRequested();
                     if (temporary != null) File.Move(temporary, outPath!, overwrite: true);

@@ -42,11 +42,19 @@ public static class WindowCapture
     /// <returns>Frame 为带 alpha 的 BGRA（圆角处 alpha=0，投影处是半透明黑）；
     /// Region 为该帧覆盖的矩形（物理像素、虚拟桌面绝对坐标），开投影时比 frame 外扩一圈。</returns>
     public static (CapturedFrame Frame, RectI Region) Grab(IntPtr hwnd, bool includeShadow)
+        => Grab(hwnd, includeShadow, null);
+
+    /// <summary>截取窗口本体，定格选区中的 HDR 窗口同时进行色调映射。</summary>
+    /// <param name="hwnd">目标窗口。</param>
+    /// <param name="includeShadow">是否合成投影。</param>
+    /// <param name="freezeMonitor">打开定格选区的显示器。</param>
+    /// <returns>带透明度的帧和实际区域。</returns>
+    internal static (CapturedFrame Frame, RectI Region) Grab(IntPtr hwnd, bool includeShadow, MonitorInfo? freezeMonitor)
     {
         if (hwnd == IntPtr.Zero) throw new ArgumentException("hwnd=0");
 
         // 1) 窗口本体：WGC 按窗口捕获（独立 MTA 线程，避免在 WPF STA 线程激活 WinRT 死锁）
-        var (body, bw, bh) = WgcGrab(hwnd);
+        var (body, bw, bh) = WgcGrab(hwnd, freezeMonitor);
 
         // 2) 窗口 frame 矩形（DWM 扩展边界，物理像素，虚拟桌面坐标）
         var frame = GetFrameBounds(hwnd);
@@ -215,13 +223,22 @@ public static class WindowCapture
 
     #region WGC 按窗口一次性取帧
 
-    static (byte[] bgra, int w, int h) WgcGrab(IntPtr hwnd)
+    static (byte[] bgra, int w, int h) WgcGrab(IntPtr hwnd, MonitorInfo? freezeMonitor)
     {
         byte[]? res = null; int rw = 0, rh = 0; Exception? err = null;
         using var done = new ManualResetEventSlim();
         var th = new Thread(() =>
         {
-            try { (res, rw, rh) = WgcGrabCore(hwnd); }
+            try
+            {
+                if (freezeMonitor != null && DisplayHdr.GetSdrWhiteScale(freezeMonitor.DeviceName) is { } white)
+                {
+                    var frame = DesktopSnapshot.GrabScRgb(WgcNative.CreateItemForWindow(hwnd),
+                        freezeMonitor.ResolveHMonitor(), white, preserveAlpha: true);
+                    (res, rw, rh) = (frame.Bgra, frame.W, frame.H);
+                }
+                else (res, rw, rh) = WgcGrabCore(hwnd);
+            }
             catch (Exception e) { err = e; }
             finally { Wake.Set(done); }
         }) { IsBackground = true, Name = "WgcWinGrab" };

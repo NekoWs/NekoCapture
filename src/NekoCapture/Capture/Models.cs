@@ -109,10 +109,9 @@ public sealed class CapturedSequence
     /// <summary>区域所在显示器设备名。</summary>
     /// <value>空串 = 未知，此时只能靠 <see cref="MonitorBounds"/> 定位。</value>
     public string MonitorDevice { get; init; } = "";
-    /// <summary>因内存预算被丢弃的帧数（0 = 完整捕获）。</summary>
+    /// <summary>已接收但因回读或写入来不及处理而跳过的帧数。</summary>
     public int DroppedFrames { get; init; }
-    /// <summary>本次捕获的实际帧率：跟随刷新率时=显示器刷新率，否则=手动值。0=未知，消费方回退设置值。
-    /// 编辑器时间轴/时长必须用它——否则「跟随刷新率」录制（如 160fps）时按手动 30fps 算时间会全错。</summary>
+    /// <summary>本次录制的目标帧率，取显示器刷新率或手动值。零表示未知。实际取帧间隔由帧时间戳决定。</summary>
     public int Fps { get; init; }
     /// <summary>构造这条序列那一刻启动的计时器。</summary>
     /// <value>与帧的 <c>TimeMs</c> 无关：帧时间戳相对捕获时钟，不是相对这里。</value>

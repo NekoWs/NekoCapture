@@ -23,6 +23,15 @@ public static class FpsThrottle
     /// 到期时刻按目标间隔累加；落后超过一个间隔时从当前时刻重新起算，避免补帧造成突发。
     /// 0.5ms 容差抵消计时抖动。</returns>
     public static bool ShouldKeep(long nowMs, double intervalMs, bool keepAll, ref double dueMs)
+        => ShouldKeep((double)nowMs, intervalMs, keepAll, ref dueMs);
+
+    /// <summary>按原始精度的捕获时钟决定是否保留一帧。</summary>
+    /// <param name="nowMs">本帧的双精度毫秒时间戳。</param>
+    /// <param name="intervalMs">目标帧间隔。</param>
+    /// <param name="keepAll">是否保留全部到达的帧。</param>
+    /// <param name="dueMs">下一次保留帧的时刻。</param>
+    /// <returns>本帧应保留时为 true。</returns>
+    internal static bool ShouldKeep(double nowMs, double intervalMs, bool keepAll, ref double dueMs)
     {
         if (keepAll) return true;
         if (dueMs <= 0) { dueMs = nowMs + intervalMs; return true; }

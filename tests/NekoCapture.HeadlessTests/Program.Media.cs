@@ -20,6 +20,26 @@ static partial class Program
         int frames = Enumerable.Range(0, 360).Count(i =>
             FpsThrottle.ShouldKeep((long)Math.Round(i * 1000.0 / 36), interval, false, ref due));
         Require(frames == 300, $"Expected 300 frames over ten seconds, got {frames}.");
+
+        var source = new[] { Frame(2, 2, 100, 11), Frame(2, 2, 133, 77), Frame(2, 2, 234, 131) };
+        var timeline = VideoFrameTimeline.Create(source, 30);
+        Require(timeline != null && timeline.SequenceEqual(new VideoFrameTimeline.Run[] { new(0, 1), new(1, 3), new(2, 1) }),
+            "Export must align capture timestamps and hold the previous frame during each gap.");
+        using var feed = new MemoryStream();
+        VideoEncoder.Feed(source, feed, null, 16, null, default, timeline: timeline);
+        var expected = source[0].Bgra.Concat(Enumerable.Repeat(source[1].Bgra, 3).SelectMany(frame => frame))
+            .Concat(source[2].Bgra);
+        Require(feed.ToArray().SequenceEqual(expected), "Rawvideo fallback must repeat the correct pixels.");
+        Require(VideoFrameTimeline.Create(new[] { source[0], source[1] }, 30) == null, "Regular cadence needs no mapping.");
+        Require(VideoFrameTimeline.Create(new[] { source[0], Frame(2, 2, 101), source[1] }, 30)?.Select(run => run.SourceIndex)
+            .SequenceEqual(new[] { 1, 2 }) == true, "A frame that arrives in an occupied slot must replace that slot.");
+
+        using var spool = new FrameSpool(Path.Combine(_output, "pause.fcf"), 30);
+        spool.Add(source[0]);
+        double end = source[0].TimeMs + 1000d / 30;
+        using var held = spool.OpenReader(end);
+        Require(held.Count == 2 && held.Meta(1).TimeMs == end && held.Meta(1).Offset == held.Meta(0).Offset &&
+            held[1].Bgra.SequenceEqual(source[0].Bgra), "Stopping on a static image must extend the last frame without writing pixels again.");
     }
 
     static void TestFrameStore()

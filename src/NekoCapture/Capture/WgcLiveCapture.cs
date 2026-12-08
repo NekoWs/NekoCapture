@@ -16,6 +16,9 @@ namespace NekoCapture.Capture;
 /// </summary>
 public sealed class WgcLiveCapture : IDisposable
 {
+    private const int ReadbackDepth = 3;
+    private const int PoolDepth = ReadbackDepth + 2;
+
     /// <summary>约每 1000/fps 毫秒一帧（帧到达节流）。</summary>
     /// <value>在回读线程同步通知。订阅方应尽快返回，以免帧池填满。</value>
     public event Action<CapturedFrame>? FrameSampled;
@@ -73,6 +76,7 @@ public sealed class WgcLiveCapture : IDisposable
     private bool _keepAll;
     private double _dueMs;
     private long _readbackDropped;
+    private long _writerDropped;
     private long _frameLost;
     private long _delivered;   // 诊断：TryGetNextFrame 成功数（= WGC 投递率，与拷贝无关）
     private long _keptThrottle; // 诊断：过节流数（= 采样率）
@@ -85,6 +89,11 @@ public sealed class WgcLiveCapture : IDisposable
     public long FramesMissed => Interlocked.Read(ref _frameLost);
     /// <summary>因回读缓冲满或驱动仍忙而跳过的采样数。</summary>
     internal long ReadbackDropped => Interlocked.Read(ref _readbackDropped);
+    /// <summary>帧仓队列来不及接收而跳过的帧数。</summary>
+    internal long WriterDropped => Interlocked.Read(ref _writerDropped);
+    /// <summary>采集时钟相对起录的毫秒数。</summary>
+    internal double ElapsedMs => System.Diagnostics.Stopwatch.GetTimestamp() *
+        (1000.0 / System.Diagnostics.Stopwatch.Frequency) - _startQpcMs;
     /// <summary>TryGetNextFrame 成功取到的帧数。</summary>
     /// <value>反映 WGC 的真实投递率，与是否过节流、是否拷贝成功无关。线程安全读。</value>
     public long Delivered => Interlocked.Read(ref _delivered);
@@ -114,7 +123,11 @@ public sealed class WgcLiveCapture : IDisposable
         _intervalMs = FpsThrottle.IntervalMs(_targetFps);
         _dueMs = 0;
 
-        StartCapture(() => Init(monitor.ResolveHMonitor(), _refreshDevice));
+        StartCapture(() =>
+        {
+            var display = monitor.ResolveHMonitor();
+            Init(display, display, _refreshDevice);
+        });
     }
 
     /// <summary>按窗口本体起录。帧就是这一个窗口：别的窗口盖在它上面、它被挪到屏幕另一处，画面里都只有它。
@@ -141,14 +154,14 @@ public sealed class WgcLiveCapture : IDisposable
         _shadowMargin = includeShadow ? WindowCapture.ShadowMargin(hwnd) : 0;
         _refreshDevice = monitor.DeviceName;
 
-        StartCapture(() => Init(hwnd, _refreshDevice));
+        StartCapture(() => Init(hwnd, monitor.ResolveHMonitor(), _refreshDevice));
     }
 
     private void StartCapture(Action initialize)
     {
         LastLoopError = null;
         SystemBorderSuppressed = null;
-        _delivered = _keptThrottle = _frameLost = _emptyFrames = _readbackDropped = 0;
+        _delivered = _keptThrottle = _frameLost = _emptyFrames = _readbackDropped = _writerDropped = 0;
         var run = new CaptureRun();
         run.Thread = new Thread(() => CaptureLoop(run, initialize))
         {
@@ -169,10 +182,10 @@ public sealed class WgcLiveCapture : IDisposable
         }
     }
 
-    private void Init(IntPtr handle, string refreshDevice)
+    private void Init(IntPtr handle, IntPtr display, string refreshDevice)
     {
         if (handle == IntPtr.Zero) throw new InvalidOperationException("hmonitor=0");
-        _deviceAbi = WgcNative.CreateDirect3DDevice(out bool hardware);
+        _deviceAbi = WgcNative.CreateDirect3DDeviceForDisplay(display, out bool hardware);
         _readback = new WgcNative.Readback(_deviceAbi);
         _item = _windowMode ? WgcNative.CreateItemForWindow(handle) : WgcNative.CreateItemForMonitor(handle);
 
@@ -180,7 +193,7 @@ public sealed class WgcLiveCapture : IDisposable
         _device = WinRT.CastExtensions.As<Windows.Graphics.DirectX.Direct3D11.IDirect3DDevice>(insp);
         _poolSize = _item.Size;
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-            _device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, _poolSize);
+            _device, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolDepth, _poolSize);
         _session = _pool.CreateCaptureSession(_item);
         try { _session.IsCursorCaptureEnabled = _includeCursor; } catch { }
         TrySuppressSystemBorder();
@@ -208,11 +221,11 @@ public sealed class WgcLiveCapture : IDisposable
 
     private void CaptureLoop(CaptureRun run, Action initialize)
     {
-        using var first = new ReadbackSlot();
-        using var second = new ReadbackSlot();
-        var available = new Queue<ReadbackSlot>([first, second]);
-        var pending = new Queue<ReadbackSlot>(2);
-        var waitHandles = new WaitHandle[] { run.Wake, first.Ready };
+        var slots = new ReadbackSlot[ReadbackDepth];
+        for (int i = 0; i < slots.Length; i++) slots[i] = new ReadbackSlot();
+        var available = new Queue<ReadbackSlot>(slots);
+        var pending = new Queue<ReadbackSlot>(ReadbackDepth);
+        var waitHandles = new WaitHandle[] { slots[0].Ready, run.Wake };
         void SignalFrame(Direct3D11CaptureFramePool sender, object args) => run.Signal();
 
         try
@@ -235,8 +248,8 @@ public sealed class WgcLiveCapture : IDisposable
                 }
                 if (pending.TryPeek(out var oldest))
                 {
-                    waitHandles[1] = oldest.Ready;
-                    if (WaitHandle.WaitAny(waitHandles) == 1)
+                    waitHandles[0] = oldest.Ready;
+                    if (WaitHandle.WaitAny(waitHandles) == 0)
                     {
                         pending.Dequeue();
                         ReadCompletedFrame(oldest);
@@ -249,7 +262,7 @@ public sealed class WgcLiveCapture : IDisposable
                 if (run.Stopping) break;
                 if (resize is not null) continue;
                 // 唤醒可合并，按帧池容量排空一批，之后继续处理已完成的回读。
-                for (int i = 0; i < 3 && !run.Stopping; i++)
+                for (int i = 0; i < PoolDepth && !run.Stopping; i++)
                 {
                     if (pending.TryPeek(out var ready) && ready.Ready.WaitOne(0))
                     {
@@ -295,6 +308,7 @@ public sealed class WgcLiveCapture : IDisposable
             {
                 try { pool.FrameArrived -= SignalFrame; } catch { }
             }
+            foreach (var slot in slots) slot.Dispose();
             CloseCapture();
             run.Wake.Dispose();
         }
@@ -333,8 +347,7 @@ public sealed class WgcLiveCapture : IDisposable
             throw new NotSupportedException($"region {crop} outside frame {width}x{height}");
 
         double captureMs = Math.Max(0, frame.SystemRelativeTime.TotalMilliseconds - _startQpcMs);
-        long capturedMs = (long)captureMs;
-        if (!FpsThrottle.ShouldKeep(capturedMs, _intervalMs, _keepAll, ref _dueMs))
+        if (!FpsThrottle.ShouldKeep(captureMs, _intervalMs, _keepAll, ref _dueMs))
             return resized;
         if (!available.TryDequeue(out var slot))
         {
@@ -357,6 +370,11 @@ public sealed class WgcLiveCapture : IDisposable
     {
         slot.NotificationPending = false;
         slot.ReleaseSource();
+        if (_spool is { } writer && !writer.CanQueueFrame)
+        {
+            Interlocked.Increment(ref _writerDropped);
+            return;
+        }
         byte[]? bgra = null;
         try
         {
@@ -386,7 +404,14 @@ public sealed class WgcLiveCapture : IDisposable
                 TimeMs = slot.TimeMs,
             };
             bgra = null; // 交付后所有权由接收方持有。
-            if (_spool is { } spool) spool.AddOwned(frame);
+            if (_spool is { } spool)
+            {
+                if (!spool.TryAddOwned(frame))
+                {
+                    Interlocked.Increment(ref _writerDropped);
+                    return;
+                }
+            }
             else FrameSampled?.Invoke(frame);
             Interlocked.Increment(ref _keptThrottle);
         }
@@ -454,16 +479,22 @@ public sealed class WgcLiveCapture : IDisposable
 
         public void Dispose()
         {
-            ReleaseSource();
-            if (Texture != IntPtr.Zero) Marshal.Release(Texture);
             if (!NotificationPending || Ready.WaitOne(0))
             {
-                Ready.Dispose();
+                Release();
                 return;
             }
-            // DXGI 仍持有原生事件句柄。等通知发出再关闭，线程池等待不阻塞停录。
-            ThreadPool.UnsafeRegisterWaitForSingleObject(Ready, static (state, _) => ((AutoResetEvent)state!).Dispose(),
-                Ready, Timeout.Infinite, executeOnlyOnce: true);
+            // GPU 仍在读取源表面；在完成通知后归还源帧并释放暂存纹理。
+            ThreadPool.UnsafeRegisterWaitForSingleObject(Ready, static (state, _) => ((ReadbackSlot)state!).Release(),
+                this, Timeout.Infinite, executeOnlyOnce: true);
+        }
+
+        private void Release()
+        {
+            try { ReleaseSource(); }
+            catch (Exception ex) { Trace.Log("wgc release frame: " + ex.Message); }
+            if (Texture != IntPtr.Zero) Marshal.Release(Texture);
+            Ready.Dispose();
         }
     }
 
@@ -477,7 +508,21 @@ public sealed class WgcLiveCapture : IDisposable
         if (m > 0)
         {
             _shadowOverlay ??= BuildShadow(cw, ch, data, stride, copyW, copyH, m);
-            Buffer.BlockCopy(_shadowOverlay, 0, bgra, 0, bgra.Length);
+            if (copyW < cw - 2 * m || copyH < ch - 2 * m)
+                _shadowOverlay.CopyTo(bgra, 0);
+            else
+            {
+                int strideBytes = cw * 4, marginBytes = m * 4;
+                int top = m * strideBytes, bottom = (ch - m) * strideBytes;
+                _shadowOverlay.AsSpan(0, top).CopyTo(bgra);
+                _shadowOverlay.AsSpan(bottom).CopyTo(bgra.AsSpan(bottom));
+                for (int row = top; row < bottom; row += strideBytes)
+                {
+                    int right = row + strideBytes - marginBytes;
+                    _shadowOverlay.AsSpan(row, marginBytes).CopyTo(bgra.AsSpan(row));
+                    _shadowOverlay.AsSpan(right, marginBytes).CopyTo(bgra.AsSpan(right));
+                }
+            }
         }
         else if (copyW < cw || copyH < ch)
             Array.Clear(bgra);
@@ -502,7 +547,7 @@ public sealed class WgcLiveCapture : IDisposable
     {
         try
         {
-            _pool?.Recreate(_device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, size);
+            _pool?.Recreate(_device, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolDepth, size);
             _poolSize = size;
             Trace.Log($"wgc window pool={size.Width}x{size.Height} canvas={_canvasW}x{_canvasH}");
         }

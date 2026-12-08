@@ -123,7 +123,7 @@ public sealed partial class EditorWindow
         {
             _hud.Text = MultiFrame ? Loc.F(K.Editor.FramePosition, _index + 1, _seq.Frames.Count)
                 : _anns.Count + _crop.Depth > 0 ? Loc.F(K.Editor.CompletedChanges, _anns.Count + _crop.Depth) : "";
-            if (_seq.DroppedFrames > 0) _hud.Text += Loc.F(K.Editor.FramesDroppedByTheMemory, _seq.DroppedFrames);
+            if (_seq.DroppedFrames > 0) _hud.Text += Loc.F(K.Editor.FramesDropped, _seq.DroppedFrames);
             _hud.ToolTip = _hud.Text;
         }
         UpdateTimelineStatus();

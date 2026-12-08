@@ -280,13 +280,13 @@ public partial class App : Application
         {
             string outp = ffi + 1 < e.Args.Length ? e.Args[ffi + 1]
                 : Path.Combine(Path.GetTempPath(), "NekoCapture", "freezetest.png");
-            _ = Dispatcher.BeginInvoke(() =>
+            _ = Dispatcher.BeginInvoke(async () =>
             {
                 try
                 {
                     var mons = Capture.Monitors.All();
                     var mon = mons.FirstOrDefault(m => m.IsPrimary) ?? mons[0];
-                    var full = Capture.LiveCapture.Grab(mon.Bounds);
+                    var full = await Task.Run(() => Capture.DesktopSnapshot.Grab(mon));
                     if (full == null) { Core.Trace.Log("freezetest: grab full null"); return; }
                     var R = new Capture.RectI(mon.Bounds.X + 240, mon.Bounds.Y + 240, 360, 240);
                     var frozenCrop = Services.BgraImage.Crop(full, R.X - mon.Bounds.X, R.Y - mon.Bounds.Y, R.W, R.H);

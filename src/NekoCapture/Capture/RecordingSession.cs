@@ -15,18 +15,17 @@ internal sealed class RecordingSession : IDisposable
     private bool _includeCursor;
     private bool _captureWindow;
     private bool _windowShadow;
-    private readonly System.Diagnostics.Stopwatch _clock = new();
 
     /// <summary>创建独立帧仓并连接捕获回调。</summary>
     /// <param name="selection">本次捕获范围。</param>
     /// <param name="monitor">目标显示器。</param>
-    /// <param name="fps">实际录制帧率。</param>
+    /// <param name="fps">目标录制帧率。</param>
     /// <param name="faulted">采集异常、磁盘不足或写帧失败的通知，不得阻塞捕获线程。</param>
     internal RecordingSession(Selection selection, MonitorInfo monitor, int fps, Action faulted)
     {
         _selection = selection; _monitor = monitor; _fps = fps;
         _faulted = faulted;
-        var spool = _spool = new FrameSpool();
+        var spool = _spool = new FrameSpool(null, fps);
         _live = new LiveCapture(spool);
         spool.DiskLow += _ => faulted();
         _live.Faulted += _ => faulted();
@@ -39,7 +38,6 @@ internal sealed class RecordingSession : IDisposable
     internal void Start(bool useWgc, bool cursor, bool shadow)
     {
         _includeCursor = cursor;
-        _clock.Start();
         if (useWgc)
         {
             try
@@ -82,16 +80,16 @@ internal sealed class RecordingSession : IDisposable
     /// <returns>录制产物；没有可用帧时为 null。</returns>
     internal CapturedSequence? Finish()
     {
-        _clock.Stop();
+        double elapsedMs = _wgc?.ElapsedMs ?? _live.ElapsedMs;
         _live.Stop();
-        int readbackDropped = 0;
+        int dropped = _live.WriterDropped;
         if (_wgc is { } capture)
         {
             try { capture.Stop(); capture.Dispose(); }
             catch (Exception ex) { Trace.Log("wgc stop: " + ex); }
             finally { _wgc = null; }
-            readbackDropped = (int)Math.Min(capture.ReadbackDropped, int.MaxValue);
-            Trace.Log($"wgc stats delivered={capture.Delivered} kept={capture.KeptThrottle} missed={capture.FramesMissed} readbackDropped={readbackDropped} dur={_clock.ElapsedMilliseconds}ms");
+            dropped = (int)Math.Min(capture.ReadbackDropped + capture.WriterDropped, int.MaxValue);
+            Trace.Log($"wgc stats delivered={capture.Delivered} kept={capture.KeptThrottle} missed={capture.FramesMissed} readbackDropped={capture.ReadbackDropped} writerDropped={capture.WriterDropped} dur={elapsedMs:0}ms");
         }
         IReadOnlyList<CapturedFrame>? frames = null;
         var region = _selection.Bounds;
@@ -99,7 +97,7 @@ internal sealed class RecordingSession : IDisposable
         {
             if (_spool is { } spool)
             {
-                frames = spool.OpenReader();
+                frames = spool.OpenReader(elapsedMs - FpsThrottle.IntervalMs(_fps));
                 _spool = null;
             }
             if (frames == null || frames.Count == 0)
@@ -120,7 +118,7 @@ internal sealed class RecordingSession : IDisposable
             return new CapturedSequence
             {
                 Frames = frames, Region = region, MonitorBounds = _monitor.Bounds,
-                MonitorDevice = _selection.DeviceName, Fps = _fps, DroppedFrames = readbackDropped,
+                MonitorDevice = _selection.DeviceName, Fps = _fps, DroppedFrames = dropped,
             };
         }
         catch { (frames as IDisposable)?.Dispose(); throw; }

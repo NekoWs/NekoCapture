@@ -78,8 +78,9 @@ public static partial class SaveService
         {
             ct.ThrowIfCancellationRequested();
             if (ffmpeg != null)
-                VideoEncoder.Encode(frames, ffmpeg, temp, VideoFormatFor(format), VideoEncoder.FpsFromFrames(frames),
-                    ct: ct, matte: matte);
+                VideoEncoder.Encode(frames, ffmpeg, temp, VideoFormatFor(format),
+                    sequence.Fps > 0 ? sequence.Fps : VideoEncoder.FpsFromFrames(frames),
+                    preserveTiming: sequence.Fps > 0, ct: ct, matte: matte);
             else
             {
                 using var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);

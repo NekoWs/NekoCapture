@@ -84,10 +84,7 @@ public static partial class K
             "Film strip copied · {0} frames");
         public static readonly Str FilmStripFailed = new("editor.filmStripFailed", "生成胶片条失败", "Film strip failed");
         public static readonly Str ForwardOneSecond = new("editor.forwardOneSecond", "下一秒", "Forward one second");
-        public static readonly Str FramesDroppedByTheMemory = new(
-            "editor.framesDroppedByTheMemory",
-            "  ⚠内存预算已丢 {0} 帧",
-            "  ⚠{0} frames dropped by the memory budget");
+        public static readonly Str FramesDropped = new("editor.framesDroppedByTheMemory", "  ⚠采集时跳过了 {0} 帧", "  ⚠{0} frames skipped during capture");
         public static readonly Str FramesValue = new("editor.framesValue", "{0} 帧", "{0} frames");
         public static readonly Str HelpAndShortcuts = new("editor.helpAndShortcuts", "帮助与快捷键", "Help and shortcuts");
         public static readonly Str HowManyFrames = new("editor.howManyFrames", "抽多少帧", "How many frames");

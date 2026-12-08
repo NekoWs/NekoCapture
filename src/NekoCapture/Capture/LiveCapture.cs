@@ -20,6 +20,7 @@ public sealed partial class LiveCapture : IDisposable
     private bool _includeCursor;
     private RectI _region; // 虚拟桌面物理坐标
     private readonly FrameSpool? _recordingSpool;
+    private int _writerDropped;
 
     /// <summary>创建向订阅方发布独立像素的捕获后端。</summary>
     public LiveCapture() { }
@@ -44,6 +45,12 @@ public sealed partial class LiveCapture : IDisposable
     /// <value><see cref="Start"/> 传入的原值（虚拟桌面物理坐标），不做裁剪也不做对齐。</value>
     public RectI Region => _region;
 
+    /// <summary>相对 GDI 采集开始的毫秒数。</summary>
+    internal double ElapsedMs => _clock.Elapsed.TotalMilliseconds;
+
+    /// <summary>帧仓来不及接收时跳过的采样数。</summary>
+    internal int WriterDropped => Volatile.Read(ref _writerDropped);
+
     /// <summary>最近一帧（点按单帧用），线程安全。</summary>
     public CapturedFrame? Latest
     {
@@ -62,6 +69,7 @@ public sealed partial class LiveCapture : IDisposable
         _region = region;
         _includeCursor = includeCursor;
         _intervalMs = FpsThrottle.IntervalMs(Math.Clamp(fps, AppSettings.FpsMin, AppSettings.FpsMax));
+        _writerDropped = 0;
         lock (_gate) _latest = null;
 
         _running = true;
@@ -79,17 +87,24 @@ public sealed partial class LiveCapture : IDisposable
     {
         NekoCapture.Core.Trace.Log($"loop start region={_region} interval={_intervalMs}");
         long grabbed = 0, failed = 0;
-        long nextDue = 0;
+        double nextDue = 0;
+        using var timer = new CaptureTimer();
         while (_running)
         {
-            long now = _clock.ElapsedMilliseconds;
+            double now = ElapsedMs;
             if (now < nextDue)
             {
-                Thread.Sleep((int)Math.Min(8, nextDue - now));
+                timer.Wait(nextDue - now);
                 continue;
             }
-            nextDue = _clock.ElapsedMilliseconds + (long)Math.Round(_intervalMs);
+            nextDue += _intervalMs;
+            if (nextDue < now) nextDue = now + _intervalMs;
 
+            if (_recordingSpool is { CanQueueFrame: false })
+            {
+                Interlocked.Increment(ref _writerDropped);
+                continue;
+            }
             try
             {
                 var frame = Grab(_region, _includeCursor, _recordingSpool);
@@ -97,8 +112,11 @@ public sealed partial class LiveCapture : IDisposable
                 else
                 {
                     grabbed++;
-                    frame.TimeMs = _clock.ElapsedMilliseconds;
-                    if (_recordingSpool != null) _recordingSpool.AddOwned(frame);
+                    frame.TimeMs = now;
+                    if (_recordingSpool != null)
+                    {
+                        if (!_recordingSpool.TryAddOwned(frame)) Interlocked.Increment(ref _writerDropped);
+                    }
                     else
                     {
                         lock (_gate) _latest = frame;
@@ -115,7 +133,7 @@ public sealed partial class LiveCapture : IDisposable
             if ((grabbed + failed) % 30 == 1)
                 NekoCapture.Core.Trace.Log($"loop ok={grabbed} fail={failed}");
         }
-        NekoCapture.Core.Trace.Log($"loop exit ok={grabbed} fail={failed}");
+        NekoCapture.Core.Trace.Log($"loop exit ok={grabbed} fail={failed} writerDropped={WriterDropped}");
     }
 
     /// <summary>抓取虚拟桌面坐标 region 的一帧 BGRA（任意线程可调）。

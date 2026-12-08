@@ -62,10 +62,10 @@ public sealed partial class RegionPickerWindow : Window
     /// 抓完回 UI 线程填 _snap/_snapFrame 并把定格帧铺成背景（屏幕看起来就定格了）；放大镜在定格帧到位后显示。</summary>
     void StartFreezeSnapshot()
     {
-        var mon = _monitorPhys;
+        var monitor = _monitor;
         _ = Task.Run(() =>
         {
-            var f = LiveCapture.Grab(mon);
+            var f = DesktopSnapshot.Grab(monitor);
             if (f == null) return;
             System.Windows.Media.Imaging.BitmapSource src;
             try { src = Services.BgraImage.ToSource(f); }
@@ -76,7 +76,7 @@ public sealed partial class RegionPickerWindow : Window
                 {
                     _snap = src; _snapBgra = f.Bgra; _snapW = f.W; _snapFrame = f;
                     if (_freezeBg != null) { _freezeBg.Source = src; _freezeBg.Opacity = 1; }
-                    Core.Trace.Log($"picker freeze snapshot ready ({mon.W}x{mon.H}) heap={GC.GetTotalMemory(false) >> 20}MB");
+                    Core.Trace.Log($"picker freeze snapshot ready ({f.W}x{f.H}) heap={GC.GetTotalMemory(false) >> 20}MB");
                 });
             }
             catch { }
@@ -131,7 +131,7 @@ public sealed partial class RegionPickerWindow : Window
                         > PregrabBudgetBytes - System.Threading.Interlocked.Read(ref _pregrabBytes)) continue;
                     try
                     {
-                        var (f, r) = WindowCapture.Grab(h, shadow);
+                        var (f, r) = WindowCapture.Grab(h, shadow, _monitor);
                         if (_finished || f.Bgra.LongLength > PregrabBudgetBytes - System.Threading.Interlocked.Read(ref _pregrabBytes)) continue;
                         _winCache[h] = (f, r);
                         System.Threading.Interlocked.Add(ref _pregrabBytes, (long)f.W * f.H * 4);

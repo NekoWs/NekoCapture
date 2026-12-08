@@ -63,10 +63,6 @@ internal static partial class WgcNative
                 var protection = ComQuery(_context, Multithread);
                 try { Vtable<SetMultithreadProtected>(protection, 5)(protection, 1); }
                 finally { Marshal.Release(protection); }
-                // 减少回读提交与桌面合成争用 GPU。驱动拒绝调整时沿用默认优先级。
-                int priorityResult = Vtable<SetGpuPriority>(_dxgi, 10)(_dxgi, -1);
-                if (priorityResult < 0) Core.Trace.Log($"wgc gpu priority hr=0x{priorityResult:X8}");
-
                 _createTexture = Vtable<CreateTexture>(_device, 5);
                 _copyRegion = Vtable<CopyRegion>(_context, 46);
                 _map = Vtable<Map>(_context, 14);
@@ -80,19 +76,19 @@ internal static partial class WgcNative
             }
         }
 
-        /// <summary>创建允许 CPU 读取的 BGRA 暂存纹理。</summary>
+        /// <summary>创建允许 CPU 读取的暂存纹理。</summary>
         /// <param name="width">纹理宽度。</param>
         /// <param name="height">纹理高度。</param>
+        /// <param name="format">与源纹理相同的 DXGI 格式，默认 BGRA8。</param>
         /// <returns>调用方持有的纹理接口指针。</returns>
-        internal IntPtr CreateStaging(int width, int height)
+        internal IntPtr CreateStaging(int width, int height, uint format = 87)
         {
-            const uint bgra8 = 87;
             const uint staging = 3;
             const uint cpuRead = 0x20000;
             var description = new TextureDescription
             {
                 Width = (uint)width, Height = (uint)height, MipLevels = 1, ArraySize = 1,
-                Format = bgra8, SampleCount = 1, Usage = staging, CpuAccessFlags = cpuRead,
+                Format = format, SampleCount = 1, Usage = staging, CpuAccessFlags = cpuRead,
             };
             Marshal.ThrowExceptionForHR(_createTexture(_device, ref description, IntPtr.Zero, out var texture));
             return texture;
@@ -105,6 +101,26 @@ internal static partial class WgcNative
         /// <param name="ready">GPU 完成通知。</param>
         internal void QueueCopy(object surface, IntPtr destination, RectI region, EventWaitHandle ready)
         {
+            Copy(surface, destination, region);
+            Marshal.ThrowExceptionForHR(_enqueueEvent(_dxgi, ready.SafeWaitHandle));
+        }
+
+        /// <summary>裁剪并等待单帧静图的像素回读。</summary>
+        /// <param name="surface">WGC 帧的 WinRT 表面。</param>
+        /// <param name="destination">暂存纹理接口指针。</param>
+        /// <param name="region">源表面中的裁剪范围。</param>
+        /// <param name="data">映射后的像素首址，调用方负责解除映射。</param>
+        /// <param name="stride">每行字节数。</param>
+        internal void CopyAndMap(object surface, IntPtr destination, RectI region, out IntPtr data, out int stride)
+        {
+            Copy(surface, destination, region);
+            Marshal.ThrowExceptionForHR(_map(_context, destination, 0, 1, 0, out var mapped));
+            data = mapped.Data;
+            stride = (int)mapped.RowPitch;
+        }
+
+        private void Copy(object surface, IntPtr destination, RectI region)
+        {
             if (surface is not WinRT.IWinRTObject projection)
                 throw new InvalidOperationException("WGC surface interface unavailable");
             var source = GetD3DInterface(projection.NativeObject.ThisPtr, Texture2D);
@@ -116,7 +132,6 @@ internal static partial class WgcNative
                     Right = (uint)(region.X + region.W), Bottom = (uint)(region.Y + region.H), Back = 1,
                 };
                 _copyRegion(_context, destination, 0, 0, 0, 0, source, 0, ref box);
-                Marshal.ThrowExceptionForHR(_enqueueEvent(_dxgi, ready.SafeWaitHandle));
             }
             finally { Marshal.Release(source); }
             GC.KeepAlive(surface);
@@ -188,8 +203,6 @@ internal static partial class WgcNative
         private delegate void GetImmediateContext(IntPtr self, out IntPtr context);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int SetMultithreadProtected(IntPtr self, int enabled);
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-        private delegate int SetGpuPriority(IntPtr self, int priority);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int CreateTexture(IntPtr self, ref TextureDescription description, IntPtr data, out IntPtr texture);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]

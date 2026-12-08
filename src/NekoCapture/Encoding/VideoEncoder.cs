@@ -28,6 +28,11 @@ public static class FfmpegLocator
         if (specific != null && File.Exists(specific)) return specific;
         var component = FfmpegComponentInfo.ExecutablePath;
         if (component != null && File.Exists(component)) return component;
+        return FindSystem();
+    }
+
+    private static string? FindSystem()
+    {
         // 1) PATH（用户自行装到 PATH 的情形）
         string pathVar;
         try { pathVar = Environment.GetEnvironmentVariable("PATH") ?? ""; }
@@ -44,6 +49,31 @@ public static class FfmpegLocator
         // 2) 常见安装位置（winget Gyan.FFmpeg、choco、手动装 Program Files）
         foreach (var cand in CommonPaths())
             try { if (File.Exists(cand)) return cand; } catch { }
+        return null;
+    }
+
+    /// <summary>查找包含选定硬件编码器的可执行文件，允许使用完整组件或系统 FFmpeg。</summary>
+    /// <param name="preferred">本次导出首先找到的 FFmpeg。</param>
+    /// <param name="encoder">硬件编码器名称。</param>
+    /// <param name="ct">取消信号。</param>
+    /// <returns>包含此编码器的路径，找不到时为空。</returns>
+    internal static string? FindHardware(string preferred, string encoder, CancellationToken ct)
+    {
+        var complete = FfmpegComponentInfo.ExecutablePath;
+        foreach (var path in new[] { preferred, complete, FindSystem() }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (path == null || !File.Exists(path)) continue;
+            try
+            {
+                if (FfmpegCapabilities.HasEncoder(path, encoder, ct)) return path;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException
+                or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+            {
+                Core.Trace.Log($"ffmpeg probe {encoder}: {ex.Message}");
+            }
+        }
         return null;
     }
 
@@ -115,7 +145,7 @@ public static class VideoEncoder
     }
 
     /// <summary>构造 FFmpeg 命令行，标准输入为 BGRA。4:2:0 输出把奇数尺寸缩至偶数，单像素维度补到 2。
-    /// VP9 使用实时档和行级并行以提高屏幕录制的导出速度。</summary>
+    /// VP9 使用实时档、行级并行和零前瞻以提高屏幕录制的导出速度。</summary>
     /// <param name="w">输入帧宽（像素），奇数时触发补偶 scale 滤镜。</param>
     /// <param name="h">输入帧高（像素），奇数时同样触发。</param>
     /// <param name="fps">帧率，按 "0.###" 且不变文化格式化，避免区域小数点变成逗号。</param>
@@ -127,23 +157,34 @@ public static class VideoEncoder
     /// <param name="mediaFoundation">MP4 使用 Windows Media Foundation H.264 软件编码。</param>
     /// <returns>ffmpeg 的参数串（不含可执行文件名），可直接给 ProcessStartInfo.Arguments。</returns>
     public static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha = false,
-        bool mediaFoundation = false)
+        bool mediaFoundation = false) =>
+        BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, hardware: false);
+
+    private static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha,
+        bool mediaFoundation, bool hardware, bool timestamped = false)
     {
         string fpsS = fps.ToString("0.###", CultureInfo.InvariantCulture);
+        long bitRate = Math.Clamp((long)(w * (double)h * fps * 0.15), 4_000_000, 100_000_000);
         string codec = fmt == VideoFormat.Mp4
             ? mediaFoundation
-                ? $"-c:v h264_mf -hw_encoding 0 -pix_fmt nv12 -b:v {Math.Clamp((long)(w * (double)h * fps * 0.15), 4_000_000, 100_000_000)} -movflags +faststart"
+                ? $"-c:v h264_mf -hw_encoding {(hardware ? 1 : 0)} -pix_fmt nv12 -b:v {bitRate} -movflags +faststart"
                 : "-c:v libx264 -pix_fmt yuv420p -preset ultrafast -movflags +faststart"
-            : alpha
-                ? "-c:v libvpx-vp9 -pix_fmt yuva420p -auto-alt-ref 0 -b:v 0 -crf 40 -row-mt 1 -cpu-used 8 -deadline realtime -threads 8"
-                : "-c:v libvpx-vp9 -pix_fmt yuv420p -b:v 0 -crf 40 -row-mt 1 -cpu-used 8 -deadline realtime -threads 8";
-        string vf = (w % 2 != 0 || h % 2 != 0)
-            ? $" -vf scale={Math.Max(2, w & ~1)}:{Math.Max(2, h & ~1)}"
+            : hardware
+                ? $"-c:v vp9_qsv -preset veryfast -pix_fmt nv12 -b:v {bitRate}"
+                : $"-c:v libvpx-vp9 -pix_fmt {(alpha ? "yuva420p -auto-alt-ref 0" : "yuv420p")} -b:v 0 -crf 40 -row-mt 1 -cpu-used 8 -deadline realtime -lag-in-frames 0 -threads 8";
+        string scale = (w % 2 != 0 || h % 2 != 0)
+            ? $"scale={Math.Max(2, w & ~1)}:{Math.Max(2, h & ~1)}"
             : "";
-        // 2 线程对 ultrafast 的 4K 反而比不限线程快（帧内并行度低，多线程只多抢 CPU）
-        string threads = fmt == VideoFormat.Mp4 ? " -threads 2" : "";
+        string pixelFormat = alpha ? "yuva420p" : mediaFoundation || hardware ? "nv12" : "yuv420p";
+        string vf = timestamped
+            ? $" -vf {((scale.Length > 0) ? scale + "," : "")}format={pixelFormat},fps={fpsS}"
+            : scale.Length > 0 ? $" -vf {scale}" : "";
+        int x264Threads = (long)w * h >= 2560 * 1440 ? Math.Clamp(Environment.ProcessorCount / 2, 2, 4) : 2;
+        string threads = fmt == VideoFormat.Mp4 ? $" -threads {(mediaFoundation ? 2 : x264Threads)}" : "";
         string muxer = fmt == VideoFormat.Mp4 ? "mp4" : "webm";
-        return $"-hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s {w}x{h} -framerate {fpsS} -i pipe:0{vf} {codec}{threads} -f {muxer} \"{outPath}\"";
+        int filterThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+        string input = timestamped ? "-f matroska" : $"-f rawvideo -pix_fmt bgra -s {w}x{h} -framerate {fpsS}";
+        return $"-hide_banner -loglevel error -y -filter_threads {filterThreads} {input} -i pipe:0{vf} {codec}{threads} -f {muxer} \"{outPath}\"";
     }
 
     /// <summary>
@@ -166,7 +207,22 @@ public static class VideoEncoder
     /// <exception cref="TimeoutException">关闭 stdin 后 120s 内 ffmpeg 未退出。</exception>
     public static void Encode(IReadOnlyList<CapturedFrame> frames, string ffmpegPath, string outPath,
         VideoFormat fmt, double fps, IProgress<int>? progress = null, CancellationToken ct = default,
-        Color? matte = null)
+        Color? matte = null) =>
+        Encode(frames, ffmpegPath, outPath, fmt, fps, preserveTiming: false, progress, ct, matte);
+
+    /// <summary>编码完整序列，并按需按照捕获时间将源帧放到目标帧率时间轴。</summary>
+    /// <param name="frames">只读像素源。</param>
+    /// <param name="ffmpegPath">主要 FFmpeg 可执行文件的绝对路径。</param>
+    /// <param name="outPath">由调用方提供的临时输出路径。</param>
+    /// <param name="fmt">输出容器。</param>
+    /// <param name="fps">目标帧率，钳制到 1–240。</param>
+    /// <param name="preserveTiming">按帧时间戳定位，并在缺帧时保留上一画面。</param>
+    /// <param name="progress">按源帧报告进度。</param>
+    /// <param name="ct">取消信号，取消时结束编码进程并删除临时文件。</param>
+    /// <param name="matte">MP4 透明区域的填充色。</param>
+    internal static void Encode(IReadOnlyList<CapturedFrame> frames, string ffmpegPath, string outPath,
+        VideoFormat fmt, double fps, bool preserveTiming, IProgress<int>? progress = null,
+        CancellationToken ct = default, Color? matte = null)
     {
         if (frames.Count == 0) throw new ArgumentException("no frames");
         if (!File.Exists(ffmpegPath)) throw new FileNotFoundException("ffmpeg not found", ffmpegPath);
@@ -183,10 +239,74 @@ public static class VideoEncoder
             : null;
         bool hasAlpha = inspectAlpha && CarriesAlpha(frames, sampleBuffer, ct);
         bool alpha = fmt == VideoFormat.WebM && hasAlpha;
-        bool flatten = fmt == VideoFormat.Mp4 && hasAlpha && matte.HasValue;
+        var fill = fmt == VideoFormat.Mp4 && hasAlpha ? matte : null;
 
-        bool mediaFoundation = fmt == VideoFormat.Mp4 && FfmpegCapabilities.UsesMediaFoundation(ffmpegPath);
-        var psi = new ProcessStartInfo(ffmpegPath, BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation))
+        var timeline = preserveTiming ? VideoFrameTimeline.Create(frames, fps) : null;
+        bool mediaFoundation = fmt == VideoFormat.Mp4 && FfmpegCapabilities.UsesMediaFoundation(ffmpegPath, ct);
+        string? hardwareEncoder = mediaFoundation ? "h264_mf" : fmt == VideoFormat.WebM && !alpha ? "vp9_qsv" : null;
+        string? hardwarePath = hardwareEncoder == null ? null : FfmpegLocator.FindHardware(ffmpegPath, hardwareEncoder, ct);
+        if (hardwarePath != null)
+        {
+            try
+            {
+                Run(hardwarePath, hardware: true);
+                return;
+            }
+            catch (Exception ex) when (ex is FfmpegFailedException or System.ComponentModel.Win32Exception)
+            {
+                Core.Trace.Log($"ffmpeg {hardwareEncoder} fallback: {ex.Message}");
+            }
+        }
+
+        Run(ffmpegPath, hardware: false);
+
+        void Run(string path, bool hardware)
+        {
+            if (timeline?.Exists(static run => run.Count > 1) == true && SupportsTimestampedInput(path))
+            {
+                try
+                {
+                    Write(path, hardware, timestamped: true);
+                    return;
+                }
+                catch (FfmpegFailedException ex) when (!hardware)
+                {
+                    Core.Trace.Log($"ffmpeg timestamped input fallback: {ex.Message}");
+                }
+            }
+            Write(path, hardware, timestamped: false);
+        }
+
+        void Write(string path, bool hardware, bool timestamped)
+        {
+            var args = BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, hardware, timestamped);
+            Core.Trace.Log($"video export format={fmt} hardware={hardware} timestamped={timestamped} fps={fps:0.###}");
+            EncodeProcess(path, args, outPath, input =>
+            {
+                var writer = timestamped ? new TimestampedVideoInput(input, fps) : null;
+                writer?.WriteHeader(w, h);
+                Feed(frames, input, fill, frameBytes, progress, ct, sampleBuffer, timeline, writer);
+            }, ct);
+        }
+
+        bool SupportsTimestampedInput(string path)
+        {
+            try { return FfmpegCapabilities.SupportsTimestampedInput(path, ct); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException
+                or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+            {
+                Core.Trace.Log($"ffmpeg input probe: {ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    private sealed class FfmpegFailedException(string message) : InvalidOperationException(message);
+
+    private static void EncodeProcess(string path, string args, string outPath, Action<Stream> feed, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var psi = new ProcessStartInfo(path, args)
         {
             RedirectStandardInput = true,
             RedirectStandardError = true,
@@ -201,21 +321,20 @@ public static class VideoEncoder
         });
         try
         {
-            p = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg start returned null");
+            p = Process.Start(psi) ?? throw new FfmpegFailedException("ffmpeg start returned null");
             ct.ThrowIfCancellationRequested();
-            try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
             // 先挂上 stderr 异步读取：ffmpeg 写日志时若 stderr 缓冲满会阻塞，与 stdin 写互锁 → 死锁。
             Task<string> errTask = p.StandardError.ReadToEndAsync();
 
             var input = p.StandardInput.BaseStream;
             try
             {
-                Feed(frames, input, flatten ? matte : null, frameBytes, progress, ct, sampleBuffer);
+                feed(input);
                 input.Close();
             }
             catch (IOException) when (!ct.IsCancellationRequested && p.WaitForExit(1000) && p.ExitCode != 0)
             {
-                throw new InvalidOperationException($"ffmpeg 退出码 {p.ExitCode}：{Tail(errTask.GetAwaiter().GetResult())}");
+                throw new FfmpegFailedException($"ffmpeg 退出码 {p.ExitCode}：{Tail(errTask.GetAwaiter().GetResult())}");
             }
 
             if (!p.WaitForExit(120000))
@@ -223,9 +342,9 @@ public static class VideoEncoder
             ct.ThrowIfCancellationRequested();
             string err = errTask.GetAwaiter().GetResult();
             if (p.ExitCode != 0)
-                throw new InvalidOperationException($"ffmpeg 退出码 {p.ExitCode}：{Tail(err)}");
+                throw new FfmpegFailedException($"ffmpeg 退出码 {p.ExitCode}：{Tail(err)}");
             if (!File.Exists(outPath) || new FileInfo(outPath).Length == 0)
-                throw new InvalidOperationException("ffmpeg 未产出文件");
+                throw new FfmpegFailedException("ffmpeg 未产出文件");
         }
         catch
         {
@@ -253,16 +372,21 @@ public static class VideoEncoder
     /// <param name="progress">报告已写入的帧数。</param>
     /// <param name="ct">取消信号，停止提交新帧并等待正在读取的帧结束。</param>
     /// <param name="sampleBuffer">可复用的透明度抽样缓冲。</param>
+    /// <param name="timeline">每张源帧在输出中的保持帧数；为空时逐帧写入。</param>
+    /// <param name="timestamped">可选的时间戳写入器，由 FFmpeg 按时钟延长画面。</param>
     internal static void Feed(IReadOnlyList<CapturedFrame> frames, Stream stdin, Color? matte, int frameBytes,
-        IProgress<int>? progress, CancellationToken ct, byte[]? sampleBuffer = null)
+        IProgress<int>? progress, CancellationToken ct, byte[]? sampleBuffer = null,
+        IReadOnlyList<VideoFrameTimeline.Run>? timeline = null, TimestampedVideoInput? timestamped = null)
     {
         bool plain = IsDirect(frames);
-        int depth = Math.Min(frames.Count, plain ? (frameBytes >= (16 << 20) ? 2 : 3) : 1);
+        int count = timeline?.Count ?? frames.Count;
+        int depth = Math.Min(count, plain ? (frameBytes >= (16 << 20) ? 2 : 3) : 1);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var pending = new Queue<(Task<byte[]> Work, byte[]? Buffer)>(depth);
 
-        void Prefetch(int index, byte[]? buffer)
+        void Prefetch(int position, byte[]? buffer)
         {
+            int index = timeline?[position].SourceIndex ?? position;
             pending.Enqueue((Task.Run(() =>
             {
                 stop.Token.ThrowIfCancellationRequested();
@@ -290,17 +414,27 @@ public static class VideoEncoder
                 Prefetch(index, buffer);
             }
 
-            for (int index = 0; index < frames.Count; index++)
+            for (int position = 0; position < count; position++)
             {
                 var (work, buffer) = pending.Dequeue();
                 var pixels = work.GetAwaiter().GetResult();
-                ct.ThrowIfCancellationRequested();
-                int next = index + depth;
+                int next = position + depth;
                 // 烘焙结果拥有独立像素，直通帧必须等写完才可复用缓冲。
-                if (next < frames.Count && buffer == null) Prefetch(next, null);
-                stdin.Write(pixels, 0, frameBytes);
-                if (next < frames.Count && buffer != null) Prefetch(next, buffer);
-                progress?.Report(index + 1);
+                if (next < count && buffer == null) Prefetch(next, null);
+                int repeats = timeline?[position].Count ?? 1;
+                if (timestamped != null)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    timestamped.WriteFrame(pixels.AsSpan(0, frameBytes), repeats);
+                }
+                else
+                    for (int repeat = 0; repeat < repeats; repeat++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        stdin.Write(pixels, 0, frameBytes);
+                    }
+                if (next < count && buffer != null) Prefetch(next, buffer);
+                progress?.Report((timeline?[position].SourceIndex ?? position) + 1);
             }
         }
         finally

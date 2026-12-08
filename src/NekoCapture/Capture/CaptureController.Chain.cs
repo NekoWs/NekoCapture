@@ -337,7 +337,12 @@ public sealed partial class CaptureController
                 () => cached != null ? (cached, cachedRegion) : null,
                 () =>
                 {
-                    try { var (f, r) = WindowCapture.Grab(target, shadow); return (f, r); }
+                    try
+                    {
+                        var monitor = frozen == null ? null : Monitors.ByDevice(region.DeviceName);
+                        var (f, r) = WindowCapture.Grab(target, shadow, monitor);
+                        return (f, r);
+                    }
                     catch (Exception ex) { Trace.Log($"window capture failed hwnd={target}: {ex}"); return null; }
                 }, frozen, frozenOrigin, region.Bounds, r => LiveCapture.Grab(r));
             if (trimControl && !wholeWindow && still != null && bounds.Equals(region.Bounds)

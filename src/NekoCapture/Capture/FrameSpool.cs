@@ -25,22 +25,13 @@ public sealed class FrameSpool : IDisposable
     /// <summary>压缩收益门槛的分母：落盘字节数至少比原始少 1/32 才用压缩版本。</summary>
     private const int MinSavingDivisor = 32;
 
-    /// <summary>帧间隔未知时的压缩耗时预算（毫秒）；已知时按帧间隔的八成计算，写线程要比捕获快才不产生背压。</summary>
-    private const int CompressBudgetMs = 30;
-
-    /// <summary>压缩超预算或收益不足后，原样落盘多少帧再试一次。</summary>
+    // 遇到不可压缩的画面时跳过若干帧，再试一次。
     private const int CompressionSkipFrames = 30;
-
-    /// <summary>退避上限（帧）：画面一直难压时，最多每 600 帧试一次，别把时间浪费在无望的压缩上。</summary>
     private const int CompressionSkipCap = 600;
+    private const int ParallelCompressionThreshold = 8 << 20;
+    private const int QueueDepth = 4;
 
-    /// <summary>「慢但省得多」的收益门槛：压缩耗时超预算、但落盘收益至少这么多倍时，宁可降档继续压缩，
-    /// 也不退回原始落盘——4K 原始帧每秒可达 1–2 GB，把磁盘写满比帧率低一点更糟。</summary>
-    private const int SlowCompressionRatio = 4;
-
-    /// <summary>写线程队列深度；满时捕获线程短暂阻塞（等价于原来的同步写盘背压）。</summary>
-    private const int QueueDepth = 2;
-
+    private readonly int _fps;
     private readonly object _gate = new();
     private readonly object _poolGate = new();
     private readonly Stack<byte[]> _freeBuffers = new();
@@ -68,14 +59,21 @@ public sealed class FrameSpool : IDisposable
     /// 写句柄以 FileShare.ReadWrite 打开，让同路径的惰性读列表可以立刻打开。</summary>
     /// <param name="path">目标文件路径；null = 落到 %TEMP%\NekoCapture 下按当前时间命名的唯一文件。</param>
     public FrameSpool(string? path = null)
+        : this(path, 0) { }
+
+    /// <summary>使用录制目标帧率安排后台压缩。</summary>
+    /// <param name="path">暂存文件路径；为空时自动选址。</param>
+    /// <param name="fps">录制目标帧率；未知时使用测得的帧间隔。</param>
+    internal FrameSpool(string? path, int fps)
     {
+        _fps = fps;
         Path = path ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NekoCapture",
             $"spool-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.fcf");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
         _fs = new FileStream(Path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 1 << 21);
         _fs.Write(Magic);
         _pos = Magic.Length;
-        _writer = new Thread(WriteLoop) { IsBackground = true, Name = "Frame spool", Priority = ThreadPriority.BelowNormal };
+        _writer = new Thread(WriteLoop) { IsBackground = true, Name = "Frame spool" };
         _writer.Start();
     }
 
@@ -104,25 +102,61 @@ public sealed class FrameSpool : IDisposable
     /// <param name="frame">由 <see cref="RentBuffer"/> 租来的精确像素缓冲及帧元数据；提交后不得再访问其像素。</param>
     internal void AddOwned(CapturedFrame frame) => Enqueue(frame.Bgra, frame.W, frame.H, frame.TimeMs);
 
+    /// <summary>当前是否有空间接收一帧，可用于提前跳过 GPU 回读。</summary>
+    internal bool CanQueueFrame => AcceptingFrames && _queue.Count < QueueDepth;
+
+    /// <summary>尝试移交录制像素而不阻塞采集线程。拒绝时也会回收缓冲。</summary>
+    /// <param name="frame">填充完成的池化帧。</param>
+    /// <returns>像素已交给写线程时为 true。</returns>
+    internal bool TryAddOwned(CapturedFrame frame)
+        => Enqueue(frame.Bgra, frame.W, frame.H, frame.TimeMs, wait: false);
+
     private bool AcceptingFrames => !_faulted && !_abandoned && Volatile.Read(ref _finished) == 0;
 
-    private void Enqueue(byte[] buffer, int width, int height, double timeMs)
+    private bool Enqueue(byte[] buffer, int width, int height, double timeMs, bool wait = true)
     {
-        if (!AcceptingFrames || buffer.Length == 0)
+        if (AcceptingFrames && buffer.Length > 0)
         {
-            ReturnBuffer(buffer);
-            return;
+            try
+            {
+                var job = new Job(buffer, buffer.Length, width, height, timeMs);
+                if (wait)
+                {
+                    _queue.Add(job);
+                    return true;
+                }
+                if (_queue.TryAdd(job)) return true;
+            }
+            catch (InvalidOperationException) { }
         }
-        try { _queue.Add(new Job(buffer, buffer.Length, width, height, timeMs)); }
-        catch (InvalidOperationException) { ReturnBuffer(buffer); }
+        ReturnBuffer(buffer);
+        return false;
     }
 
     /// <summary>定格：等后台写线程把队列写完并关写句柄，交还惰性读列表（文件所有权随之转移给列表，Dispose 时删除）。</summary>
     /// <returns>与此刻索引一致的只读帧列表；一帧未写时返回空列表而不是抛，调用方可安全枚举。</returns>
     public FrameSpoolList OpenReader()
+        => OpenReader(lastFrameTimeMs: 0);
+
+    /// <summary>定格帧仓。停录前画面静止时，索引复用末帧直到录制结束。</summary>
+    /// <param name="lastFrameTimeMs">最后一个帧位的时间戳，为零时只返回真实帧。</param>
+    /// <returns>拥有帧文件租约的只读列表。</returns>
+    internal FrameSpoolList OpenReader(double lastFrameTimeMs)
     {
         FinishWriter();
-        lock (_gate) return new FrameSpoolList(Path, _index.ToArray());
+        lock (_gate)
+        {
+            var entries = _index.ToArray();
+            if (entries.Length > 0 && _fps > 0 &&
+                Math.Floor((lastFrameTimeMs - entries[0].TimeMs) * _fps / 1000 + 0.5) >
+                Math.Floor((entries[^1].TimeMs - entries[0].TimeMs) * _fps / 1000 + 0.5))
+            {
+                var last = entries[^1];
+                Array.Resize(ref entries, entries.Length + 1);
+                entries[^1] = last with { TimeMs = lastFrameTimeMs };
+            }
+            return new FrameSpoolList(Path, entries);
+        }
     }
 
     /// <summary>丢弃整条暂存：停写线程、关句柄并删文件。用于起录后端启动失败——产物根本不会有人来读，文件必须当场消失。</summary>
@@ -180,128 +214,92 @@ public sealed class FrameSpool : IDisposable
         }
     }
 
-    /// <summary>后台写线程：逐帧压缩、写头、写数据并登记索引；任何失败只触发一次 <see cref="DiskLow"/> 并停止。</summary>
+    /// <summary>后台写线程按批压缩并按捕获顺序落盘。写入失败时通知会话收尾。</summary>
     private void WriteLoop()
     {
-        byte[]? scratch = null;
-        int skipCompression = 0;
-        int backoff = CompressionSkipFrames;
-        int written = 0;
-        double intervalEma = 0, lastTimeMs = 0;
-        bool fastTier = false, compressionPaused = false;
+        const int MaxWorkers = 3;
+        int workers = _fps >= 60 ? Math.Clamp(Environment.ProcessorCount / 3, 1, MaxWorkers) : 1;
+        int quality = _fps > 0 ? 0 : 1;
+        var batch = new Job[workers];
+        var scratch = new byte[workers][];
+        var storedSizes = new int[workers];
+        int skipCompression = 0, backoff = CompressionSkipFrames;
         Span<byte> header = stackalloc byte[HeaderBytes];
+
+        void Prepare(int index)
+        {
+            var job = batch[index];
+            int capacity = job.Length - job.Length / MinSavingDivisor;
+            if (scratch[index] == null || scratch[index].Length < capacity)
+                scratch[index] = GC.AllocateUninitializedArray<byte>(capacity);
+            if (BrotliEncoder.TryCompress(job.Buffer, scratch[index].AsSpan(0, capacity), out int packed, quality, 22)
+                && packed < capacity)
+                storedSizes[index] = packed;
+        }
+
         try
         {
-            foreach (var job in _queue.GetConsumingEnumerable())
+            foreach (var first in _queue.GetConsumingEnumerable())
             {
-                if (_abandoned)
-                {
-                    ReturnBuffer(job.Buffer);
-                    continue;
-                }
-                int stored = job.Length, flags = 0;
-                if (job.TimeMs > lastTimeMs && lastTimeMs > 0)
-                {
-                    double interval = job.TimeMs - lastTimeMs;
-                    if (interval < 10000)
-                        intervalEma = intervalEma <= 0 ? interval : intervalEma * 0.7 + interval * 0.3;
-                }
-                lastTimeMs = job.TimeMs;
-                if (skipCompression > 0) skipCompression--;
+                if (_abandoned) continue;
+                batch[0] = first;
+                int count = 1;
+                if (first.Length >= ParallelCompressionThreshold)
+                    while (count < batch.Length && _queue.TryTake(out batch[count]))
+                        count++;
+
+                Array.Clear(storedSizes, 0, count);
+                if (skipCompression > 0)
+                    skipCompression = Math.Max(0, skipCompression - count);
                 else
                 {
-                    var compressClock = System.Diagnostics.Stopwatch.StartNew();
+                    if (count == 1) Prepare(0);
+                    else Parallel.For(0, count, Prepare);
                     bool saved = false;
-                    // 快速档期间每 300 帧用标准档试一次，画面变简单时自动回到收益更高的档位。
-                    int quality = fastTier && written % 300 != 0 ? 0 : 1;
-                    try
-                    {
-                        int capacity = BrotliEncoder.GetMaxCompressedLength(job.Length);
-                        if (scratch == null || scratch.Length < capacity)
-                            scratch = GC.AllocateUninitializedArray<byte>(capacity);
-                        saved = BrotliEncoder.TryCompress(job.Buffer.AsSpan(0, job.Length), scratch, out int packed,
-                                quality, 22)
-                            && packed < job.Length - job.Length / MinSavingDivisor;
-                        if (saved) { stored = packed; flags = 1; }
-                    }
-                    catch (Exception error) { Trace.Log("frame spool compress: " + error); stored = job.Length; flags = 0; }
-                    compressClock.Stop();
-                    double cost = compressClock.Elapsed.TotalMilliseconds;
-                    // 写线程得比捕获快才不会背压：帧间隔未知时用固定预算，已知时留两成余量。
-                    double budget = intervalEma > 0 ? intervalEma * 0.8 : CompressBudgetMs;
-                    int ratio = saved ? (int)Math.Min(int.MaxValue, job.Length / (long)Math.Max(1, stored)) : 1;
-                    // 头几帧的耗时含 Brotli 首次 JIT，不参与判定。
-                    if (!saved)
-                    {
-                        skipCompression = backoff;
-                        backoff = Math.Min(backoff * 2, CompressionSkipCap);
-                        fastTier = false;
-                        Paused("compress-failed");
-                    }
-                    else if (written < 3 || cost <= budget)
-                    {
-                        backoff = CompressionSkipFrames;
-                        if (quality == 1) fastTier = false;
-                        Resumed();
-                    }
-                    else if (ratio >= SlowCompressionRatio)
-                    {
-                        // 慢但省得多：降到快速档继续压，宁可帧率略低也不退回原始落盘把磁盘写满。
-                        if (!fastTier) fastTier = true;
-                        backoff = CompressionSkipFrames;
-                        Resumed();
-                    }
+                    for (int i = 0; i < count; i++) saved |= storedSizes[i] > 0;
+                    if (saved) backoff = CompressionSkipFrames;
                     else
                     {
                         skipCompression = backoff;
                         backoff = Math.Min(backoff * 2, CompressionSkipCap);
-                        fastTier = false;
-                        Paused("slow-incompressible");
-                    }
-
-                    void Paused(string reason)
-                    {
-                        if (compressionPaused) return;
-                        compressionPaused = true;
-                        Trace.Log($"frame spool compression paused: reason={reason} saved={saved} cost={cost:0}ms ratio={ratio}x interval={intervalEma:0}ms");
-                    }
-
-                    void Resumed()
-                    {
-                        if (!compressionPaused) return;
-                        compressionPaused = false;
-                        Trace.Log($"frame spool compression resumed: cost={cost:0}ms ratio={ratio}x");
                     }
                 }
 
-                var fs = _fs ?? throw new ObjectDisposedException(nameof(FrameSpool));
-                BinaryPrimitives.WriteInt32LittleEndian(header[0..4], job.W);
-                BinaryPrimitives.WriteInt32LittleEndian(header[4..8], job.H);
-                BinaryPrimitives.WriteDoubleLittleEndian(header[8..16], job.TimeMs);
-                BinaryPrimitives.WriteInt32LittleEndian(header[16..20], job.Length);
-                BinaryPrimitives.WriteInt32LittleEndian(header[20..24], stored);
-                BinaryPrimitives.WriteInt32LittleEndian(header[24..28], flags);
-                long dataOffset;
-                lock (_gate)
+                for (int i = 0; i < count; i++)
                 {
-                    dataOffset = _pos + HeaderBytes;
-                    fs.Write(header);
-                    if (flags == 1) fs.Write(scratch!, 0, stored);
-                    else fs.Write(job.Buffer, 0, job.Length);
-                    _index.Add(new FrameSpoolList.Entry(dataOffset, job.TimeMs, job.W, job.H, job.Length));
-                    _pos = dataOffset + stored;
-                }
-                ReturnBuffer(job.Buffer);
-                written++;
-
-                if (!_diskLowFired && --_spaceCheckIn <= 0)
-                {
-                    _spaceCheckIn = 30;
-                    long free = FreeBytesFor(Path);
-                    if (free >= 0 && free < MinFreeBytes)
+                    var job = batch[i];
+                    batch[i] = default;
+                    int packed = storedSizes[i];
+                    int stored = packed == 0 ? job.Length : packed;
+                    int flags = packed == 0 ? 0 : 1;
+                    var fs = _fs ?? throw new ObjectDisposedException(nameof(FrameSpool));
+                    BinaryPrimitives.WriteInt32LittleEndian(header[0..4], job.W);
+                    BinaryPrimitives.WriteInt32LittleEndian(header[4..8], job.H);
+                    BinaryPrimitives.WriteDoubleLittleEndian(header[8..16], job.TimeMs);
+                    BinaryPrimitives.WriteInt32LittleEndian(header[16..20], job.Length);
+                    BinaryPrimitives.WriteInt32LittleEndian(header[20..24], stored);
+                    BinaryPrimitives.WriteInt32LittleEndian(header[24..28], flags);
+                    long dataOffset;
+                    lock (_gate)
                     {
-                        _diskLowFired = true;
-                        DiskLow?.Invoke(free);
+                        dataOffset = _pos + HeaderBytes;
+                        fs.Write(header);
+                        if (flags == 1) fs.Write(scratch[i], 0, stored);
+                        else fs.Write(job.Buffer, 0, job.Length);
+                        _index.Add(new FrameSpoolList.Entry(dataOffset, job.TimeMs, job.W, job.H, job.Length));
+                        _pos = dataOffset + stored;
+                    }
+                    ReturnBuffer(job.Buffer);
+
+                    if (!_diskLowFired && --_spaceCheckIn <= 0)
+                    {
+                        _spaceCheckIn = 30;
+                        long free = FreeBytesFor(Path);
+                        if (free >= 0 && free < MinFreeBytes)
+                        {
+                            _diskLowFired = true;
+                            DiskLow?.Invoke(free);
+                        }
                     }
                 }
             }

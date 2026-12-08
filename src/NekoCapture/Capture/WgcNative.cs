@@ -50,7 +50,7 @@ internal static partial class WgcNative
         [In] uint[] featureLevels, uint featureLevelCount, uint sdkVersion,
         out IntPtr device, out uint featureLevel, IntPtr immediateContext);
 
-    private enum D3DDriverType { Hardware = 1, Warp = 5 }
+    private enum D3DDriverType { Unknown = 0, Hardware = 1, Warp = 5 }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int QueryIfaceDelegate(IntPtr self, ref Guid riid, out IntPtr ppv);
@@ -72,14 +72,31 @@ internal static partial class WgcNative
     /// <returns>IDirect3DDevice 的 IUnknown 指针，引用计数已加，调用方负责 <c>Marshal.Release</c>。
     /// 硬件适配器建不出来时退 WARP；两者都失败抛 <see cref="COMException"/>，调用方据此回退 GDI。</returns>
     public static IntPtr CreateDirect3DDevice(out bool hardware)
+        => CreateDirect3DDevice(IntPtr.Zero, out hardware);
+
+    /// <summary>优先使用负责目标显示器输出的适配器，减少跨 GPU 传输。</summary>
+    /// <param name="monitor">目标显示器句柄，未知时传零。</param>
+    /// <param name="hardware">是否使用硬件设备。</param>
+    /// <returns>调用方持有的 WinRT D3D11 设备引用。</returns>
+    internal static IntPtr CreateDirect3DDeviceForDisplay(IntPtr monitor, out bool hardware)
+    {
+        var adapter = monitor == IntPtr.Zero ? IntPtr.Zero : FindOutputAdapter(monitor);
+        try { return CreateDirect3DDevice(adapter, out hardware); }
+        finally { if (adapter != IntPtr.Zero) Marshal.Release(adapter); }
+    }
+
+    private static IntPtr CreateDirect3DDevice(IntPtr adapter, out bool hardware)
     {
         const uint sdkVersion = 7;
         const uint bgraSupport = 0x20;
         uint[] levels = [0xB100 /* FL_11_1 */, 0xB000 /* FL_11_0 */];
         int hr = 0;
-        foreach (var driver in new[] { D3DDriverType.Hardware, D3DDriverType.Warp })
+        ReadOnlySpan<D3DDriverType> drivers = adapter == IntPtr.Zero
+            ? [D3DDriverType.Hardware, D3DDriverType.Warp]
+            : [D3DDriverType.Unknown, D3DDriverType.Hardware, D3DDriverType.Warp];
+        foreach (var driver in drivers)
         {
-            hr = D3D11CreateDevice(IntPtr.Zero, driver, IntPtr.Zero, bgraSupport,
+            hr = D3D11CreateDevice(driver == D3DDriverType.Unknown ? adapter : IntPtr.Zero, driver, IntPtr.Zero, bgraSupport,
                 levels, (uint)levels.Length, sdkVersion, out var device, out var featureLevel, IntPtr.Zero);
             if (hr < 0)
             {
@@ -92,8 +109,9 @@ internal static partial class WgcNative
                 try
                 {
                     Marshal.ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi, out var graphicsDevice));
-                    hardware = driver == D3DDriverType.Hardware;
-                    Core.Trace.Log($"wgc d3d driver={driver} feature=0x{featureLevel:X4}");
+                    hardware = driver != D3DDriverType.Warp;
+                    string deviceKind = driver == D3DDriverType.Unknown ? "DisplayAdapter" : driver.ToString();
+                    Core.Trace.Log($"wgc d3d driver={deviceKind} feature=0x{featureLevel:X4}");
                     return graphicsDevice;
                 }
                 finally { Marshal.Release(dxgi); }

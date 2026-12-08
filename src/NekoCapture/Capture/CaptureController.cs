@@ -185,12 +185,11 @@ public sealed partial class CaptureController : IDisposable
         CaptureToast.DismissCurrent();
         HideOutline();
         long tGrab = Environment.TickCount64;
-        // 4K 全屏 BitBlt 在界面线程上要 30–50 ms；放到独立线程后，同一段时间还能并行复用窗口。
-        // 位图转换也在后台做：33 MB 的 BitmapSource 不能在 Show 前再占用界面线程。
+        // 取帧和位图转换都放到后台，避免整屏像素处理阻塞界面线程。
         var grab = _settings.Current.FreezeOnSelect
             ? Task.Factory.StartNew(() =>
                 {
-                    var frame = LiveCapture.Grab(monitor.Bounds);
+                    var frame = DesktopSnapshot.Grab(monitor);
                     System.Windows.Media.Imaging.BitmapSource? image = null;
                     if (frame != null) try { image = BgraImage.ToSource(frame); } catch { }
                     return (frame, image);

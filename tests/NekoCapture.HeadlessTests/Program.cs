@@ -40,6 +40,7 @@ static partial class Program
             ("update-delta", TestUpdateDelta),
             ("guide-layout", TestGuideLayout),
             ("picker-startup", TestPickerStartup),
+            ("picker-hdr-snapshot", TestPickerHdrSnapshot),
             ("picker-border-drag", TestPickerBorderDrag),
         };
         if (args is ["--list"])
