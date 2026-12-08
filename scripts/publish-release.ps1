@@ -130,12 +130,16 @@ foreach ($v in $variants) {
     foreach ($name in @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')) {
         Copy-Item -LiteralPath (Join-Path $runtimePackage[0] $name) -Destination $runtimeNotices
     }
-    $rawSize = (Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum).Sum
-    Write-Host ("  发布目录 {0:N1} MB / {1} 个文件" -f ($rawSize / 1MB), @(Get-ChildItem $stage -Recurse -File).Count)
-
     Step '发布配置升级程序'
     $upgrade = dotnet publish src/ConfigUpgrade/ConfigUpgrade.csproj -c Release -r win-x64 --self-contained $v.SelfContained -p:Platform=x64 -o $stage -v q --nologo 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "配置升级程序发布失败: $upgrade" }
+
+    # 调试符号留在构建产物中，运行载荷及对应增量只跟踪实际安装文件。
+    Get-ChildItem -LiteralPath $stage -Recurse -File -Filter '*.pdb' |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+    $runtimeFiles = @(Get-ChildItem -LiteralPath $stage -Recurse -File)
+    $rawSize = ($runtimeFiles | Measure-Object Length -Sum).Sum
+    Write-Host ("  发布目录 {0:N1} MB / {1} 个文件" -f ($rawSize / 1MB), $runtimeFiles.Count)
 
     if ($v.Key -eq 'fd') {
         # 框架依赖形态是发行主体：载荷内嵌进引导器，用户只下一个 exe

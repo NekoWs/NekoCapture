@@ -22,6 +22,8 @@ dotnet run --project tests/NekoCapture.HeadlessTests --no-build
 
 从解决方案构建后，界面复测使用 `src/NekoCapture/bin/x64/Debug/net8.0-windows10.0.19041.0/NekoCapture.exe`。启动时传入 `--settings --page selection` 可打开「选区与吸附」。
 
+如果已安装实例占用仓库中的构建目录，构建时添加 `--artifacts-path test-out/dev-artifacts`，并从 `test-out/dev-artifacts/bin` 启动程序或无窗口测试。共用输出目录时，开发构建可能覆盖增量更新所需的发行基线。
+
 ## 代码入口
 
 | 任务 | 从这里读 |
