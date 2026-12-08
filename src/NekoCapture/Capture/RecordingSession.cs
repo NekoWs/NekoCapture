@@ -25,7 +25,7 @@ internal sealed class RecordingSession : IDisposable
     {
         _selection = selection; _monitor = monitor; _fps = fps;
         _faulted = faulted;
-        var spool = _spool = new FrameSpool(null, fps);
+        var spool = _spool = new FrameSpool(null, fps, (long)selection.Bounds.W * selection.Bounds.H * 4);
         _live = new LiveCapture(spool);
         spool.DiskLow += _ => faulted();
         _live.Faulted += _ => faulted();

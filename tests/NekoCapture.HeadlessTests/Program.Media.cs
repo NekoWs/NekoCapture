@@ -30,6 +30,19 @@ static partial class Program
         var expected = source[0].Bgra.Concat(Enumerable.Repeat(source[1].Bgra, 3).SelectMany(frame => frame))
             .Concat(source[2].Bgra);
         Require(feed.ToArray().SequenceEqual(expected), "Rawvideo fallback must repeat the correct pixels.");
+        using (var variable = new MemoryStream())
+        {
+            var input = new TimestampedVideoInput(variable, 30);
+            input.WriteHeader(2, 2);
+            long header = variable.Length;
+            VideoEncoder.Feed(source, variable, null, 16, null, default, timestamped: input);
+            var bytes = variable.ToArray();
+            const int blockSize = 35 + 16;
+            Require(bytes.Length == header + source.Length * blockSize &&
+                BinaryPrimitives.ReadUInt64BigEndian(bytes.AsSpan((int)header + blockSize + 14)) == 330 &&
+                BinaryPrimitives.ReadUInt64BigEndian(bytes.AsSpan((int)header + 2 * blockSize + 14)) == 1340,
+                "Timestamped input must keep one frame per capture and retain its original time.");
+        }
         Require(VideoFrameTimeline.Create(new[] { source[0], source[1] }, 30) == null, "Regular cadence needs no mapping.");
         Require(VideoFrameTimeline.Create(new[] { source[0], Frame(2, 2, 101), source[1] }, 30)?.Select(run => run.SourceIndex)
             .SequenceEqual(new[] { 1, 2 }) == true, "A frame that arrives in an occupied slot must replace that slot.");
@@ -107,6 +120,76 @@ static partial class Program
             Require(frame is { W: width, H: height } && frame.TimeMs == i * 8 && frame.Bgra.All(pixel => pixel == i),
                 $"Frame {i} changed during direct buffer transfer.");
         }
+
+        TestRecordingDifferences();
+        TestLegacyFrameStore();
+    }
+
+    static void TestRecordingDifferences()
+    {
+        const int width = 257, height = 65;
+        var basePixels = new byte[width * height * 4];
+        new Random(42).NextBytes(basePixels);
+        byte[] Difference(int pos)
+        {
+            var pixels = (byte[])basePixels.Clone();
+            pixels[pos] ^= 73;
+            return pixels;
+        }
+
+        var firstChange = Difference(15);
+        var secondChange = Difference(197);
+        var samples = new[] { basePixels, firstChange, basePixels, secondChange, firstChange };
+        double[] timestamps = [0, 20, 40, 280, 305];
+        string path = Path.Combine(_output, "recording-deltas.fcf");
+        using var spool = new FrameSpool(path, 50, basePixels.Length);
+        for (int i = 0; i < samples.Length; i++)
+            spool.Add(new CapturedFrame { W = width, H = height, Bgra = samples[i], TimeMs = timestamps[i] });
+        using var frames = spool.OpenReader();
+        Require(frames.Format == 3 && frames.Meta(0).Offset == frames.Meta(2).Offset &&
+            frames.Meta(2).TimeMs == 40 && spool.BytesWritten < 3L * basePixels.Length,
+            "The frame store must keep timestamps when sharing pixel data and compress sparse differences.");
+        using var early = frames.Slice(1, 1);
+        using var late = frames.Slice(4, 1);
+        frames.Dispose();
+        Parallel.For(0, 6, i =>
+        {
+            var slice = i % 2 == 0 ? late : early;
+            var pixels = new byte[basePixels.Length];
+            Require(slice.TryReadInto(0, pixels, pixels.Length) && pixels.AsSpan().SequenceEqual(firstChange),
+                "Either slice must read exact pixels even when the reference is outside the slice.");
+        });
+    }
+
+    static void TestLegacyFrameStore()
+    {
+        var frame = Frame(64, 64, 0, 21);
+        byte[] packed = new byte[frame.Bgra.Length];
+        Require(System.IO.Compression.BrotliEncoder.TryCompress(frame.Bgra, packed, out int stored),
+            "Legacy fixture compression failed.");
+        string path = Path.Combine(_output, "legacy-brotli.fcf");
+        FrameSpoolList.Entry WriteFrame(BinaryWriter output, double time, int format, byte[] bytes, int length)
+        {
+            output.Write(frame.W);
+            output.Write(frame.H);
+            output.Write(time);
+            output.Write(frame.Bgra.Length);
+            output.Write(length);
+            output.Write(format);
+            long offset = output.BaseStream.Position;
+            output.Write(bytes, 0, length);
+            return new FrameSpoolList.Entry(offset, time, frame.W, frame.H, frame.Bgra.Length);
+        }
+
+        FrameSpoolList.Entry[] index;
+        using (var output = new BinaryWriter(File.Create(path)))
+        {
+            output.Write("FCF2"u8);
+            index = [WriteFrame(output, 0, 0, frame.Bgra, frame.Bgra.Length), WriteFrame(output, 40, 1, packed, stored)];
+        }
+        using var old = new FrameSpoolList(path, index);
+        Require(old.Format == 2 && FrameSpool.CanReadVersion(2) && old.All(f => f.Bgra.AsSpan().SequenceEqual(frame.Bgra)),
+            "Existing raw and Brotli recordings must still open after upgrading.");
     }
 
     sealed class FrameProgress : IProgress<int>

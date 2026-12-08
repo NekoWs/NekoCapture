@@ -7,7 +7,7 @@ namespace NekoCapture.Encoding;
 internal sealed class TimestampedVideoInput(Stream output, double fps)
 {
     private const int TicksPerSecond = 10_000;
-    private long _position;
+    private long _lastTick = -1;
 
     /// <summary>写入流头，声明唯一的视频轨和输入像素布局。</summary>
     /// <param name="width">像素宽度。</param>
@@ -38,10 +38,10 @@ internal sealed class TimestampedVideoInput(Stream output, double fps)
         }));
     }
 
-    /// <summary>写入一张源帧。空余帧位通过下一张源帧的时间戳表示。</summary>
+    /// <summary>写入一张源帧，保留相对首帧的实际采集时间。</summary>
     /// <param name="pixels">紧凑 BGRA 像素。</param>
-    /// <param name="repeat">到下一张源帧之间占用的输出帧位。</param>
-    internal void WriteFrame(ReadOnlySpan<byte> pixels, int repeat)
+    /// <param name="timeMs">相对首帧的毫秒时间戳。</param>
+    internal void WriteFrame(ReadOnlySpan<byte> pixels, double timeMs)
     {
         // 每个 Cluster 含一张关键帧。用固定宽度写元素长度和时间戳，避免逐帧分配或复制像素。
         Span<byte> header = stackalloc byte[35];
@@ -50,13 +50,14 @@ internal sealed class TimestampedVideoInput(Stream output, double fps)
         BinaryPrimitives.WriteUInt64BigEndian(header[4..], sizeMarker | ((ulong)pixels.Length + 23));
         header[12] = 0xE7;
         header[13] = 0x88;
-        BinaryPrimitives.WriteUInt64BigEndian(header[14..], (ulong)Math.Round(_position * TicksPerSecond / fps));
+        long timestamp = Math.Max(_lastTick + 1, (long)Math.Round(timeMs * TicksPerSecond / 1000));
+        BinaryPrimitives.WriteUInt64BigEndian(header[14..], (ulong)timestamp);
         header[22] = 0xA3;
         BinaryPrimitives.WriteUInt64BigEndian(header[23..], sizeMarker | ((ulong)pixels.Length + 4));
         BinaryPrimitives.WriteUInt32BigEndian(header[31..], 0x81000080); // 轨道 1，零相对时间，关键帧
         output.Write(header);
         output.Write(pixels);
-        _position += repeat;
+        _lastTick = timestamp;
     }
 
     private static void WriteMaster(Stream stream, uint id, Action<MemoryStream> write)

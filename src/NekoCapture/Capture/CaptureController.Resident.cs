@@ -25,8 +25,7 @@ public sealed partial class CaptureController
         RestoreResidentSession();
     }
 
-    /// <summary>最近产物仍引用的临时文件，过期清理必须保留。只认当前帧仓格式：旧格式的录制读不出来，
-    /// 不该再为它挡住清理。</summary>
+    /// <summary>最近产物仍引用且能够读取的临时文件，过期清理必须保留。</summary>
     /// <returns>静图、录制与滚动截图缓存路径。</returns>
     /// <exception cref="System.IO.IOException">常驻会话文件读不出来：调用方应跳过本轮清理，
     /// 否则会按「没有保留文件」误删最近一次录制。</exception>
@@ -39,7 +38,7 @@ public sealed partial class CaptureController
             files.Add(still.Path);
             if (still.HasHdr) files.Add(still.Path + ".hdr");
         }
-        if (session.Video is { Path.Length: > 0 } video && video.Format == FrameSpool.FormatVersion) files.Add(video.Path);
+        if (session.Video is { Path.Length: > 0 } video && FrameSpool.CanReadVersion(video.Format)) files.Add(video.Path);
         if (session.Scroll is { Path.Length: > 0 } scroll) files.Add(scroll.Path);
         return files.ToArray();
     }
@@ -74,8 +73,7 @@ public sealed partial class CaptureController
                 _lastStill.Restore(() => LoadStill(still.Path, still.HasHdr), still.Region, still.Device, still.WindowCapture);
             if (session.Video is { } video && File.Exists(video.Path))
             {
-                // 旧代帧仓（无逐帧压缩头）偏移对不上：丢掉这条录制，别把错误偏移读成像素。
-                if (video.Format != FrameSpool.FormatVersion) Trace.Log("resident session: drop legacy video spool");
+                if (!FrameSpool.CanReadVersion(video.Format)) Trace.Log("resident session: unsupported video spool");
                 else
                 {
                     try
@@ -137,7 +135,7 @@ public sealed partial class CaptureController
                         foreach (var item in video.Frames) spool.Add(item);
                         retained = spool.OpenReader();
                     }
-                    session.Video = new VideoSession { Path = retained.Path, Format = FrameSpool.FormatVersion,
+                    session.Video = new VideoSession { Path = retained.Path, Format = retained.Format,
                         Index = retained.ExportIndex(), Region = video.Region,
                         MonitorBounds = video.MonitorBounds, Device = video.MonitorDevice, Fps = video.Fps, Dropped = video.DroppedFrames };
                 }

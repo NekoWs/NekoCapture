@@ -16,7 +16,7 @@ namespace NekoCapture.Capture;
 /// </summary>
 public sealed class WgcLiveCapture : IDisposable
 {
-    private const int ReadbackDepth = 3;
+    private const int ReadbackDepth = 4;
     private const int PoolDepth = ReadbackDepth + 2;
 
     /// <summary>约每 1000/fps 毫秒一帧（帧到达节流）。</summary>
@@ -43,6 +43,8 @@ public sealed class WgcLiveCapture : IDisposable
     private CaptureRun? _run;
     private double _startQpcMs;
     private WgcNative.Readback? _readback;
+    private WgcNative.Readback.HdrRecording? _hdr;
+    private DirectXPixelFormat _sourceFormat;
 
     /// <summary>创建向公开取帧事件交付的 WGC 捕获。</summary>
     public WgcLiveCapture() { }
@@ -192,8 +194,21 @@ public sealed class WgcLiveCapture : IDisposable
         var insp = new WinRT.IInspectable(WinRT.ComWrappersSupport.GetObjectReferenceForInterface(_deviceAbi));
         _device = WinRT.CastExtensions.As<Windows.Graphics.DirectX.Direct3D11.IDirect3DDevice>(insp);
         _poolSize = _item.Size;
+        _sourceFormat = DirectXPixelFormat.B8G8R8A8UIntNormalized;
+        if (_spool != null && hardware && DisplayHdr.GetSdrWhiteScale(refreshDevice) is { } white)
+        {
+            try
+            {
+                _hdr = new WgcNative.Readback.HdrRecording(_readback, white,
+                    _windowMode ? _poolSize.Width : _region.W,
+                    _windowMode ? _poolSize.Height : _region.H, _windowMode);
+                _sourceFormat = DirectXPixelFormat.R16G16B16A16Float;
+                Trace.Log($"wgc HDR tone map white={white:0.###}");
+            }
+            catch (Exception error) { Trace.Log($"wgc HDR tone map unavailable: {error.Message}"); }
+        }
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-            _device, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolDepth, _poolSize);
+            _device, _sourceFormat, PoolDepth, _poolSize);
         _session = _pool.CreateCaptureSession(_item);
         try { _session.IsCursorCaptureEnabled = _includeCursor; } catch { }
         TrySuppressSystemBorder();
@@ -238,44 +253,26 @@ public sealed class WgcLiveCapture : IDisposable
             _session!.StartCapture();
             run.Initialized.TrySetResult(null);
             SizeInt32? resize = null;
+            bool frameSignaled = false;
 
             while (!run.Stopping)
             {
+                if (pending.TryPeek(out var ready) && ready.Ready.WaitOne(0))
+                {
+                    pending.Dequeue();
+                    ReadCompletedFrame(ready);
+                    available.Enqueue(ready);
+                    continue;
+                }
                 if (resize is { } newSize && pending.Count == 0)
                 {
                     RecreatePool(newSize);
                     resize = null;
                 }
-                if (pending.TryPeek(out var oldest))
+                // 暂存纹理繁忙时先让帧留在系统帧池，避免取出后立即丢弃。
+                if (resize is null && available.Count > 0 && _pool.TryGetNextFrame() is { } frame)
                 {
-                    waitHandles[0] = oldest.Ready;
-                    if (WaitHandle.WaitAny(waitHandles) == 0)
-                    {
-                        pending.Dequeue();
-                        ReadCompletedFrame(oldest);
-                        available.Enqueue(oldest);
-                        continue;
-                    }
-                }
-                else run.Wake.WaitOne();
-
-                if (run.Stopping) break;
-                if (resize is not null) continue;
-                // 唤醒可合并，按帧池容量排空一批，之后继续处理已完成的回读。
-                for (int i = 0; i < PoolDepth && !run.Stopping; i++)
-                {
-                    if (pending.TryPeek(out var ready) && ready.Ready.WaitOne(0))
-                    {
-                        pending.Dequeue();
-                        ReadCompletedFrame(ready);
-                        available.Enqueue(ready);
-                    }
-                    var frame = _pool.TryGetNextFrame();
-                    if (frame is null)
-                    {
-                        if (i == 0) Interlocked.Increment(ref _frameLost);
-                        break;
-                    }
+                    frameSignaled = false;
                     bool retained = false;
                     try
                     {
@@ -286,8 +283,25 @@ public sealed class WgcLiveCapture : IDisposable
                     {
                         if (!retained) frame.Dispose();
                     }
-                    if (resize is not null) break;
+                    continue;
                 }
+
+                if (frameSignaled && resize is null && available.Count > 0)
+                    Interlocked.Increment(ref _frameLost);
+                frameSignaled = false;
+
+                if (pending.TryPeek(out var oldest))
+                {
+                    waitHandles[0] = oldest.Ready;
+                    if (WaitHandle.WaitAny(waitHandles) == 0)
+                    {
+                        pending.Dequeue();
+                        ReadCompletedFrame(oldest);
+                        available.Enqueue(oldest);
+                    }
+                    else frameSignaled = true;
+                }
+                else frameSignaled = run.Wake.WaitOne();
             }
 
             DrainPendingFrames(pending);
@@ -349,15 +363,12 @@ public sealed class WgcLiveCapture : IDisposable
         double captureMs = Math.Max(0, frame.SystemRelativeTime.TotalMilliseconds - _startQpcMs);
         if (!FpsThrottle.ShouldKeep(captureMs, _intervalMs, _keepAll, ref _dueMs))
             return resized;
-        if (!available.TryDequeue(out var slot))
-        {
-            Interlocked.Increment(ref _readbackDropped);
-            return resized;
-        }
-
-        slot.EnsureTexture(_readback!, crop.W, crop.H);
+        var slot = available.Dequeue();
+        // HDR 着色器在 RGBA8 UAV 中按 BGRA 字节顺序写入，将相同格式的暂存纹理交给 CPU。
+        slot.EnsureTexture(_readback!, crop.W, crop.H, _hdr == null ? 87u : 28u);
         slot.TimeMs = captureMs;
-        _readback!.QueueCopy(frame.Surface, slot.Texture, crop, slot.Ready);
+        if (_hdr is { } hdr) hdr.QueueCopy(frame.Surface, slot.Texture, crop, slot.Ready);
+        else _readback!.QueueCopy(frame.Surface, slot.Texture, crop, slot.Ready);
         slot.NotificationPending = true;
         // 在 GPU 完成裁剪前保留源帧，防止帧池重新使用其表面。
         slot.Source = frame;
@@ -467,11 +478,11 @@ public sealed class WgcLiveCapture : IDisposable
             source?.Dispose();
         }
 
-        public void EnsureTexture(WgcNative.Readback device, int width, int height)
+        public void EnsureTexture(WgcNative.Readback device, int width, int height, uint format)
         {
             if (Texture != IntPtr.Zero && Width == width && Height == height) return;
             var previous = Texture;
-            Texture = device.CreateStaging(width, height);
+            Texture = device.CreateStaging(width, height, format);
             if (previous != IntPtr.Zero) Marshal.Release(previous);
             Width = width;
             Height = height;
@@ -547,7 +558,7 @@ public sealed class WgcLiveCapture : IDisposable
     {
         try
         {
-            _pool?.Recreate(_device, DirectXPixelFormat.B8G8R8A8UIntNormalized, PoolDepth, size);
+            _pool?.Recreate(_device, _sourceFormat, PoolDepth, size);
             _poolSize = size;
             Trace.Log($"wgc window pool={size.Width}x{size.Height} canvas={_canvasW}x{_canvasH}");
         }
@@ -613,6 +624,8 @@ public sealed class WgcLiveCapture : IDisposable
         _pool = null;
         _item = null;
         _device = null;
+        _hdr?.Dispose();
+        _hdr = null;
         _readback?.Dispose();
         _readback = null;
         if (_deviceAbi != IntPtr.Zero)

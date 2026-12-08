@@ -46,7 +46,7 @@ for format in ${FORMATS:-mp4 webm}; do
         --disable-autodetect --disable-everything --disable-network --disable-doc --disable-debug \
         --disable-ffplay --disable-ffprobe --disable-avdevice --disable-shared --enable-static \
         --enable-ffmpeg --enable-gpl --enable-version3 --enable-small \
-        --enable-protocol=file,pipe --enable-demuxer=rawvideo --enable-decoder=rawvideo \
+        --enable-protocol=file,pipe --enable-demuxer=rawvideo,matroska --enable-decoder=rawvideo \
         --enable-filter=scale,format --enable-swscale --extra-ldflags=-static "${extra[@]}"
     make -j"$jobs" ffmpeg.exe
     "$STRIP" ffmpeg.exe

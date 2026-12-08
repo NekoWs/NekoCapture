@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO;
-using System.IO.Compression;
 using NekoCapture.Core;
 
 namespace NekoCapture.Capture;
@@ -13,11 +12,16 @@ namespace NekoCapture.Capture;
 /// </summary>
 public sealed class FrameSpool : IDisposable
 {
-    /// <summary>帧仓文件魔数：本代布局（逐帧头 + 可选 Brotli 数据）的识别标记。</summary>
-    internal static ReadOnlySpan<byte> Magic => "FCF2"u8;
+    /// <summary>区分支持 LZ4 差分的帧仓与旧帧仓。</summary>
+    internal static ReadOnlySpan<byte> Magic => "FCF3"u8;
 
-    /// <summary>帧仓布局版本，写进常驻会话；读会话时版本不符就整条丢弃。</summary>
-    internal const int FormatVersion = 2;
+    /// <summary>新写入的帧仓布局版本。</summary>
+    internal const int FormatVersion = 3;
+
+    /// <summary>判断归档或常驻会话引用的帧仓能否读取。</summary>
+    /// <param name="version">元数据记录的布局版本。</param>
+    /// <returns>当前或兼容的旧版时为 true。</returns>
+    internal static bool CanReadVersion(int version) => version is 2 or FormatVersion;
 
     /// <summary>每帧头字节数：w、h、时间戳、原始字节数、落盘字节数、压缩标志。</summary>
     internal const int HeaderBytes = 28;
@@ -25,18 +29,16 @@ public sealed class FrameSpool : IDisposable
     /// <summary>压缩收益门槛的分母：落盘字节数至少比原始少 1/32 才用压缩版本。</summary>
     private const int MinSavingDivisor = 32;
 
-    // 遇到不可压缩的画面时跳过若干帧，再试一次。
-    private const int CompressionSkipFrames = 30;
-    private const int CompressionSkipCap = 600;
-    private const int ParallelCompressionThreshold = 8 << 20;
-    private const int QueueDepth = 4;
+    private const int ParallelCompressionThreshold = 4 << 20;
+    private const int QueueByteBudget = 256 << 20;
+    private const int KeyFrameIntervalMs = 250;
 
     private readonly int _fps;
     private readonly object _gate = new();
     private readonly object _poolGate = new();
     private readonly Stack<byte[]> _freeBuffers = new();
     private readonly List<FrameSpoolList.Entry> _index = new();
-    private readonly BlockingCollection<Job> _queue = new(QueueDepth);
+    private readonly BlockingCollection<Job> _queue;
     private readonly Thread _writer;
     private FileStream? _fs;
     private long _pos;
@@ -64,13 +66,17 @@ public sealed class FrameSpool : IDisposable
     /// <summary>使用录制目标帧率安排后台压缩。</summary>
     /// <param name="path">暂存文件路径；为空时自动选址。</param>
     /// <param name="fps">录制目标帧率；未知时使用测得的帧间隔。</param>
-    internal FrameSpool(string? path, int fps)
+    /// <param name="frameBytes">预计每帧像素字节数，用于限定待写缓冲容量。</param>
+    internal FrameSpool(string? path, int fps, long frameBytes = 0)
     {
         _fps = fps;
+        int capacity = frameBytes > 0 ? (int)Math.Clamp(QueueByteBudget / frameBytes, 2, 24) : 4;
+        _queue = new(capacity);
         Path = path ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NekoCapture",
             $"spool-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.fcf");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-        _fs = new FileStream(Path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 1 << 21);
+        _fs = new FileStream(Path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 1 << 18,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
         _fs.Write(Magic);
         _pos = Magic.Length;
         _writer = new Thread(WriteLoop) { IsBackground = true, Name = "Frame spool" };
@@ -103,7 +109,7 @@ public sealed class FrameSpool : IDisposable
     internal void AddOwned(CapturedFrame frame) => Enqueue(frame.Bgra, frame.W, frame.H, frame.TimeMs);
 
     /// <summary>当前是否有空间接收一帧，可用于提前跳过 GPU 回读。</summary>
-    internal bool CanQueueFrame => AcceptingFrames && _queue.Count < QueueDepth;
+    internal bool CanQueueFrame => AcceptingFrames && _queue.Count < _queue.BoundedCapacity;
 
     /// <summary>尝试移交录制像素而不阻塞采集线程。拒绝时也会回收缓冲。</summary>
     /// <param name="frame">填充完成的池化帧。</param>
@@ -210,99 +216,59 @@ public sealed class FrameSpool : IDisposable
     {
         lock (_poolGate)
         {
-            if (AcceptingFrames && _freeBuffers.Count < QueueDepth + 1) _freeBuffers.Push(buffer);
+            if (AcceptingFrames && _freeBuffers.Count < _queue.BoundedCapacity + 1) _freeBuffers.Push(buffer);
         }
     }
 
     /// <summary>后台写线程按批压缩并按捕获顺序落盘。写入失败时通知会话收尾。</summary>
     private void WriteLoop()
     {
-        const int MaxWorkers = 3;
-        int workers = _fps >= 60 ? Math.Clamp(Environment.ProcessorCount / 3, 1, MaxWorkers) : 1;
-        int quality = _fps > 0 ? 0 : 1;
-        var batch = new Job[workers];
+        int workers = _fps > 0 ? Math.Clamp(Environment.ProcessorCount / 4, 1, 3) : 1;
+        var batches = new[] { new WriteBatch(workers), new WriteBatch(workers) };
         var scratch = new byte[workers][];
-        var storedSizes = new int[workers];
-        int skipCompression = 0, backoff = CompressionSkipFrames;
-        Span<byte> header = stackalloc byte[HeaderBytes];
-
-        void Prepare(int index)
-        {
-            var job = batch[index];
-            int capacity = job.Length - job.Length / MinSavingDivisor;
-            if (scratch[index] == null || scratch[index].Length < capacity)
-                scratch[index] = GC.AllocateUninitializedArray<byte>(capacity);
-            if (BrotliEncoder.TryCompress(job.Buffer, scratch[index].AsSpan(0, capacity), out int packed, quality, 22)
-                && packed < capacity)
-                storedSizes[index] = packed;
-        }
+        Array.Fill(scratch, Array.Empty<byte>());
+        int nextBatch = 0;
+        Task? writing = null;
+        Job reference = default;
+        long referenceOffset = 0;
+        int referenceSize = 0;
+        int independent = 0, deltas = 0, reused = 0;
 
         try
         {
             foreach (var first in _queue.GetConsumingEnumerable())
             {
                 if (_abandoned) continue;
+                var prepared = batches[nextBatch];
+                var batch = prepared.Jobs;
+                var buffers = prepared.Compression;
                 batch[0] = first;
+                bool useReference = _fps > 0 && referenceOffset != 0 && first.W == reference.W && first.H == reference.H
+                    && first.TimeMs - reference.TimeMs < KeyFrameIntervalMs;
                 int count = 1;
-                if (first.Length >= ParallelCompressionThreshold)
+                if (useReference && first.Length >= ParallelCompressionThreshold)
                     while (count < batch.Length && _queue.TryTake(out batch[count]))
                         count++;
 
-                Array.Clear(storedSizes, 0, count);
-                if (skipCompression > 0)
-                    skipCompression = Math.Max(0, skipCompression - count);
+                if (count == 1)
+                    buffers[0].Prepare(first, useReference ? reference : default, referenceSize, ref scratch[0]);
                 else
-                {
-                    if (count == 1) Prepare(0);
-                    else Parallel.For(0, count, Prepare);
-                    bool saved = false;
-                    for (int i = 0; i < count; i++) saved |= storedSizes[i] > 0;
-                    if (saved) backoff = CompressionSkipFrames;
-                    else
-                    {
-                        skipCompression = backoff;
-                        backoff = Math.Min(backoff * 2, CompressionSkipCap);
-                    }
-                }
+                    Parallel.For(0, count, i => buffers[i].Prepare(batch[i], reference, referenceSize, ref scratch[i]));
 
-                for (int i = 0; i < count; i++)
+                // 压缩当前批时上一批可继续落盘。磁盘写入仍串行，偏移和索引按捕获顺序提交。
+                writing?.GetAwaiter().GetResult();
+                bool startsGroup = !useReference && _fps > 0;
+                if (startsGroup)
                 {
-                    var job = batch[i];
-                    batch[i] = default;
-                    int packed = storedSizes[i];
-                    int stored = packed == 0 ? job.Length : packed;
-                    int flags = packed == 0 ? 0 : 1;
-                    var fs = _fs ?? throw new ObjectDisposedException(nameof(FrameSpool));
-                    BinaryPrimitives.WriteInt32LittleEndian(header[0..4], job.W);
-                    BinaryPrimitives.WriteInt32LittleEndian(header[4..8], job.H);
-                    BinaryPrimitives.WriteDoubleLittleEndian(header[8..16], job.TimeMs);
-                    BinaryPrimitives.WriteInt32LittleEndian(header[16..20], job.Length);
-                    BinaryPrimitives.WriteInt32LittleEndian(header[20..24], stored);
-                    BinaryPrimitives.WriteInt32LittleEndian(header[24..28], flags);
-                    long dataOffset;
-                    lock (_gate)
-                    {
-                        dataOffset = _pos + HeaderBytes;
-                        fs.Write(header);
-                        if (flags == 1) fs.Write(scratch[i], 0, stored);
-                        else fs.Write(job.Buffer, 0, job.Length);
-                        _index.Add(new FrameSpoolList.Entry(dataOffset, job.TimeMs, job.W, job.H, job.Length));
-                        _pos = dataOffset + stored;
-                    }
-                    ReturnBuffer(job.Buffer);
-
-                    if (!_diskLowFired && --_spaceCheckIn <= 0)
-                    {
-                        _spaceCheckIn = 30;
-                        long free = FreeBytesFor(Path);
-                        if (free >= 0 && free < MinFreeBytes)
-                        {
-                            _diskLowFired = true;
-                            DiskLow?.Invoke(free);
-                        }
-                    }
+                    if (referenceOffset != 0) ReturnBuffer(reference.Buffer);
+                    reference = first;
+                    referenceOffset = _pos + HeaderBytes;
+                    referenceSize = buffers[0].Length;
                 }
+                writing = WriteAsync(prepared, count, referenceOffset, startsGroup);
+                nextBatch = 1 - nextBatch;
             }
+            writing?.GetAwaiter().GetResult();
         }
         catch (Exception error)
         {
@@ -316,8 +282,38 @@ public sealed class FrameSpool : IDisposable
         }
         finally
         {
+            if (writing != null && !writing.IsCompleted)
+                try { writing.GetAwaiter().GetResult(); } catch (Exception error) { Trace.Log("frame spool pending write: " + error); }
+            if (_fps > 0) Trace.Log($"frame spool frames={independent}+{deltas}+{reused} bytes={BytesWritten}");
             _queue.CompleteAdding();
             while (_queue.TryTake(out _)) { }
+        }
+
+        async Task WriteAsync(WriteBatch prepared, int count, long anchor, bool keepFirst)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var job = prepared.Jobs[i];
+                var compressed = prepared.Compression[i];
+                await WriteJobAsync(job, compressed, anchor, prepared.Header).ConfigureAwait(false);
+                if (compressed.Reuse) reused++;
+                else if (compressed.Format is FrameSpoolCodec.Delta or FrameSpoolCodec.SparseDelta) deltas++;
+                else independent++;
+                if (!keepFirst || i != 0) ReturnBuffer(job.Buffer);
+                prepared.Jobs[i] = default;
+                compressed.ReleasePixels();
+
+                if (!_diskLowFired && --_spaceCheckIn <= 0)
+                {
+                    _spaceCheckIn = 30;
+                    long free = FreeBytesFor(Path);
+                    if (free >= 0 && free < MinFreeBytes)
+                    {
+                        _diskLowFired = true;
+                        DiskLow?.Invoke(free);
+                    }
+                }
+            }
         }
     }
 
@@ -351,201 +347,119 @@ public sealed class FrameSpool : IDisposable
         catch { }
     }
 
-    /// <summary>写线程的一帧任务：池化缓冲、有效字节数与帧元数据。</summary>
-    /// <param name="Buffer">待写入的池化像素，写线程负责归还。</param>
-    /// <param name="Length">像素字节数（W*H*4）。</param>
-    /// <param name="W">帧宽，物理像素。</param>
-    /// <param name="H">帧高，物理像素。</param>
-    /// <param name="TimeMs">相对捕获开始的毫秒时间戳。</param>
+    private async Task WriteJobAsync(Job job, CompressionBuffers compressed, long referenceOffset, byte[] header)
+    {
+        long dataOffset = referenceOffset;
+        if (!compressed.Reuse)
+        {
+            var fs = _fs ?? throw new ObjectDisposedException(nameof(FrameSpool));
+            BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0, 4), job.W);
+            BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(4, 4), job.H);
+            BinaryPrimitives.WriteDoubleLittleEndian(header.AsSpan(8, 8), job.TimeMs);
+            BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(16, 4), job.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(20, 4), compressed.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(24, 4), compressed.Format);
+            dataOffset = _pos + HeaderBytes;
+            await fs.WriteAsync(header).ConfigureAwait(false);
+            if (compressed.Format is FrameSpoolCodec.Delta or FrameSpoolCodec.SparseDelta)
+                BinaryPrimitives.WriteInt64LittleEndian(compressed.Bytes, referenceOffset);
+            await fs.WriteAsync(compressed.Bytes.AsMemory(0, compressed.Length)).ConfigureAwait(false);
+        }
+        lock (_gate)
+        {
+            _index.Add(new FrameSpoolList.Entry(dataOffset, job.TimeMs, job.W, job.H, job.Length));
+            if (!compressed.Reuse) _pos = dataOffset + compressed.Length;
+        }
+    }
+
+    private sealed class WriteBatch(int workers)
+    {
+        /// <summary>按捕获顺序排列的当前批像素。</summary>
+        public Job[] Jobs { get; } = new Job[workers];
+        /// <summary>当前批对应的压缩结果。</summary>
+        public CompressionBuffers[] Compression { get; } = Enumerable.Range(0, workers).Select(_ => new CompressionBuffers()).ToArray();
+        /// <summary>本批串行写入复用的帧头。</summary>
+        public byte[] Header { get; } = new byte[HeaderBytes];
+    }
+
+    private sealed class CompressionBuffers
+    {
+        private byte[] _packed = [];
+
+        /// <summary>本帧准备好的写入数据。</summary>
+        public byte[] Bytes { get; private set; } = [];
+        /// <summary>包含差分头的有效字节数。</summary>
+        public int Length { get; private set; }
+        /// <summary>帧头编码标记。</summary>
+        public int Format { get; private set; }
+        /// <summary>复用参考帧偏移，只登记时间戳。</summary>
+        public bool Reuse { get; private set; }
+
+        /// <summary>选择可逆的编码，必要时直接写入原始像素。</summary>
+        /// <param name="job">当前帧。</param>
+        /// <param name="reference">可用参考帧，默认值表示无参考。</param>
+        /// <param name="referenceSize">参考帧压缩后长度，用于限制差分大小。</param>
+        /// <param name="scratch">压缩线程独占、批次之间复用的差分像素缓冲。</param>
+        public void Prepare(Job job, Job reference, int referenceSize, ref byte[] scratch)
+        {
+            Reuse = false;
+            Bytes = job.Buffer;
+            Length = job.Length;
+            Format = FrameSpoolCodec.Raw;
+            bool comparable = reference.Buffer != null && reference.W == job.W && reference.H == job.H;
+            int capacity = job.Length - job.Length / MinSavingDivisor;
+            if (_packed.Length < capacity) _packed = GC.AllocateUninitializedArray<byte>(capacity);
+            // 上限略低于独立帧的常见大小；场景切换时退回独立压缩。
+            int limit = Math.Min(capacity, referenceSize - referenceSize / 8);
+            if (comparable && limit > sizeof(long))
+            {
+                Reuse = job.Buffer.AsSpan().SequenceEqual(reference.Buffer);
+                if (Reuse || TryPackDifference(job, reference, limit, ref scratch)) return;
+            }
+
+            int packed = FrameSpoolCodec.Pack(job.Buffer, _packed.AsSpan(0, capacity));
+            if (packed <= 0 || packed >= capacity) return;
+            Bytes = _packed;
+            Length = packed;
+            Format = FrameSpoolCodec.Lz4;
+        }
+
+        /// <summary>写入完成，释放对任务像素缓冲的引用。</summary>
+        public void ReleasePixels() => Bytes = [];
+
+        private bool TryPackDifference(Job job, Job reference, int limit, ref byte[] scratch)
+        {
+            bool sparse = FrameSpoolCodec.CanPackSparse;
+            int prefix = sparse ? FrameSpoolCodec.SparseHeaderBytes : sizeof(long);
+            if (limit <= prefix) return false;
+            int scratchLength = sparse ? (job.Length + 7) / 8 + job.Length / 2 + sizeof(ulong) : job.Length;
+            if (scratch.Length < scratchLength) scratch = GC.AllocateUninitializedArray<byte>(scratchLength);
+            var delta = scratch.AsSpan(0, scratchLength);
+            int deltaLength;
+            if (sparse)
+            {
+                deltaLength = FrameSpoolCodec.PackSparse(job.Buffer, reference.Buffer, delta);
+                if (deltaLength <= 0) return false;
+            }
+            else
+            {
+                FrameSpoolCodec.Xor(job.Buffer, reference.Buffer, delta);
+                deltaLength = job.Length;
+            }
+            var target = _packed.AsSpan(prefix, limit - prefix);
+            int packed = sparse ? FrameSpoolCodec.PackSparseBlocks(delta[..deltaLength], target)
+                : FrameSpoolCodec.Pack(delta[..deltaLength], target);
+            if (packed <= 0) return false;
+            if (sparse) BinaryPrimitives.WriteInt32LittleEndian(_packed.AsSpan(sizeof(long)), deltaLength);
+            Bytes = _packed;
+            Length = packed + prefix;
+            Format = sparse ? FrameSpoolCodec.SparseDelta : FrameSpoolCodec.Delta;
+            return true;
+        }
+    }
+
     private readonly record struct Job(byte[] Buffer, int Length, int W, int H, double TimeMs);
 
     /// <summary>剩余 <1GB 停录。</summary>
     public const long MinFreeBytes = 1L << 30;
-}
-
-/// <summary>惰性帧列表：Count/索引器按需从 spool 文件回读单帧（读句柄常驻 + 锁，
-/// 后台导出与 UI 拖动可并发）。每帧按头里的压缩标志解压，像素仍是新分配的只读副本。</summary>
-public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
-{
-    /// <summary>一帧在 spool 文件里的定位与元数据：写帧时同步登记，回读时按它 Seek。</summary>
-    /// <param name="Offset">帧 BGRA 数据在文件中的字节偏移（已跳过 28 字节帧头）。</param>
-    /// <param name="TimeMs">相对捕获开始的毫秒时间戳。</param>
-    /// <param name="W">帧宽，物理像素。</param>
-    /// <param name="H">帧高，物理像素。</param>
-    /// <param name="Len">解压后的 BGRA 字节数，恒等于 W*H*4。</param>
-    /// <returns>按给定值构造的不可变记录；登记进索引后取值固定。</returns>
-    public readonly record struct Entry(long Offset, double TimeMs, int W, int H, int Len);
-
-    private readonly Entry[] _idx;
-    private readonly Reader _reader;
-    private bool _disposed;
-
-    private sealed class Reader(FileStream stream, bool ownsFile)
-    {
-        /// <summary>所有切片共享的读取句柄，访问由本实例锁保护。</summary>
-        internal readonly FileStream Stream = stream;
-        /// <summary>仍持有句柄的视图数量。</summary>
-        internal int Leases = 1;
-        /// <summary>最后一个视图释放时是否删除文件。</summary>
-        internal bool OwnsFile = ownsFile;
-    }
-
-    /// <summary>导出帧元数据快照，不读取像素。</summary>
-    /// <returns>独立的帧索引数组。</returns>
-    internal Entry[] ExportIndex() => (Entry[])_idx.Clone();
-
-    /// <summary>由持久化会话接管文件删除责任，当前列表只关闭句柄。</summary>
-    internal void RetainFile() { lock (_reader) _reader.OwnsFile = false; }
-
-    /// <summary>打开 spool 文件的只读视图；<paramref name="ownsFile"/> 决定谁负责删文件。
-    /// 先校验文件魔数：旧代布局或别的文件一律拒绝，绝不把偏移读成像素。</summary>
-    /// <param name="path">spool 文件路径，必须已存在（定格后才打开）。</param>
-    /// <param name="idx">按到达顺序排列的帧索引。</param>
-    /// <param name="ownsFile">是否在最后一个读取视图释放时删除文件。</param>
-    internal FrameSpoolList(string path, Entry[] idx, bool ownsFile = true)
-    {
-        Path = path; _idx = idx;
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20);
-        try
-        {
-            Span<byte> magic = stackalloc byte[4];
-            stream.ReadExactly(magic);
-            if (!magic.SequenceEqual(FrameSpool.Magic)) throw new InvalidDataException("not a frame spool file");
-        }
-        catch { stream.Dispose(); throw; }
-        _reader = new Reader(stream, ownsFile);
-    }
-
-    private FrameSpoolList(string path, Entry[] idx, Reader reader)
-    {
-        Path = path;
-        _idx = idx;
-        _reader = reader;
-    }
-
-    /// <summary>spool 文件路径；切片与母列表指向同一个文件。</summary>
-    /// <value>构造时给定，固定不变；<see cref="Dispose"/> 之后该文件可能已不存在。</value>
-    public string Path { get; }
-    /// <summary>本视图索引里的帧数。</summary>
-    /// <value>切片只数自己那一段，不等于文件里的总帧数；枚举与索引器都以它为界。</value>
-    public int Count => _idx.Length;
-    /// <summary>帧元数据（时间戳/尺寸），无需回读 BGRA——编辑器 HUD/时间轴高频取用。</summary>
-    /// <param name="i">帧序号，0 到 <see cref="Count"/>-1；越界直接抛 <c>IndexOutOfRangeException</c>，不做钳制。</param>
-    /// <returns>索引项（readonly struct 副本），含该帧在文件里的字节偏移。</returns>
-    public Entry Meta(int i) => _idx[i];
-
-    /// <summary>按需回读第 i 帧：Seek 到该帧头，按压缩标志解压或直读 BGRA，不缓存、不预读。
-    /// 磁盘读在锁内、解压在锁外：多个消费线程可以并行解压不同帧（导出预取靠它）。</summary>
-    /// <param name="i">帧序号，0 到 <see cref="Count"/>-1。</param>
-    /// <value>每次取都新分配一份像素数组；后台导出与 UI 拖动可并发取不同帧。</value>
-    public CapturedFrame this[int i]
-    {
-        get
-        {
-            var entry = _idx[i];
-            var pixels = GC.AllocateUninitializedArray<byte>(entry.Len);
-            byte[]? packed;
-            int stored;
-            lock (_reader) packed = ReadRaw(entry, pixels, out stored);
-            if (packed != null) DecompressFrame(packed, stored, pixels);
-            return new CapturedFrame { W = entry.W, H = entry.H, TimeMs = entry.TimeMs, Bgra = pixels };
-        }
-    }
-
-    /// <summary>把第 i 帧读进给定缓冲，不新分配像素：导出预取复用几块缓冲，长录制不再为每帧分配一次 4K 数组。</summary>
-    /// <param name="i">帧序号，0 到 <see cref="Count"/>-1。</param>
-    /// <param name="destination">目标缓冲，长度须正好等于 <paramref name="length"/>（压缩帧按缓冲长度校验解压结果）。</param>
-    /// <param name="length">期望的帧字节数；与索引记录不符时返回 false，由调用方按原路径读取。</param>
-    /// <returns>true = 已写入；false = 缓冲长度不符或帧长与期望不符。</returns>
-    internal bool TryReadInto(int i, byte[] destination, int length)
-    {
-        var entry = _idx[i];
-        if (entry.Len != length || destination.Length != length) return false;
-        byte[]? packed;
-        int stored;
-        lock (_reader) packed = ReadRaw(entry, destination, out stored);
-        if (packed != null) DecompressFrame(packed, stored, destination);
-        return true;
-    }
-
-    /// <summary>读一帧的落盘数据：先读 28 字节头校验尺寸；压缩帧只取出压缩字节，解压交给锁外做。</summary>
-    /// <param name="entry">索引项。</param>
-    /// <param name="destination">未压缩帧的目标缓冲，长度至少为解压后字节数。</param>
-    /// <param name="storedLength">输出压缩字节数（未压缩帧等于原始字节数）。</param>
-    /// <returns>压缩帧返回待解压字节；未压缩帧直接读进目标缓冲并返回 null。</returns>
-    private byte[]? ReadRaw(Entry entry, byte[] destination, out int storedLength)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var stream = _reader.Stream;
-        long headerPos = entry.Offset - FrameSpool.HeaderBytes;
-        if (headerPos < 4) throw new InvalidDataException("frame header out of range");
-        stream.Seek(headerPos, SeekOrigin.Begin);
-        Span<byte> header = stackalloc byte[FrameSpool.HeaderBytes];
-        stream.ReadExactly(header);
-        int rawLength = BinaryPrimitives.ReadInt32LittleEndian(header[16..20]);
-        int stored = BinaryPrimitives.ReadInt32LittleEndian(header[20..24]);
-        int flags = BinaryPrimitives.ReadInt32LittleEndian(header[24..28]);
-        if (flags is not (0 or 1)) throw new InvalidDataException("unknown frame compression flag");
-        if (rawLength != entry.Len || stored <= 0 || stored > rawLength + (1 << 20))
-            throw new InvalidDataException("frame header mismatch");
-        storedLength = stored;
-        if (flags == 0)
-        {
-            if (stored != rawLength) throw new InvalidDataException("raw frame length mismatch");
-            stream.ReadExactly(destination, 0, rawLength);
-            return null;
-        }
-        var packed = GC.AllocateUninitializedArray<byte>(stored);
-        stream.ReadExactly(packed, 0, stored);
-        return packed;
-    }
-
-    /// <summary>把压缩帧解到目标缓冲并校验解压长度。</summary>
-    /// <param name="packed">压缩字节。</param>
-    /// <param name="stored">压缩字节数。</param>
-    /// <param name="destination">解压目标，长度须等于原始字节数。</param>
-    private static void DecompressFrame(byte[] packed, int stored, byte[] destination)
-    {
-        if (!BrotliDecoder.TryDecompress(packed.AsSpan(0, stored), destination, out int written)
-            || written != destination.Length)
-            throw new InvalidDataException("frame decompression failed");
-    }
-
-    /// <summary>顺序逐帧回读（每帧一次 Seek+解压），全程不物化整段视频。</summary>
-    /// <returns>惰性迭代器：每次 MoveNext 才读一帧；列表中途被 Dispose，后续读取会抛异常。</returns>
-    public IEnumerator<CapturedFrame> GetEnumerator()
-    {
-        for (int i = 0; i < _idx.Length; i++) yield return this[i];
-    }
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-
-    /// <summary>范围切片（导出用）：不复制帧数据，读时按段索引。</summary>
-    /// <param name="from">起始帧序号，越界被钳到 [0, Count-1]；空索引时钳到 0。</param>
-    /// <param name="len">帧数，与 <paramref name="from"/> 一起钳到不超过 <see cref="Count"/>。</param>
-    /// <returns>持有独立租约的切片；母列表释放后仍可读取和创建子切片。</returns>
-    public FrameSpoolList Slice(int from, int len)
-    {
-        from = Math.Clamp(from, 0, Math.Max(0, _idx.Length - 1));
-        len = Math.Clamp(len, 0, _idx.Length - from);
-        lock (_reader)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            var slice = new FrameSpoolList(Path, _idx[from..(from + len)], _reader);
-            _reader.Leases++;
-            return slice;
-        }
-    }
-
-    /// <summary>释放本视图；最后一份租约关闭句柄并清理归本进程所有的帧仓。</summary>
-    public void Dispose()
-    {
-        lock (_reader)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            if (--_reader.Leases != 0) return;
-            _reader.Stream.Dispose();
-            if (_reader.OwnsFile) try { File.Delete(Path); } catch { }
-        }
-    }
 }

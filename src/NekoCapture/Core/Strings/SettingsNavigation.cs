@@ -57,7 +57,7 @@ public static partial class K
         public static readonly Str Quality = new("settingsnavigation.quality", "画面与帧率", "Picture and frame rate");
         public static readonly Str QualityHint = new("settingsnavigation.qualityHint", "帧率、刷新率与窗口捕获", "Frame rate, refresh rate, and window capture");
         public static readonly Str Export = new("settingsnavigation.export", "格式与导出", "Format and export");
-        public static readonly Str ExportHint = new("settingsnavigation.exportHint", "录制格式与视频组件", "Recording formats and video components");
+        public static readonly Str ExportHint = new("settingsnavigation.exportHint", "录制格式、视频码率与组件", "Recording format, video bitrate and components");
         public static readonly Str RecordFeedback = new("settingsnavigation.recordFeedback", "录制反馈", "Recording feedback");
         public static readonly Str RecordFeedbackHint = new("settingsnavigation.recordFeedbackHint", "录制边框与鼠标光标", "Recording outlines and mouse pointers");
         public static readonly Str Theme = new("settingsnavigation.theme", "主题与语言", "Theme and language");

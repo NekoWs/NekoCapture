@@ -29,14 +29,16 @@ public static partial class SaveService
     {
         sequence = BakedFrameList.Retain(sequence);
         using var reader = sequence.Frames as IDisposable;
-        var matte = HexColor.Parse(SettingsService.Shared?.Current.VideoMatteColor ?? "#000000");
+        var settings = SettingsService.Shared?.Current;
+        var matte = HexColor.Parse(settings?.VideoMatteColor ?? "#000000");
+        int bitrateMbps = settings?.VideoBitrateMbps ?? AppSettings.DefaultVideoBitrateMbps;
         await BackgroundWork.Run(() =>
         {
             string target = Path.GetFullPath(path);
             string folder = Path.GetDirectoryName(target)!;
             string? ffmpeg = FindEncoder(format);
             if (format != RecordFormat.Gif && ffmpeg == null) throw new InvalidOperationException("ffmpeg not found");
-            return SaveRecordingFile(sequence, folder, format, ffmpeg, matte, null, false, cancellation, temp =>
+            return SaveRecordingFile(sequence, folder, format, ffmpeg, matte, bitrateMbps, null, false, cancellation, temp =>
             {
                 File.Move(temp, target, overwrite: true);
                 return target;
@@ -52,6 +54,7 @@ public static partial class SaveService
         var settings = SettingsService.Shared?.Current;
         var format = settings?.RecordFormat ?? AppSettings.DefaultRecordFormat;
         var matte = HexColor.Parse(settings?.VideoMatteColor ?? "#000000");
+        int bitrateMbps = settings?.VideoBitrateMbps ?? AppSettings.DefaultVideoBitrateMbps;
         string stem = Stamp();
         return await BackgroundWork.Run(() =>
         {
@@ -59,17 +62,17 @@ public static partial class SaveService
             string? ffmpeg = FindEncoder(format);
             var selected = ffmpeg == null ? RecordFormat.Gif : format;
             string Publish(string temporary, RecordFormat actual) => MoveToAvailableName(temporary, folder, stem, Extension(actual));
-            try { return SaveRecordingFile(sequence, folder, selected, ffmpeg, matte, gif, editorCopy, default, t => Publish(t, selected)); }
+            try { return SaveRecordingFile(sequence, folder, selected, ffmpeg, matte, bitrateMbps, gif, editorCopy, default, t => Publish(t, selected)); }
             catch (Exception ex) when (editorCopy && ffmpeg != null)
             {
                 Trace.Log($"autosave {selected} fallback: {ex}");
-                return SaveRecordingFile(sequence, folder, RecordFormat.Gif, null, matte, gif, true, default, t => Publish(t, RecordFormat.Gif));
+                return SaveRecordingFile(sequence, folder, RecordFormat.Gif, null, matte, bitrateMbps, gif, true, default, t => Publish(t, RecordFormat.Gif));
             }
         });
     }
 
     private static string SaveRecordingFile(CapturedSequence sequence, string folder, RecordFormat format,
-        string? ffmpeg, Color? matte, byte[]? gif, bool editorTiming, CancellationToken ct, Func<string, string> publish)
+        string? ffmpeg, Color? matte, int bitrateMbps, byte[]? gif, bool editorTiming, CancellationToken ct, Func<string, string> publish)
     {
         var frames = sequence.Frames;
         if (frames.Count == 0) throw new ArgumentException("no frames", nameof(sequence));
@@ -80,7 +83,7 @@ public static partial class SaveService
             if (ffmpeg != null)
                 VideoEncoder.Encode(frames, ffmpeg, temp, VideoFormatFor(format),
                     sequence.Fps > 0 ? sequence.Fps : VideoEncoder.FpsFromFrames(frames),
-                    preserveTiming: sequence.Fps > 0, ct: ct, matte: matte);
+                    preserveTiming: sequence.Fps > 0, ct: ct, matte: matte, bitrateMbps: bitrateMbps);
             else
             {
                 using var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);

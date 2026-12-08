@@ -186,6 +186,8 @@ public static partial class K
         public static readonly Str StartRecordingAfterSelectingTip = new("settings.startRecordingAfterSelectingTip", "选区后显示准备面板；关闭后直接录制", "Show a ready panel after selection; turn off to record immediately.");
         public static readonly Str RecordAtFullMonitorRefresh = new("settings.recordAtFullMonitorRefresh", "跟随刷新率", "Match refresh rate");
         public static readonly Str RecordingFormat = new("settings.recordingFormat", "录制格式", "Recording format");
+        public static readonly Str VideoBitrate = new("settings.videoBitrate", "视频码率", "Video bitrate");
+        public static readonly Str VideoBitrateHint = new("settings.videoBitrateHint", "MP4 和 WebM 的目标码率，单位为 Mbps，范围为 {0}–{1}。", "Target bitrate for MP4 and WebM in Mbps. Enter a value from {0} to {1}.");
         public static readonly Str RecordingFrameRate = new(
             "settings.recordingFrameRate",
             "录制帧率",

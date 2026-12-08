@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -272,6 +273,38 @@ public sealed partial class SettingsWindow : Window
         browse.Click += (_, _) => Open();
         Refresh();
         return g;
+    }
+
+    FrameworkElement VideoBitrateRow()
+    {
+        const int min = AppSettings.VideoBitrateMinMbps;
+        const int max = AppSettings.VideoBitrateMaxMbps;
+        string label = Loc.T(K.Settings.VideoBitrate);
+        string hint = Loc.F(K.Settings.VideoBitrateHint, min, max);
+        var combo = Fluent.Ui(new ComboBox
+        {
+            Tag = "video-bitrate",
+            IsEditable = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = hint,
+        });
+        AutomationProperties.SetName(combo, label);
+        AutomationProperties.SetHelpText(combo, hint);
+        foreach (int preset in new[] { 8, 20, AppSettings.DefaultVideoBitrateMbps, 80, 120, max })
+            combo.Items.Add(preset.ToString());
+        var refresh = BindNumericField(combo, () => _settings.Current.VideoBitrateMbps,
+            value => _settings.Mutate(settings => settings.VideoBitrateMbps = (int)value),
+            text => int.TryParse(text, out int value) ? Math.Clamp(value, min, max) : null,
+            value => value.ToString("0"));
+        _repaint.Add(() =>
+        {
+            Fluent.StyleComboEditable(combo);
+            refresh();
+        });
+        var row = ChipRow("speed", hint, label);
+        Grid.SetColumn(combo, 2);
+        row.Children.Add(combo);
+        return row;
     }
 
     FrameworkElement RecordFormatRow()

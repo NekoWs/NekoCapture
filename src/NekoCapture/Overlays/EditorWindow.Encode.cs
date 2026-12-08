@@ -21,7 +21,9 @@ public sealed partial class EditorWindow : Window
             var sequence = OutputSnapshot(a, b);
             var frames = sequence.Frames;
             using var lease = frames as IDisposable;
-            var matte = HexColor.Parse(_settings.Current.VideoMatteColor);
+            var settings = _settings.Current;
+            var matte = HexColor.Parse(settings.VideoMatteColor);
+            int bitrateMbps = settings.VideoBitrateMbps;
             bool encodingFrames = true;
             var progress = new ExportProgress(frames.Count, done => Dispatcher.BeginInvoke(() =>
             {
@@ -52,7 +54,7 @@ public sealed partial class EditorWindow : Window
                         string ffmpeg = FfmpegLocator.Find(videoFmt.Value)
                             ?? throw new InvalidOperationException("ffmpeg not found");
                         VideoEncoder.Encode(frames, ffmpeg, temporary!, videoFmt.Value,
-                            sequence.Fps, preserveTiming: true, progress, ct, matte);
+                            sequence.Fps, preserveTiming: true, progress, ct, matte, bitrateMbps);
                     }
                     ct.ThrowIfCancellationRequested();
                     if (temporary != null) File.Move(temporary, outPath!, overwrite: true);

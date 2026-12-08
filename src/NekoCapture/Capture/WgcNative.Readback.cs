@@ -36,7 +36,7 @@ internal static partial class WgcNative
     private delegate int GetMinimumInterval(IntPtr self, out long ticks);
 
     /// <summary>捕获会话独占的 D3D11 回读设备和直接上下文。</summary>
-    internal sealed class Readback : IDisposable
+    internal sealed partial class Readback : IDisposable
     {
         private static readonly Guid InterfaceAccess = new("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1");
         private static readonly Guid D3DDevice = new("DB6F6DDB-AC77-4E88-8253-819DF9BBF140");

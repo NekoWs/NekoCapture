@@ -32,13 +32,12 @@ internal static class FfmpegCapabilities
         return Regex.IsMatch(encoders, @"(?m)^\s*V\S*\s+" + Regex.Escape(encoder) + @"\s");
     }
 
-    /// <summary>检查构建能否接收带时间戳的 BGRA 并按固定帧率补帧。</summary>
+    /// <summary>检查构建能否接收带采集时间戳的 BGRA。</summary>
     /// <param name="path">FFmpeg 的绝对路径。</param>
     /// <param name="ct">探测的取消信号。</param>
-    /// <returns>包含 Matroska 解封装和 fps 滤镜时为 true。</returns>
+    /// <returns>包含 Matroska 解封装时为 true。</returns>
     internal static bool SupportsTimestampedInput(string path, CancellationToken ct) =>
-        Regex.IsMatch(Read(path, "-demuxers", ct), @"(?m)^\s*D\s+matroska(?:,\S+)?\s") &&
-        Regex.IsMatch(Read(path, "-filters", ct), @"(?m)^\s*\S+\s+fps\s");
+        Regex.IsMatch(Read(path, "-demuxers", ct), @"(?m)^\s*D\s+matroska(?:,\S+)?\s");
 
     private static string Read(string path, string option, CancellationToken ct)
     {

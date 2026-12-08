@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows.Media;
 using NekoCapture.Capture;
+using NekoCapture.Core;
 using NekoCapture.Services;
 
 namespace NekoCapture.Encoding;
@@ -158,33 +159,45 @@ public static class VideoEncoder
     /// <returns>ffmpeg 的参数串（不含可执行文件名），可直接给 ProcessStartInfo.Arguments。</returns>
     public static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha = false,
         bool mediaFoundation = false) =>
-        BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, hardware: false);
+        BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, AppSettings.DefaultVideoBitrateMbps, hardware: false);
+
+    /// <summary>构造使用指定目标码率的 FFmpeg 参数。</summary>
+    /// <param name="w">输入帧宽度。</param>
+    /// <param name="h">输入帧高度。</param>
+    /// <param name="fps">目标帧率。</param>
+    /// <param name="fmt">输出格式。</param>
+    /// <param name="outPath">输出路径。</param>
+    /// <param name="alpha">是否为 WebM 保留透明通道。</param>
+    /// <param name="mediaFoundation">是否使用 Media Foundation 编码 MP4。</param>
+    /// <param name="bitrateMbps">目标码率，单位为 Mbps。</param>
+    /// <returns>供 FFmpeg 进程使用的参数。</returns>
+    internal static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha,
+        bool mediaFoundation, int bitrateMbps) =>
+        BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, bitrateMbps, hardware: false);
 
     private static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha,
-        bool mediaFoundation, bool hardware, bool timestamped = false)
+        bool mediaFoundation, int bitrateMbps, bool hardware, bool timestamped = false)
     {
         string fpsS = fps.ToString("0.###", CultureInfo.InvariantCulture);
-        long bitRate = Math.Clamp((long)(w * (double)h * fps * 0.15), 4_000_000, 100_000_000);
+        int bitrate = Math.Clamp(bitrateMbps, AppSettings.VideoBitrateMinMbps, AppSettings.VideoBitrateMaxMbps) * 1_000_000;
         string codec = fmt == VideoFormat.Mp4
             ? mediaFoundation
-                ? $"-c:v h264_mf -hw_encoding {(hardware ? 1 : 0)} -pix_fmt nv12 -b:v {bitRate} -movflags +faststart"
+                ? $"-c:v h264_mf -hw_encoding {(hardware ? 1 : 0)} -pix_fmt nv12 -movflags +faststart"
                 : "-c:v libx264 -pix_fmt yuv420p -preset ultrafast -movflags +faststart"
             : hardware
-                ? $"-c:v vp9_qsv -preset veryfast -pix_fmt nv12 -b:v {bitRate}"
-                : $"-c:v libvpx-vp9 -pix_fmt {(alpha ? "yuva420p -auto-alt-ref 0" : "yuv420p")} -b:v 0 -crf 40 -row-mt 1 -cpu-used 8 -deadline realtime -lag-in-frames 0 -threads 8";
-        string scale = (w % 2 != 0 || h % 2 != 0)
-            ? $"scale={Math.Max(2, w & ~1)}:{Math.Max(2, h & ~1)}"
-            : "";
+                ? "-c:v vp9_qsv -preset veryfast -pix_fmt nv12"
+                : $"-c:v libvpx-vp9 -pix_fmt {(alpha ? "yuva420p -auto-alt-ref 0" : "yuv420p")} -row-mt 1 -cpu-used 8 -deadline realtime -lag-in-frames 0 -threads 8";
+        string scale = $"scale={Math.Max(2, w & ~1)}:{Math.Max(2, h & ~1)}:out_color_matrix=bt709:out_range=tv";
         string pixelFormat = alpha ? "yuva420p" : mediaFoundation || hardware ? "nv12" : "yuv420p";
-        string vf = timestamped
-            ? $" -vf {((scale.Length > 0) ? scale + "," : "")}format={pixelFormat},fps={fpsS}"
-            : scale.Length > 0 ? $" -vf {scale}" : "";
+        string filters = $"{scale},format={pixelFormat}";
+        string timing = timestamped ? " -fps_mode passthrough -enc_time_base demux" : "";
+        const string color = "-colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv";
         int x264Threads = (long)w * h >= 2560 * 1440 ? Math.Clamp(Environment.ProcessorCount / 2, 2, 4) : 2;
         string threads = fmt == VideoFormat.Mp4 ? $" -threads {(mediaFoundation ? 2 : x264Threads)}" : "";
         string muxer = fmt == VideoFormat.Mp4 ? "mp4" : "webm";
         int filterThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
         string input = timestamped ? "-f matroska" : $"-f rawvideo -pix_fmt bgra -s {w}x{h} -framerate {fpsS}";
-        return $"-hide_banner -loglevel error -y -filter_threads {filterThreads} {input} -i pipe:0{vf} {codec}{threads} -f {muxer} \"{outPath}\"";
+        return $"-hide_banner -loglevel error -y -filter_threads {filterThreads} {input} -i pipe:0 -vf {filters}{timing} {codec}{threads} {color} -b:v {bitrate} -f {muxer} \"{outPath}\"";
     }
 
     /// <summary>
@@ -210,7 +223,7 @@ public static class VideoEncoder
         Color? matte = null) =>
         Encode(frames, ffmpegPath, outPath, fmt, fps, preserveTiming: false, progress, ct, matte);
 
-    /// <summary>编码完整序列，并按需按照捕获时间将源帧放到目标帧率时间轴。</summary>
+    /// <summary>编码完整序列，支持时沿用真实帧时间戳，否则按目标帧率补齐输出帧位。</summary>
     /// <param name="frames">只读像素源。</param>
     /// <param name="ffmpegPath">主要 FFmpeg 可执行文件的绝对路径。</param>
     /// <param name="outPath">由调用方提供的临时输出路径。</param>
@@ -220,9 +233,10 @@ public static class VideoEncoder
     /// <param name="progress">按源帧报告进度。</param>
     /// <param name="ct">取消信号，取消时结束编码进程并删除临时文件。</param>
     /// <param name="matte">MP4 透明区域的填充色。</param>
+    /// <param name="bitrateMbps">目标视频码率，单位为 Mbps。</param>
     internal static void Encode(IReadOnlyList<CapturedFrame> frames, string ffmpegPath, string outPath,
         VideoFormat fmt, double fps, bool preserveTiming, IProgress<int>? progress = null,
-        CancellationToken ct = default, Color? matte = null)
+        CancellationToken ct = default, Color? matte = null, int bitrateMbps = AppSettings.DefaultVideoBitrateMbps)
     {
         if (frames.Count == 0) throw new ArgumentException("no frames");
         if (!File.Exists(ffmpegPath)) throw new FileNotFoundException("ffmpeg not found", ffmpegPath);
@@ -242,6 +256,7 @@ public static class VideoEncoder
         var fill = fmt == VideoFormat.Mp4 && hasAlpha ? matte : null;
 
         var timeline = preserveTiming ? VideoFrameTimeline.Create(frames, fps) : null;
+        bool variableTiming = timeline != null;
         bool mediaFoundation = fmt == VideoFormat.Mp4 && FfmpegCapabilities.UsesMediaFoundation(ffmpegPath, ct);
         string? hardwareEncoder = mediaFoundation ? "h264_mf" : fmt == VideoFormat.WebM && !alpha ? "vp9_qsv" : null;
         string? hardwarePath = hardwareEncoder == null ? null : FfmpegLocator.FindHardware(ffmpegPath, hardwareEncoder, ct);
@@ -262,7 +277,7 @@ public static class VideoEncoder
 
         void Run(string path, bool hardware)
         {
-            if (timeline?.Exists(static run => run.Count > 1) == true && SupportsTimestampedInput(path))
+            if (variableTiming && SupportsTimestampedInput(path))
             {
                 try
                 {
@@ -279,13 +294,13 @@ public static class VideoEncoder
 
         void Write(string path, bool hardware, bool timestamped)
         {
-            var args = BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, hardware, timestamped);
-            Core.Trace.Log($"video export format={fmt} hardware={hardware} timestamped={timestamped} fps={fps:0.###}");
+            var args = BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, bitrateMbps, hardware, timestamped);
+            Core.Trace.Log($"video export format={fmt} hardware={hardware} timestamped={timestamped} fps={fps:0.###} bitrateMbps={bitrateMbps}");
             EncodeProcess(path, args, outPath, input =>
             {
                 var writer = timestamped ? new TimestampedVideoInput(input, fps) : null;
                 writer?.WriteHeader(w, h);
-                Feed(frames, input, fill, frameBytes, progress, ct, sampleBuffer, timeline, writer);
+                Feed(frames, input, fill, frameBytes, progress, ct, sampleBuffer, timestamped ? null : timeline, writer);
             }, ct);
         }
 
@@ -373,12 +388,13 @@ public static class VideoEncoder
     /// <param name="ct">取消信号，停止提交新帧并等待正在读取的帧结束。</param>
     /// <param name="sampleBuffer">可复用的透明度抽样缓冲。</param>
     /// <param name="timeline">每张源帧在输出中的保持帧数；为空时逐帧写入。</param>
-    /// <param name="timestamped">可选的时间戳写入器，由 FFmpeg 按时钟延长画面。</param>
+    /// <param name="timestamped">可选的时间戳写入器，直接保留每张源帧的时刻。</param>
     internal static void Feed(IReadOnlyList<CapturedFrame> frames, Stream stdin, Color? matte, int frameBytes,
         IProgress<int>? progress, CancellationToken ct, byte[]? sampleBuffer = null,
         IReadOnlyList<VideoFrameTimeline.Run>? timeline = null, TimestampedVideoInput? timestamped = null)
     {
         bool plain = IsDirect(frames);
+        double firstTime = timestamped is null ? 0 : FrameMetadata.TimeAt(frames, 0);
         int count = timeline?.Count ?? frames.Count;
         int depth = Math.Min(count, plain ? (frameBytes >= (16 << 20) ? 2 : 3) : 1);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -425,7 +441,7 @@ public static class VideoEncoder
                 if (timestamped != null)
                 {
                     ct.ThrowIfCancellationRequested();
-                    timestamped.WriteFrame(pixels.AsSpan(0, frameBytes), repeats);
+                    timestamped.WriteFrame(pixels.AsSpan(0, frameBytes), FrameMetadata.TimeAt(frames, position) - firstTime);
                 }
                 else
                     for (int repeat = 0; repeat < repeats; repeat++)

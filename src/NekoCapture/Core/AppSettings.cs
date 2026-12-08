@@ -52,6 +52,18 @@ public sealed class AppSettings
     /// <summary>录制产物格式。GIF 使用内置编码器，MP4 和 WebM 使用可选的 FFmpeg 组件。</summary>
     public RecordFormat RecordFormat { get; set; } = DefaultRecordFormat;
 
+    /// <summary>视频导出目标码率的下限，单位为 Mbps。</summary>
+    internal const int VideoBitrateMinMbps = 1;
+
+    /// <summary>视频导出目标码率的上限，单位为 Mbps。</summary>
+    internal const int VideoBitrateMaxMbps = 200;
+
+    /// <summary>视频导出默认目标码率，单位为 Mbps。</summary>
+    internal const int DefaultVideoBitrateMbps = 40;
+
+    /// <summary>MP4 与 WebM 导出的目标视频码率，单位为 Mbps。</summary>
+    public int VideoBitrateMbps { get; set; } = DefaultVideoBitrateMbps;
+
     /// <summary>录制是否包含系统鼠标指针；WGC 与 GDI 后端均遵循此值。</summary>
     public bool RecordIncludeCursor { get; set; } = true;
 
@@ -299,6 +311,7 @@ public bool EditableSelection { get; set; } = false;
     public void Normalize()
     {
         Fps = Math.Clamp(Fps, FpsMin, FpsMax);
+        VideoBitrateMbps = Math.Clamp(VideoBitrateMbps, VideoBitrateMinMbps, VideoBitrateMaxMbps);
         ScreenshotHistoryLimit = Math.Clamp(ScreenshotHistoryLimit, CaptureHistoryMinLimit, CaptureHistoryMaxLimit);
         RecordingHistoryLimit = Math.Clamp(RecordingHistoryLimit, CaptureHistoryMinLimit, CaptureHistoryMaxLimit);
         AgentStripFrames = Math.Clamp(AgentStripFrames, 2, 48);

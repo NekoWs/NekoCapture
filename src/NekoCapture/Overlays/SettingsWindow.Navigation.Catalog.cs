@@ -118,7 +118,9 @@ public sealed partial class SettingsWindow
         Page("record-quality", "record-start", "record", K.SettingsNavigation.Quality, K.SettingsNavigation.QualityHint, "speed", 3, BuildRecordingQuality);
         Page("record-export", "record-start", "record", K.SettingsNavigation.Export, K.SettingsNavigation.ExportHint, "export", 3, p =>
         {
-            p.Children.Add(RecordFormatRow()); Cardify(p);
+            p.Children.Add(RecordFormatRow());
+            p.Children.Add(VideoBitrateRow());
+            Cardify(p);
             p.Children.Add(VideoComponentsCard());
             p.Children.Add(SettingsPageEntry("files"));
         });

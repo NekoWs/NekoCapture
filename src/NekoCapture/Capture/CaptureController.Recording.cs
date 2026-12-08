@@ -170,7 +170,8 @@ public sealed partial class CaptureController
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 var counter = new SyncProgress();
                 Encoding.VideoEncoder.Encode(sequence.Frames, ffmpeg, outPath, format,
-                    sequence.Fps, preserveTiming: true, counter, default, matte);
+                    sequence.Fps, preserveTiming: true, counter, default, matte,
+                    bitrateMbps: _settings.Current.VideoBitrateMbps);
                 clock.Stop();
                 Trace.Log($"record-test: type={sequence.Frames.GetType().Name} frames={sequence.Frames.Count} fed={counter.Value} encode={clock.ElapsedMilliseconds}ms bytes={new System.IO.FileInfo(outPath).Length} path={outPath}");
                 return true;

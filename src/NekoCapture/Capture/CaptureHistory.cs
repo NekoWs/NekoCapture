@@ -97,7 +97,8 @@ internal sealed partial class CaptureHistory
             var first = FrameMetadata.At(retained.Frames, 0);
             if (retained.Frames is not FrameSpoolList)
                 first = first with { Offset = FrameSpool.Magic.Length + FrameSpool.HeaderBytes };
-            var info = new VideoInfo(FrameSpool.FormatVersion, first, retained.Region, retained.MonitorBounds,
+            int format = (retained.Frames as FrameSpoolList)?.Format ?? FrameSpool.FormatVersion;
+            var info = new VideoInfo(format, first, retained.Region, retained.MonitorBounds,
                 retained.MonitorDevice, retained.Fps, retained.DroppedFrames, retained.TotalMs);
             var entry = new Entry(Guid.NewGuid(), created, first.W, first.H, false, info);
             Commit(entry, () => WriteVideo(entry, retained.Frames));
@@ -137,7 +138,7 @@ internal sealed partial class CaptureHistory
                 {
                     var entry = JsonSerializer.Deserialize<Entry>(File.ReadAllText(path));
                     if (entry?.Id == id && entry.Width > 0 && entry.Height > 0 && File.Exists(MediaPath(entry))
-                        && (entry.Video == null || entry.Video.Format == FrameSpool.FormatVersion && File.Exists(IndexPath(entry))))
+                        && (entry.Video == null || FrameSpool.CanReadVersion(entry.Video.Format) && File.Exists(IndexPath(entry))))
                         entries.Add(entry.HasHdr && !File.Exists(HdrPath(entry)) ? entry with { HasHdr = false } : entry);
                 }
                 catch (Exception error) { Trace.Log("capture archive entry: " + error); }

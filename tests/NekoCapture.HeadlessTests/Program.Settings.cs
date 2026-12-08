@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
 using NekoCapture.Core;
+using NekoCapture.Encoding;
 using NekoCapture.Native;
 using NekoCapture.Overlays;
 using NekoCapture.Services;
@@ -19,13 +20,13 @@ static partial class Program
     static void TestSettingsStorage()
     {
         var defaults = JsonSerializer.Deserialize<AppSettings>("{}")!;
-        Require(defaults.RecordFormat == RecordFormat.WebM && defaults.FollowMonitorRefresh,
-            "Missing recording settings must use WebM and follow the display refresh rate.");
+        Require(defaults.RecordFormat == RecordFormat.WebM && defaults.FollowMonitorRefresh && defaults.VideoBitrateMbps == 40,
+            "Missing recording settings must use WebM, follow the display refresh rate, and target 40 Mbps.");
         Require(!defaults.RecordWindowClean,
             "A profile without a window-only choice must record the selected screen region.");
         var previousProfile = JsonSerializer.Deserialize<AppSettings>(
             """{"ShowRecordingIndicator":false,"ShowRecordingBorder":false,"Fps":60}""")!;
-        Require(!previousProfile.ShowRecordingBorder && previousProfile.Fps == 60
+        Require(!previousProfile.ShowRecordingBorder && previousProfile.Fps == 60 && previousProfile.VideoBitrateMbps == 40
             && !JsonSerializer.Serialize(previousProfile).Contains("ShowRecordingIndicator", StringComparison.Ordinal),
             "The retired REC setting must be ignored while the outline and frame rate still load.");
         var settings = new SettingsService();
@@ -44,6 +45,7 @@ static partial class Program
             value.Fps = 60;
             value.FollowMonitorRefresh = false;
             value.RecordFormat = RecordFormat.Gif;
+            value.VideoBitrateMbps = 72;
             value.ShowRecordingBorder = false;
             value.RecordWindowClean = true;
         });
@@ -51,8 +53,25 @@ static partial class Program
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
             "Settings changed after writing and reloading the profile.");
         Require(restored.DragPreviewBorder, "The preview border setting must be persisted.");
-        Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh,
-            "Explicit recording format and frame-rate choices must survive defaults and reloading.");
+        Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh && restored.VideoBitrateMbps == 72,
+            "Explicit recording format, frame rate and bitrate must survive reloading.");
+        foreach (var invalidBitrate in new[] { (Input: 0, Expected: 1), (Input: 999, Expected: 200) })
+        {
+            var bounded = new AppSettings { VideoBitrateMbps = invalidBitrate.Input };
+            bounded.Normalize();
+            Require(bounded.VideoBitrateMbps == invalidBitrate.Expected, "Stored recording bitrate must stay within range.");
+        }
+        foreach (var (format, alpha, mediaFoundation) in new[]
+                 {
+                     (VideoFormat.Mp4, false, false), (VideoFormat.Mp4, false, true),
+                     (VideoFormat.WebM, false, false), (VideoFormat.WebM, true, false),
+                 })
+        {
+            string arguments = VideoEncoder.BuildArgs(1920, 1080, 60, format, "test-video",
+                alpha, mediaFoundation, restored.VideoBitrateMbps);
+            Require(arguments.Contains(" -b:v 72000000 ", StringComparison.Ordinal) &&
+                    arguments.Split(" -b:v ").Length == 2, "Each FFmpeg encoder must receive the chosen bitrate exactly once.");
+        }
         Require(!restored.ShowRecordingBorder, "The outline setting must be persisted.");
         Require(restored.RecordWindowClean, "An explicit window-only choice must be preserved.");
 
