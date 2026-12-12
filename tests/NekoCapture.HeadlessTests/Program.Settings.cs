@@ -31,6 +31,8 @@ static partial class Program
             && !JsonSerializer.Serialize(previousProfile).Contains("ShowRecordingIndicator", StringComparison.Ordinal),
             "The retired REC setting must be ignored while the outline and frame rate still load.");
         var settings = new SettingsService();
+        Require(defaults.HotkeyBoost && previousProfile.HotkeyBoost && settings.Current.HotkeyBoost,
+            "快捷键呼出加速应在新配置和未指定该选项的已有配置中默认开启。");
         Require(Path.GetFullPath(SettingsService.FilePath) == Path.Combine(_output, "profile", "settings.json"),
             "Settings must be written to the isolated test profile.");
         Require(!settings.Current.TrimControlBorder && !previousProfile.TrimControlBorder,
@@ -40,6 +42,7 @@ static partial class Program
         settings.Mutate(value =>
         {
             value.UiLanguage = Loc.PrefEn;
+            value.HotkeyBoost = false;
             value.SnapDwellMs = 135;
             value.TrimControlBorder = true;
             value.DragPreviewBorder = true;
@@ -51,6 +54,7 @@ static partial class Program
             value.RecordWindowClean = true;
         });
         var restored = new SettingsService().Current;
+        Require(!restored.HotkeyBoost, "关闭快捷键呼出加速后重新读取配置应保持关闭。");
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
             "Settings changed after writing and reloading the profile.");
         Require(restored.DragPreviewBorder, "The preview border setting must be persisted.");
@@ -123,6 +127,11 @@ static partial class Program
             var search = VisualChildren(root).OfType<TextBox>().Single(field =>
                 AutomationProperties.GetName(field) == Loc.T(K.SettingsNavigation.Search));
             Require(settings.SearchTarget(0) == null, "An empty query must leave the page alone.");
+            foreach (string query in new[] { "抢占", "快捷键呼出加速", "priority" })
+            {
+                search.Text = query;
+                Require(settings.SearchTarget(0) is Button, $"应能搜索快捷键呼出加速选项 {query}。");
+            }
             search.Text = "OCR";
             Require(settings.SearchTarget(-1) == search && settings.SearchTarget(0) is Button first
                 && settings.SearchTarget(1) is Button second && first != second && settings.SearchTarget(1000) == null,

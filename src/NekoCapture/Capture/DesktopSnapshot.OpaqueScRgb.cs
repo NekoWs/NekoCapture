@@ -1,0 +1,100 @@
+using System.Runtime.InteropServices;
+
+namespace NekoCapture.Capture;
+
+/// <summary>整屏不透明 HDR 像素的查表转换与分行读回。</summary>
+internal static partial class DesktopSnapshot
+{
+    private const float ScRgbShoulderKnee = 0.8f;
+    private const int ScRgbParallelPixels = 1 << 20;
+    private static OpaqueScRgbTable? _lastOpaqueScRgbTable;
+
+    private static void ReadOpaqueScRgb(IntPtr data, int stride, int width, int height, float exposure,
+        short[] rgba, byte[] bgra)
+    {
+        var table = Volatile.Read(ref _lastOpaqueScRgbTable);
+        if (table == null || table.Exposure != exposure)
+        {
+            table = new OpaqueScRgbTable(exposure);
+            Volatile.Write(ref _lastOpaqueScRgbTable, table);
+        }
+
+        int rowLength = width * 4;
+        bool boost = Core.HotkeyPriority.Active;
+        void ReadRows(int begin, int end)
+        {
+            using var priority = new Core.HotkeyPriority(boost);
+            for (int y = begin; y < end; y++)
+            {
+                int offset = y * rowLength;
+                Marshal.Copy(IntPtr.Add(data, y * stride), rgba, offset, rowLength);
+                ConvertOpaqueScRgb(rgba.AsSpan(offset, rowLength), bgra.AsSpan(offset, rowLength), table);
+            }
+        }
+
+        // 每个分片写入连续且互不重叠的行，分片完成后才解除映射。
+        int workers = Math.Min(Math.Min(4, Environment.ProcessorCount),
+            Math.Min(height, bgra.Length / 4 / ScRgbParallelPixels));
+        if (workers <= 1)
+        {
+            ReadRows(0, height);
+            return;
+        }
+        Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers },
+            index => ReadRows((int)((long)index * height / workers), (int)((long)(index + 1) * height / workers)));
+    }
+
+    private static void ConvertOpaqueScRgb(Span<short> rgba, Span<byte> bgra, OpaqueScRgbTable table)
+    {
+        const short opaque = 0x3c00;
+        float[] linear = table.Linear;
+        byte[] encoded = table.Encoded;
+        for (int i = 0; i < bgra.Length; i += 4)
+        {
+            ushort ri = unchecked((ushort)rgba[i]);
+            ushort gi = unchecked((ushort)rgba[i + 1]);
+            ushort bi = unchecked((ushort)rgba[i + 2]);
+            float r = linear[ri], g = linear[gi], b = linear[bi];
+            float peak = MathF.Max(r, MathF.Max(g, b));
+            if (peak > ScRgbShoulderKnee)
+            {
+                const float shoulder = 1 - ScRgbShoulderKnee;
+                float scale = (1 - shoulder * shoulder / (peak - ScRgbShoulderKnee + shoulder)) / peak;
+                bgra[i] = EncodeSrgb(b * scale);
+                bgra[i + 1] = EncodeSrgb(g * scale);
+                bgra[i + 2] = EncodeSrgb(r * scale);
+            }
+            else
+            {
+                bgra[i] = encoded[bi];
+                bgra[i + 1] = encoded[gi];
+                bgra[i + 2] = encoded[ri];
+            }
+            bgra[i + 3] = 255;
+            rgba[i + 3] = opaque;
+        }
+    }
+
+    private sealed class OpaqueScRgbTable
+    {
+        /// <summary>生成表时使用的参考白倒数。</summary>
+        public readonly float Exposure;
+        /// <summary>由 FP16 位模式索引的曝光后线性值。</summary>
+        public readonly float[] Linear = new float[ushort.MaxValue + 1];
+        /// <summary>由 FP16 位模式索引的中间调 sRGB 值。</summary>
+        public readonly byte[] Encoded = new byte[ushort.MaxValue + 1];
+
+        /// <summary>为所有可能的 FP16 位模式生成转换表。</summary>
+        /// <param name="exposure">参考白的倒数。</param>
+        public OpaqueScRgbTable(float exposure)
+        {
+            Exposure = exposure;
+            for (int i = 0; i < Linear.Length; i++)
+            {
+                float value = GetLinear(unchecked((short)i)) * exposure;
+                Linear[i] = value;
+                Encoded[i] = EncodeSrgb(value);
+            }
+        }
+    }
+}

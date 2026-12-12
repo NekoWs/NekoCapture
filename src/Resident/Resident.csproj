@@ -22,6 +22,7 @@
     <Compile Include="../NekoCapture/Core/ProductPaths.cs" Link="ProductPaths.cs" />
     <Compile Include="../NekoCapture/Core/TrayIconSource.cs" Link="TrayIconSource.cs" />
     <Compile Include="../NekoCapture/Core/GestureClock.cs" Link="GestureClock.cs" />
+    <Compile Include="../NekoCapture/Core/HotkeyPriority.cs" Link="HotkeyPriority.cs" />
     <Compile Include="../NekoCapture/Core/GestureModifiers.cs" Link="GestureModifiers.cs" />
   </ItemGroup>
 </Project>

@@ -36,6 +36,8 @@ public sealed partial class SettingsWindow : Window
                 _settings.Mutate(s => s.Gestures.Enabled = value);
                 AppHost.Current.InstallHotkeys();
             }));
+        enabled.Children.Add(ToggleRow("speed", Loc.T(K.Hotkeys.Boost), Loc.T(K.Hotkeys.BoostHint),
+            _settings.Current.HotkeyBoost, value => _settings.Mutate(s => s.HotkeyBoost = value)));
         Cardify(enabled); panel.Children.Add(enabled);
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, SettingsCardGap) };
         var add = TriggerAddButton(K.Hotkeys.AddAHotkey, "settings-add-trigger", AddHotkey, primary: true);

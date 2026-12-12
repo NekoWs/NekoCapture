@@ -35,6 +35,8 @@ internal sealed class ResidentManifest
     public long SourceTicks { get; set; }
     /// <summary>快捷键是否启用。</summary>
     public bool Enabled { get; set; }
+    /// <summary>转发快捷键时是否临时提升协调线程优先级。</summary>
+    public bool HotkeyBoost { get; set; } = true;
     /// <summary>单击托盘的触发标识。</summary>
     public string TraySingle { get; set; } = "";
     /// <summary>双击托盘的触发标识。</summary>

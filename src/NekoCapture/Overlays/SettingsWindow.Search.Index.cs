@@ -22,6 +22,7 @@ public sealed partial class SettingsWindow
             Index(page.Id, page.Title);
         Index("hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.SearchKeys, K.Triggers.Keyboard);
         Index("hotkeys", K.Hotkeys.EnableHotkeys, K.SettingsNavigation.SearchKeys);
+        Index("hotkeys", K.Hotkeys.Boost, K.Hotkeys.SearchBoost);
         Index("tray", K.Triggers.TrayMenu, K.Triggers.SearchTray, K.Tray.Title);
         Index("tray", K.Tray.ClickSection, K.Triggers.SearchTray);
         Index("tray", K.Tray.MenuSection, K.Triggers.SearchTray);

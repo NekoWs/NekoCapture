@@ -29,6 +29,7 @@ static partial class Program
         var checks = new (string Name, Action Run)[]
         {
             ("trigger-hold", TestHold),
+            ("hotkey-boost", TestHotkeyBoost),
             ("recording-route", TestRecordingRoute),
             ("behavior-presets", TestPresets),
             ("tray-clicks", TestTrayClicks),

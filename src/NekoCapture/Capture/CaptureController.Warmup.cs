@@ -11,6 +11,7 @@ public sealed partial class CaptureController
 {
     private bool _warmupDone;
     private RegionPickerWindow? _pickerShell;
+    private PickerDevice? _pickerDevice;
     private string _pickerShellKey = "";
     private System.Windows.Threading.DispatcherTimer? _trimTimer;
     private long _nextTrim;
@@ -19,8 +20,7 @@ public sealed partial class CaptureController
     internal void NoteActivity() => _nextTrim = Environment.TickCount64 + 15000;
 
     /// <summary>
-    /// 界面完全空闲时清空本进程工作集：任务管理器的「内存」降到接近 0，
-    /// 私有提交不变，页面留在 standby；下一次捕获/菜单从软缺页恢复。
+    /// 界面完全空闲时裁剪本进程工作集。加速开启时保留轻量的预热工作集。
     /// </summary>
     private void TrimWorkingSetIfIdle()
     {
@@ -32,6 +32,8 @@ public sealed partial class CaptureController
         _nextTrim = Environment.TickCount64 + 15000;
         long before = 0;
         try { using var process = System.Diagnostics.Process.GetCurrentProcess(); before = process.WorkingSet64; } catch { }
+        // 仅保留轻量的预热工作集。大图处理后仍允许系统收回空闲页面。
+        if (_settings.Current.HotkeyBoost && before is > 0 and <= (256L << 20)) return;
         Memory.TrimWorkingSet();
         try
         {
@@ -42,7 +44,7 @@ public sealed partial class CaptureController
         catch { }
     }
 
-    /// <summary>启动空闲时在隐藏状态准备选区窗口句柄与布局。已有捕获时跳过。</summary>
+    /// <summary>空闲时准备隐藏选区窗口与可选的 HDR 设备，不读取屏幕。已有捕获时跳过。</summary>
     internal void WarmPicker()
     {
         if (_warmupDone || _disposed || State != Phase.Idle || _chainTask is { IsCompleted: false }) return;
@@ -58,6 +60,8 @@ public sealed partial class CaptureController
             picker = CreatePicker(monitor, null, null, initialRecordMode: false, showModeSwitch: true, warmup: true);
             picker.PrepareHidden();
             AdoptPickerShell(picker, key);
+            if (_settings.Current is { HotkeyBoost: true, FreezeOnSelect: true })
+                (_pickerDevice ??= new()).Warm(monitor);
             Trace.Log($"picker warmup hidden took={Environment.TickCount64 - started}ms");
         }
         catch (Exception ex)
@@ -127,10 +131,20 @@ public sealed partial class CaptureController
                 dispatcher.BeginInvoke(new Action(EnsurePickerShellCurrent));
             return;
         }
+        if (_settings.Current is not { HotkeyBoost: true, FreezeOnSelect: true })
+        {
+            _pickerDevice?.Dispose();
+            _pickerDevice = null;
+        }
         if (_disposed || _pickerShell == null || _pickerShell.IsVisible) return;
         var cursor = Win32Wrap.GetCursorPosition();
         var monitor = Monitors.Nearest(cursor.X, cursor.Y);
-        if (_pickerShellKey == PickerShellKey(monitor)) return;
+        if (_pickerShellKey == PickerShellKey(monitor))
+        {
+            if (_pickerDevice == null && _settings.Current is { HotkeyBoost: true, FreezeOnSelect: true })
+                (_pickerDevice = new()).Warm(monitor);
+            return;
+        }
         _pickerShell.Close();
         _pickerShell = null;
         _warmupDone = false;

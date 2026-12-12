@@ -95,8 +95,7 @@ public sealed partial class CaptureController : IDisposable
         };
         Theme.Changed += EnsurePickerShellCurrent;
         _nextTrim = Environment.TickCount64 + 15000;
-        // 用较长的单拍计时器：每秒唤醒本身会把调度器代码页重新带回工作集，
-        // 15 秒检查一次才能让空闲进程真正停在接近 1 MB。
+        // 低频检查空闲工作集，避免频繁唤醒界面线程。
         _trimTimer = new System.Windows.Threading.DispatcherTimer(
             System.Windows.Threading.DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(15) };
         _trimTimer.Tick += (_, _) => TrimWorkingSetIfIdle();
@@ -185,17 +184,21 @@ public sealed partial class CaptureController : IDisposable
         CaptureToast.DismissCurrent();
         HideOutline();
         long tGrab = Environment.TickCount64;
+        bool boost = HotkeyPriority.Active && _settings.Current.HotkeyBoost;
+        var device = boost && _settings.Current.FreezeOnSelect ? _pickerDevice ??= new() : null;
         // 取帧和位图转换都放到后台，避免整屏像素处理阻塞界面线程。
         var grab = _settings.Current.FreezeOnSelect
             ? Task.Factory.StartNew(() =>
                 {
-                    var frame = DesktopSnapshot.Grab(monitor);
+                    using var priority = new HotkeyPriority(boost);
+                    var frame = DesktopSnapshot.Grab(monitor, device);
                     System.Windows.Media.Imaging.BitmapSource? image = null;
                     if (frame != null) try { image = BgraImage.ToSource(frame); } catch { }
                     return (frame, image);
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
             : Task.FromResult<(CapturedFrame? Frame, System.Windows.Media.Imaging.BitmapSource? Image)>((null, null));
         var (frozen, source) = await grab;
+        using var showPriority = new HotkeyPriority(boost && _settings.Current.HotkeyBoost);
         Trace.Log($"picker frozen dt={Environment.TickCount64 - tGrab}ms");
         if (_disposed || context.Cancelled)
         {
@@ -415,6 +418,7 @@ public sealed partial class CaptureController : IDisposable
         ScrollCancel();
         DelayCancel();
         _trimTimer?.Stop(); _trimTimer = null;
+        _pickerDevice?.Dispose(); _pickerDevice = null;
         _outline?.HideSilently(); _outline?.Close(); _outline = null;
         if (_picker != null) { _picker.Close(); _picker = null; }
         if (_pickerShell != null) { _pickerShell.Close(); _pickerShell = null; }

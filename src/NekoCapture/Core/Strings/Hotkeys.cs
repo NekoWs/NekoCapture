@@ -78,6 +78,12 @@ public static partial class K
         public static readonly Str Comma = new("hotkeys.comma", "，", ", ");
         public static readonly Str DefaultNothing = new("hotkeys.defaultNothing", "默认 · 什么都不做", "Default · nothing");
         public static readonly Str EnableHotkeys = new("hotkeys.enableHotkeys", "启用触发", "Enable triggers");
+        /// <summary>快捷键调度与预热开关。</summary>
+        public static readonly Str Boost = new("hotkeys.boost", "快捷键呼出加速", "Faster hotkey response");
+        /// <summary>开启加速的调度行为与空闲内存代价。</summary>
+        public static readonly Str BoostHint = new("hotkeys.boostHint", "触发时临时提高处理优先级，空闲时保留更多内存以便快速响应", "Briefly raise priority on activation and keep more memory ready while idle.");
+        /// <summary>快捷键性能设置的搜索词。</summary>
+        public static readonly Str SearchBoost = new("hotkeys.searchBoost", "抢占 优先级 性能 响应 延迟", "priority performance latency boost");
         /// <summary>未命名触发的显示名。</summary>
         public static readonly Str NewTriggerName = new("hotkeys.newPresetName", "新触发", "New trigger");
         public static readonly Str RenameThisHotkey = new("hotkeys.renameThisHotkey", "改名", "Rename");

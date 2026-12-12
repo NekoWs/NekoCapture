@@ -41,7 +41,7 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 
 - `BehaviorRunner` 等待动作和事件子列表完成后继续同级列表。只选区会保存范围，选区模式决定整条截图或录制分支。停止、保存、复制等动作按实际结果选择出口。
 - 并行录制各自拥有后端与面板。再次触发同一入口或松开配对的长按组合键时，定位所属会话。通用停止入口选择最近启动的活动会话。编辑器与导出各自持有帧租约。
-- 启动预热只创建隐藏选区窗和布局。真实选区请求负责显示与取帧。输入钩子只匹配和投递，耗时的采集、识别、编码和文件处理使用后台任务。
+- 启动预热准备隐藏选区窗和布局，快捷键加速开启时可准备 HDR 定格设备。真实选区请求负责显示与取帧。输入钩子只匹配和投递，耗时的采集、识别、编码和文件处理使用后台任务。
 - 配置结构、行为图和帧仓各自有版本。改结构时沿 `AppSettings`、`ConfigUpgrade` 或对应的读写端核对兼容性。设置默认位于 `%APPDATA%\NekoCapture\settings.json`，测试使用 `NC_SETTINGS_DIR` 指向隔离目录。
 - 业务控件使用 `Fluent.Ui` 或现有公共工厂。键位录入集中在「触发」，文案集中在 `Core/Strings`，调用方通过 `K.<界面>.<名字>` 取词。设置与编辑器的 SVG 图标集中在 [图标源](assets/interface-icons.svg)，用 `Fluent.Vector` 接入主题。其他界面的 Segoe Fluent Icons PUA 字形用 GlyphProbe 核对。动效由 `Fluent.Motion` 定义。
 - 注释只写当前契约。新增或修改的 `public`、`internal` 成员补齐中文 XML 文档、参数和返回值。单个产品源文件最多 700 行，按职责拆分。
@@ -50,7 +50,7 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 
 | 改动范围 | 验证方式 |
 | --- | --- |
-| 触发、录制路由、行为事件 | `trigger-hold`、`recording-route`、`behavior-presets`、`behavior-events` |
+| 触发、录制路由、行为事件 | `trigger-hold`、`hotkey-boost`、`recording-route`、`behavior-presets`、`behavior-events` |
 | 配置、帧仓、编码、拼接 | `settings-storage`、`frame-store`、`recording-fps`、`image-output`、`scroll-stitch` |
 | 控件吸附、裁切与透明 PNG | `control-border-crop`、`control-matte`、`control-contours`、`pin-interactions` |
 | 原图选字、贴图、截图提示与录制面板 | `ocr-result`、`ocr-selection`、`ocr-overlay-layout`、`editor-ocr`、`pin-interactions`、`capture-feedback` |

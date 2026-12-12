@@ -222,6 +222,7 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
         }
         while (sink != IntPtr.Zero && _pending.TryPeek(out var args))
         {
+            using var priority = new NekoCapture.Core.HotkeyPriority(_manifest.HotkeyBoost && args[0] == "--run-binding");
             if (!ResidentProtocol.Send(sink, args))
             {
                 _retry ??= new Timer(_ => QueueWork(["--retry-ui"]));

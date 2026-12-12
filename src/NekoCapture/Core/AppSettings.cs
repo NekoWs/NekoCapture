@@ -205,6 +205,9 @@ public bool EditableSelection { get; set; } = false;
     /// 开启时授权并重启为管理员，关闭时重启为普通权限；同时启用自启时使用最高权限登录任务。</summary>
     public bool RunAsAdmin { get; set; }
 
+    /// <summary>快捷键呼出时短暂提升调度优先级，空闲时保留预热工作集。</summary>
+    public bool HotkeyBoost { get; set; } = true;
+
     /// <summary>启动时显示就绪提示，关闭后静默进入托盘。</summary>
     public bool StartupToast { get; set; } = true;
 

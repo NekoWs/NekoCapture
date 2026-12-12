@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using NekoCapture.Capture;
 using NekoCapture.Services;
 
@@ -46,6 +47,52 @@ static partial class Program
             && crop.Hdr is { } hdr && hdr.Rgba.AsSpan().SequenceEqual(rgba.AsSpan(12))
             && crop.PixelBytes == 24,
             "HDR 与 SDR 裁切应有相同的像素起点与交集尺寸，缓存预算应计入两份数据。");
+
+        CheckOpaqueScRgbReadback(321, 205, [1.125f, 2.375f, 1.125f]);
+        CheckOpaqueScRgbReadback(1921, 1093, [2.375f]);
+    }
+
+    static void CheckOpaqueScRgbReadback(int width, int height, float[] whiteScales)
+    {
+        int rowLength = width * 4;
+        int sourceRowLength = rowLength + 12;
+        var source = new short[sourceRowLength * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int pixel = y * width + x;
+                int index = y * sourceRowLength + x * 4;
+                source[index] = unchecked((short)pixel);
+                source[index + 1] = unchecked((short)(pixel * 521 + 97));
+                source[index + 2] = unchecked((short)(pixel * 1213 + 57));
+                source[index + 3] = unchecked((short)(pixel * 29));
+            }
+        }
+
+        var handle = GCHandle.Alloc(source, GCHandleType.Pinned);
+        try
+        {
+            var expectedHdr = new short[rowLength];
+            var expectedBgra = new byte[rowLength];
+            foreach (float white in whiteScales)
+            {
+                var frame = DesktopSnapshot.ReadScRgb(handle.AddrOfPinnedObject(), sourceRowLength * sizeof(short),
+                    width, height, white, preserveAlpha: false);
+                var hdr = frame.Hdr ?? throw new InvalidOperationException("Missing scRGB readback.");
+                for (int y = 0; y < height; y++)
+                {
+                    source.AsSpan(y * sourceRowLength, rowLength).CopyTo(expectedHdr);
+                    DesktopSnapshot.ConvertRow(expectedHdr, expectedBgra, 1f / white);
+                    DesktopSnapshot.NormalizeHdr(expectedHdr, preserveAlpha: false);
+                    Require(frame.Bgra.AsSpan(y * rowLength, rowLength).SequenceEqual(expectedBgra),
+                        $"不透明读回的 BGRA 应保持相同的高光映射和通道顺序。white={white} row={y}");
+                    Require(hdr.Rgba.AsSpan(y * rowLength, rowLength).SequenceEqual(expectedHdr),
+                        $"不透明读回的 HDR 应保留原颜色位模式并统一 alpha。white={white} row={y}");
+                }
+            }
+        }
+        finally { handle.Free(); }
     }
 
     static short HalfBits(float value) => BitConverter.HalfToInt16Bits((Half)value);

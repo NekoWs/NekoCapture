@@ -121,6 +121,7 @@ internal static class ResidentBridge
         {
             SourceTicks = File.Exists(SettingsService.FilePath) ? File.GetLastWriteTimeUtc(SettingsService.FilePath).Ticks : 0,
             Enabled = value.Gestures.Enabled,
+            HotkeyBoost = value.HotkeyBoost,
             TraySingle = clicks.Single, TrayDouble = clicks.Double,
             Inputs = value.Gestures.ToBindings().Select(binding => new ResidentInput
             {
@@ -196,7 +197,7 @@ internal static class ResidentBridge
         {
             case "--run-binding":
                 var dto = host.Settings.Current.Gestures.Bindings.FirstOrDefault(binding => binding.Id == arguments.ElementAtOrDefault(1) && binding.Enabled);
-                if (dto?.ToBinding() is { } binding) new GestureInvoker(host).InvokeChain(binding);
+                if (dto?.ToBinding() is { } binding) GestureInvoker.RunOnUi(host, binding, dto);
                 break;
             case "--settings": SettingsWindow.ShowOrFocus(Page(arguments)); break;
             case "--help": HelpWindow.ShowOrFocus(); break;
