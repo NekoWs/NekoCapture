@@ -34,7 +34,7 @@ public static partial class K
         /// <summary>控件点按截图的边框裁切开关。</summary>
         public static readonly Str TrimControlBorder = new("settings.trimControlBorder", "按控件边框裁切", "Crop to control border");
         /// <summary>说明裁切范围和无法确认边框时的行为。</summary>
-        public static readonly Str TrimControlBorderHint = new("settings.trimControlBorderHint", "点按吸附的控件时裁除边框外的画面。边框不清晰时保留原选区。", "Click a snapped control to trim outside its visible border. If the border is unclear, keep the selected area.");
+        public static readonly Str TrimControlBorderHint = new("settings.trimControlBorderHint", "点按控件截图时裁去外侧背景，圆角外保留透明。轮廓不清晰时保留原选区。", "Click a snapped control to trim the surrounding background and keep rounded corners transparent. If the outline is unclear, keep the selection.");
         public static readonly Str Accent = new("settings.accent", "强调色", "Accent");
         public static readonly Str AccentColorEditorSelectionsSwitches = new("settings.accentColorEditorSelectionsSwitches", "用于选中、开关和进度", "Used for selections, switches, and progress");
         public static readonly Str ACustomOggWavFile = new("settings.aCustomOggWavFile", "自定义 OGG/WAV，点击更换", "Custom OGG/WAV; click to change");

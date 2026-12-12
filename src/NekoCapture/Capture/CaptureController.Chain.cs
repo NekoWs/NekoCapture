@@ -345,7 +345,7 @@ public sealed partial class CaptureController
                     catch (Exception ex) { Trace.Log($"window capture failed hwnd={target}: {ex}"); return null; }
                 }, frozen, frozenOrigin, region.Bounds, r => DesktopSnapshot.GrabRegion(r, region.DeviceName));
             if (trimControl && !wholeWindow && still != null && bounds.Equals(region.Bounds)
-                && ControlBorderCrop.TryCrop(still) is { } crop)
+                && ControlBorderCrop.TryCrop(still, frozen, bounds.X - frozenOrigin.X, bounds.Y - frozenOrigin.Y) is { } crop)
             {
                 var trimmed = new RectI(bounds.X + crop.Bounds.X, bounds.Y + crop.Bounds.Y, crop.Bounds.W, crop.Bounds.H);
                 return (crop.Frame, trimmed, false, crop.Transparent);

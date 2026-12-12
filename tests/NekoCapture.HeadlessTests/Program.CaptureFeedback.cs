@@ -21,11 +21,16 @@ static partial class Program
     static void TestPinInteractions()
     {
         var region = new RectI(-500, 80, 260, 160);
-        var pin = new PinWindow(Frame(region.W, region.H, 0), region, activateOnShow: false);
+        var opaque = Frame(region.W, region.H, 0);
+        var pin = new PinWindow(opaque, region, activateOnShow: false);
         try
         {
             pin.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             double width = pin.Width - 2;
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(pin);
+            Require(Math.Abs(width - region.W / dpi.DpiScaleX) < 0.0001
+                && Math.Abs(pin.Height - region.H / dpi.DpiScaleY - 2) < 0.0001,
+                "An opaque pin keeps its one-DIP outline.");
             var center = new Point(pin.Left + pin.Width / 2, pin.Top + pin.Height / 2);
             void Scroll(int delta)
             {
@@ -43,8 +48,55 @@ static partial class Program
             Scroll(-120);
             Require(Math.Abs(pin.Width - 2 - width) < 0.0001 && new WindowInteropHelper(pin).Handle == IntPtr.Zero,
                 "Reverse wheel motion must return to the original size without showing a window.");
+
+            var rounded = Frame(region.W, region.H, 0);
+            rounded.Bgra[3] = 0;
+            rounded.Bgra[7] = 128;
+            pin.UpdateFrame(rounded, Services.BgraImage.ToSource(rounded));
+            CheckRoundedPin(pin, region.W, region.H, 0, 0, 1, 0);
+            Require((center - new Point(pin.Left + pin.Width / 2, pin.Top + pin.Height / 2)).Length < 0.01,
+                "Replacing an opaque frame with a rounded frame must keep the pin centered.");
+
+            var rotate = pin.BuildMenu().Items.OfType<MenuItem>().Single(item => item.InputGestureText == "R");
+            rotate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            CheckRoundedPin(pin, region.H, region.W, region.H - 1, 0, region.H - 1, 1);
+
+            var rotatedOpaque = PinRotate.Rotate90Cw(opaque);
+            pin.UpdateFrame(rotatedOpaque, Services.BgraImage.ToSource(rotatedOpaque));
+            Require(Math.Abs(pin.Width - region.H / dpi.DpiScaleX - 2) < 0.0001
+                && Math.Abs(pin.Height - region.W / dpi.DpiScaleY - 2) < 0.0001,
+                "Replacing a rounded frame with an opaque frame must restore its outline and inset.");
+
+            var initialRounded = new PinWindow(rounded, region, activateOnShow: false);
+            try
+            {
+                initialRounded.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                CheckRoundedPin(initialRounded, region.W, region.H, 0, 0, 1, 0);
+            }
+            finally { initialRounded.Close(); }
         }
         finally { pin.Close(); }
+
+        static void CheckRoundedPin(PinWindow window, int width, int height, int clearX, int clearY, int edgeX, int edgeY)
+        {
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+            var size = new Size(width / dpi.DpiScaleX, height / dpi.DpiScaleY);
+            Require(Math.Abs(window.Width - size.Width) < 0.0001 && Math.Abs(window.Height - size.Height) < 0.0001,
+                "A rounded pin must use exactly its image dimensions.");
+            var content = (FrameworkElement)window.Content;
+            content.Measure(size);
+            content.Arrange(new Rect(size));
+            content.UpdateLayout();
+            var view = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height,
+                96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, System.Windows.Media.PixelFormats.Pbgra32);
+            view.Render(content);
+            var pixels = Services.BgraImage.FromSource(view)!.Bgra;
+            Require(pixels[(clearY * width + clearX) * 4 + 3] == 0
+                && pixels[(edgeY * width + edgeX) * 4 + 3] == 128
+                && pixels[(width / 2) * 4 + 3] == 255,
+                "The transparent corner and partial edge must be retained at their original pixel positions.");
+            Require(new WindowInteropHelper(window).Handle == IntPtr.Zero, "Pin rendering must stay offscreen.");
+        }
     }
 
     static void TestToastControlsAndPlacement()

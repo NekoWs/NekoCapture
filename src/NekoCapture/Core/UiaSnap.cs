@@ -151,11 +151,10 @@ public static class UiaSnap
                 try
                 {
                     var cached = e.Cached;
-                    var rc = cached.BoundingRectangle;
-                    if (rc == System.Windows.Rect.Empty || rc.Width <= 0 || rc.Height <= 0) continue;
+                    if (ElementSnap.PixelBounds(cached.BoundingRectangle) is not { } bounds) continue;
                     items.Add(new Item
                     {
-                        Rect = new RectI((int)rc.X, (int)rc.Y, (int)Math.Round(rc.Width), (int)Math.Round(rc.Height)),
+                        Rect = bounds,
                         Type = cached.ControlType,
                         Name = cached.Name ?? "", Element = e,
                     });

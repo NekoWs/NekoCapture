@@ -52,7 +52,7 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 | --- | --- |
 | 触发、录制路由、行为事件 | `trigger-hold`、`recording-route`、`behavior-presets`、`behavior-events` |
 | 配置、帧仓、编码、拼接 | `settings-storage`、`frame-store`、`recording-fps`、`image-output`、`scroll-stitch` |
-| 控件边框裁切与透明 PNG | `control-border-crop` |
+| 控件吸附、裁切与透明 PNG | `control-border-crop`、`control-matte`、`control-contours`、`pin-interactions` |
 | 原图选字、贴图、截图提示与录制面板 | `ocr-result`、`ocr-selection`、`ocr-overlay-layout`、`editor-ocr`、`pin-interactions`、`capture-feedback` |
 | 选区、标注、裁剪与时间轴 | `picker-border-drag`、`picker-drag-release`、`editor-gestures`、`editor-crop`、`editor-timeline` |
 | 剪贴板格式、离屏排版与启动预热 | `clipboard-wire`、`settings-search`、`settings-page-motion`、`update-card-layout`、`guide-layout`、`picker-startup` |

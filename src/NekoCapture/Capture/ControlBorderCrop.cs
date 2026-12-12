@@ -23,13 +23,19 @@ internal static partial class ControlBorderCrop
 
     /// <summary>依据四条边或相邻圆角确认形状，保留边框及内侧像素。</summary>
     /// <param name="source">未裁切的桌面合成帧，输入像素保持只读。</param>
+    /// <param name="frozen">同次定格的显示器画面，只供小圆角取样相邻底色。</param>
+    /// <param name="originX">选区左边界在定格帧内的物理横坐标。</param>
+    /// <param name="originY">选区上边界在定格帧内的物理纵坐标。</param>
     /// <returns>新帧、相对原帧的裁切框及是否含透明角；边界不确定或无需裁切时为空。</returns>
-    internal static (CapturedFrame Frame, RectI Bounds, bool Transparent)? TryCrop(CapturedFrame source)
+    internal static (CapturedFrame Frame, RectI Bounds, bool Transparent)? TryCrop(
+        CapturedFrame source, CapturedFrame? frozen = null, int originX = 0, int originY = 0)
     {
         int minSide = Math.Min(source.W, source.H);
-        if (minSide < 12 || (long)source.W * source.H * 4 != source.Bgra.Length) return null;
+        if (minSide < 8 || (long)source.W * source.H * 4 != source.Bgra.Length) return null;
 
         var fullBounds = new RectI(0, 0, source.W, source.H);
+        if (TryCropFilled(source, fullBounds, frozen, originX, originY) is { } filled) return filled;
+        if (minSide < 12) return null;
         int inset = Math.Min(MaxInset, minSide / 5);
         var top = Scan(source, Side.Top, inset);
         if (top.Count == 0) return TryCropRoundedWithMargin(source, fullBounds, inset);
@@ -56,6 +62,7 @@ internal static partial class ControlBorderCrop
         }
         if (bestScore == 0) return TryCropRoundedWithMargin(source, fullBounds, inset);
 
+        if (!bounds.Equals(fullBounds) && TryCropFilled(source, bounds) is { } outlined) return outlined;
         var topLeft = CornerCuts(source, bounds, outline, right: false, bottom: false);
         var topRight = CornerCuts(source, bounds, outline, right: true, bottom: false);
         var bottomLeft = CornerCuts(source, bounds, outline, right: false, bottom: true);
@@ -66,9 +73,9 @@ internal static partial class ControlBorderCrop
         if (!transparent && bounds.W == source.W && bounds.H == source.H) return null;
 
         var frame = BgraImage.Crop(source, bounds.X, bounds.Y, bounds.W, bounds.H)!;
+        SetOpaque(frame);
         if (transparent)
         {
-            SetOpaque(frame);
             MaskTracedCorner(source, bounds, frame, topLeft, new Corner(false, false));
             MaskTracedCorner(source, bounds, frame, topRight, new Corner(true, false));
             MaskTracedCorner(source, bounds, frame, bottomLeft, new Corner(false, true));
@@ -80,40 +87,57 @@ internal static partial class ControlBorderCrop
     private static (CapturedFrame Frame, RectI Bounds, bool Transparent)? TryCropRoundedWithMargin(
         CapturedFrame source, RectI fullBounds, int maxInset)
     {
-        if (TryCropRounded(source, fullBounds) is { } flush) return flush;
-
         int left = ExteriorInset(source, Side.Left, maxInset), right = ExteriorInset(source, Side.Right, maxInset);
         int top = ExteriorInset(source, Side.Top, maxInset), bottom = ExteriorInset(source, Side.Bottom, maxInset);
-        if (left + right + top + bottom == 0) return null;
-        // 外侧底色只能提供候选范围，裁切仍需四个圆角的横纵轮廓共同确认。
-        return TryCropRounded(source, new RectI(left, top, fullBounds.W - left - right, fullBounds.H - top - bottom));
+        if (left + right + top + bottom > 0)
+        {
+            // 外侧条带只能提供候选范围，裁切仍需核对内缩后的完整轮廓。
+            var bounds = new RectI(left, top, fullBounds.W - left - right, fullBounds.H - top - bottom);
+            if ((TryCropFilled(source, bounds) ?? TryCropRounded(source, bounds)) is { } inset) return inset;
+            if (left > 0 && right > 0 && top > 0 && bottom > 0 && ClosedRectangle(source, bounds))
+            {
+                var frame = BgraImage.Crop(source, left, top, bounds.W, bounds.H)!;
+                SetOpaque(frame);
+                return (frame, bounds, false);
+            }
+        }
+        return TryCropRounded(source, fullBounds);
+    }
+
+    private static bool ClosedRectangle(CapturedFrame source, RectI bounds)
+    {
+        // 无描边的直角控件需要四边闭合，连角点也要有从外侧到填充色的过渡。
+        if (ReadPaint(source, bounds) is not { Kind: PaintKind.Flat } paint) return false;
+        for (int x = bounds.X; x < bounds.Right; x++)
+            if (!Matches(x, bounds.Y, 0, -1) || !Matches(x, bounds.Bottom - 1, 0, 1)) return false;
+        for (int y = bounds.Y; y < bounds.Bottom; y++)
+            if (!Matches(bounds.X, y, -1, 0) || !Matches(bounds.Right - 1, y, 1, 0)) return false;
+        return true;
+
+        bool Matches(int x, int y, int dx, int dy) => Difference(At(source, x, y), paint.Edge) <= 2
+            && Difference(At(source, x + dx, y + dy), paint.Edge) >= MinArcContrast;
     }
 
     private static int ExteriorInset(CapturedFrame frame, Side side, int maxInset)
     {
         int length = side is Side.Top or Side.Bottom ? frame.W : frame.H;
-        var backdrop = AtSide(frame, side, length / 2, 0);
-        // 外侧连续条带与两个角点同色，避免把边框本身当成背景。
-        if (Difference(AtSide(frame, side, 0, 0), backdrop) > MinArcContrast
-            || Difference(AtSide(frame, side, length - 1, 0), backdrop) > MinArcContrast) return 0;
-
-        int start = length / 4, end = length - start - 1;
+        int center = length / 2;
+        var middle = AtSide(frame, side, center, 0);
+        var ends = MixTone(AtSide(frame, side, 0, 0), AtSide(frame, side, length - 1, 0), 0.5);
+        // 贴边描边与外侧底色之间的过渡位于选区之外，此时内侧过渡不能用来内缩。
+        if (Difference(middle, ends) > ToneTolerance) return 0;
+        // 比较同一条法线上的相邻像素，允许外侧沿切线渐变、沿法线缓慢加深。
+        int spread = Math.Clamp(length / 14, 2, 6);
         for (int depth = 1; depth <= maxInset; depth++)
         {
-            var candidate = AtSide(frame, side, length / 2, depth);
-            int exterior = 0, transitions = 0;
-            for (int sample = 0; sample < Samples; sample++)
+            int transitions = 0;
+            for (int along = center - spread; along <= center + spread; along++)
             {
-                int along = start + (int)((long)(end - start) * sample / (Samples - 1));
                 var prior = AtSide(frame, side, along, depth - 1);
-                if (Difference(prior, backdrop) > MinArcContrast) continue;
-                exterior++;
                 var current = AtSide(frame, side, along, depth);
-                if (Difference(current, prior) >= MinContrast && Difference(current, candidate) <= ToneTolerance)
-                    transitions++;
+                if (Difference(current, prior) >= MinArcContrast) transitions++;
             }
-            if (transitions >= MinAgreement) return depth;
-            if (exterior < MinAgreement) break;
+            if (transitions >= 2 * spread) return depth;
         }
         return 0;
     }

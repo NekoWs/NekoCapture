@@ -366,15 +366,21 @@ public static class ElementSnap
     }
     private static RectI? FromUia(AutomationElement el)
     {
-        try
-        {
-            var r = el.Current.BoundingRectangle;
-            if (r == Rect.Empty || double.IsInfinity(r.Width) || double.IsInfinity(r.Height) ||
-                r.Width <= 0 || r.Height <= 0)
-                return null;
-            return new RectI((int)r.X, (int)r.Y, (int)Math.Round(r.Width), (int)Math.Round(r.Height));
-        }
+        try { return PixelBounds(el.Current.BoundingRectangle); }
         catch { return null; }
+    }
+
+    /// <summary>取覆盖 UIA 边界的物理像素，保留缩放后两侧不足一像素的可见部分。</summary>
+    /// <param name="bounds">控件在虚拟桌面上的 UIA 边界，允许负坐标。</param>
+    /// <returns>左上包含、右下排除的像素范围；无效或越界的矩形为空。</returns>
+    internal static RectI? PixelBounds(Rect bounds)
+    {
+        if (!(bounds.Width > 0 && bounds.Height > 0)) return null;
+        double x = Math.Floor(bounds.Left), y = Math.Floor(bounds.Top);
+        double right = Math.Ceiling(bounds.Right), bottom = Math.Ceiling(bounds.Bottom);
+        if (!(x >= int.MinValue && y >= int.MinValue && right <= int.MaxValue && bottom <= int.MaxValue
+            && right - x is > 0 and <= int.MaxValue && bottom - y is > 0 and <= int.MaxValue)) return null;
+        return new RectI((int)x, (int)y, (int)(right - x), (int)(bottom - y));
     }
 
     private static long Area(RectI r) => (long)r.W * r.H;

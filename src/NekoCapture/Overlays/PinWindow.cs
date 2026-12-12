@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using NekoCapture.Capture;
 using NekoCapture.Encoding;
@@ -32,7 +33,7 @@ public sealed class PinWindow : Window
     int _rotSteps;             // 累计顺时针 90° 次数，刷新后按同角度重放
     readonly Image _img;
     readonly Border _snack;
-    Border _card;   // 入场「落图」缩放动画挂这（RenderTransform 空闲，Rotate 转的是帧数据非变换）
+    readonly Border _card;   // 入场「落图」缩放动画挂这（RenderTransform 空闲，Rotate 转的是帧数据非变换）
     readonly TextBlock _snackText;
     DispatcherTimer? _snackTimer;
     bool _refreshing, _closed;
@@ -60,7 +61,7 @@ public sealed class PinWindow : Window
     /// <param name="activateOnShow">true = Show 时激活并抢焦点（用户主动钉图，正盯着它）；
     /// false = 静默出现、点击客户区才激活（"截图后=贴图"，不打断原应用操作）。</param>
     /// <param name="initialBitmap">后台准备的冻结位图；null 时按帧创建。</param>
-    public PinWindow(CapturedFrame frame, RectI physPos, bool activateOnShow = true, System.Windows.Media.Imaging.BitmapSource? initialBitmap = null)
+    public PinWindow(CapturedFrame frame, RectI physPos, bool activateOnShow = true, BitmapSource? initialBitmap = null)
     {
         _frame = frame;
         _srcRegion = physPos; // 记住源区域，供「更新内容」原地重抓
@@ -82,17 +83,15 @@ public sealed class PinWindow : Window
         _img = new Image { Source = src, Stretch = Stretch.Fill };
         RenderOptions.SetBitmapScalingMode(_img, BitmapScalingMode.HighQuality);
 
-        // 1px 深色描边：任何桌面背景上都看得见边界；圆角与截图工具贴图观感一致
-        var border = new Border
+        _card = new Border
         {
             CornerRadius = new CornerRadius(4),
             BorderBrush = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)),
-            BorderThickness = new Thickness(1),
             Child = _img,
             ClipToBounds = true,
+            RenderTransformOrigin = new Point(0.5, 0.5),
         };
-        border.RenderTransformOrigin = new Point(0.5, 0.5);
-        _card = border;
+        ApplyFrameBorder();
         Opacity = 0; // 首帧前保持隐藏，ContentRendered 后开始淡入和缩放。
         // 贴图内轻提示浮层（识别文字等反馈用；贴图无独立 snackbar），默认隐藏，Flash 淡入淡出
         _snackText = new TextBlock
@@ -116,15 +115,15 @@ public sealed class PinWindow : Window
             Child = _snackText,
         };
         Content = new Grid();
-        ((Grid)Content).Children.Add(border);
+        ((Grid)Content).Children.Add(_card);
         ((Grid)Content).Children.Add(_snack);
 
         Loaded += (_, _) =>
         {
             // 物理像素 → DIP：1:1 显示（与 RegionOutlineWindow 同款换算），钉在原捕获位置
             var d = VisualTreeHelper.GetDpi(this);
-            _baseW = frame.W / d.DpiScaleX;
-            _baseH = frame.H / d.DpiScaleY;
+            _baseW = _frame.W / d.DpiScaleX;
+            _baseH = _frame.H / d.DpiScaleY;
             Left = physPos.X / d.DpiScaleX;
             Top = physPos.Y / d.DpiScaleY;
             ApplyScale();
@@ -313,24 +312,43 @@ public sealed class PinWindow : Window
     {
         _img.Width = _baseW * _scale;
         _img.Height = _baseH * _scale;
-        Width = _img.Width + 2;
-        Height = _img.Height + 2;
+        Width = _img.Width + 2 * _card.BorderThickness.Left;
+        Height = _img.Height + 2 * _card.BorderThickness.Top;
+    }
+
+    void ApplyFrameBorder()
+    {
+        // 任一角带透明度时按图像自身轮廓显示，四角不透明时保留深色描边。
+        var pixels = _frame.Bgra;
+        int lastRow = (_frame.H - 1) * _frame.W * 4;
+        int topRight = _frame.W * 4 - 1;
+        bool transparentCorner = pixels[3] != 255 || pixels[topRight] != 255
+            || pixels[lastRow + 3] != 255 || pixels[lastRow + topRight] != 255;
+        _card.BorderThickness = new Thickness(transparentCorner ? 0 : 1);
+    }
+
+    /// <summary>替换显示帧，应用新帧轮廓和尺寸，保留贴图中心与缩放比例。</summary>
+    /// <param name="frame">新帧的像素与尺寸。</param>
+    /// <param name="source">新帧对应的冻结位图。</param>
+    internal void UpdateFrame(CapturedFrame frame, BitmapSource source)
+    {
+        double cx = Left + Width / 2, cy = Top + Height / 2;
+        _frame = frame;
+        _img.Source = source;
+        ApplyFrameBorder();
+        var d = VisualTreeHelper.GetDpi(this);
+        _baseW = frame.W / d.DpiScaleX;
+        _baseH = frame.H / d.DpiScaleY;
+        ApplyScale();
+        Left = cx - Width / 2; Top = cy - Height / 2;
     }
 
     /// <summary>顺时针旋转 90°（无损像素重排），以中心为锚保持位置不漂移；转 4 次回原图。</summary>
     void Rotate()
     {
         _rotSteps = (_rotSteps + 1) % 4; // 记录角度，刷新后重放
-        _frame = Core.PinRotate.Rotate90Cw(_frame);
-        var src = BgraImage.ToSource(_frame);
-        src.Freeze();
-        _img.Source = src;
-        var d = VisualTreeHelper.GetDpi(this);
-        _baseW = _frame.W / d.DpiScaleX;
-        _baseH = _frame.H / d.DpiScaleY;
-        double cx = Left + Width / 2, cy = Top + Height / 2;
-        ApplyScale();
-        Left = cx - Width / 2; Top = cy - Height / 2;
+        var rotated = Core.PinRotate.Rotate90Cw(_frame);
+        UpdateFrame(rotated, BgraImage.ToSource(rotated));
         Core.Trace.Log($"pin-rotate → {_frame.W}x{_frame.H}");
     }
 
@@ -357,14 +375,8 @@ public sealed class PinWindow : Window
                 return (frame, BgraImage.ToSource(frame));
             });
             if (_closed || _closingOut) return;
-            if (f == null) { Flash(Core.Loc.T(K.Pin.RefreshFailed)); return; }
-            _frame = f;
-            _img.Source = source;
-            var d = VisualTreeHelper.GetDpi(this);
-            _baseW = f.W / d.DpiScaleX; _baseH = f.H / d.DpiScaleY;
-            double cx = Left + Width / 2, cy = Top + Height / 2;
-            ApplyScale();
-            Left = cx - Width / 2; Top = cy - Height / 2;
+            if (f == null || source == null) { Flash(Core.Loc.T(K.Pin.RefreshFailed)); return; }
+            UpdateFrame(f, source);
             Flash(Core.Loc.T(K.Pin.Updated));
             Core.Trace.Log($"pin-refresh {f.W}x{f.H}");
         }

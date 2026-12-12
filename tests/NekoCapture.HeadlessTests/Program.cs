@@ -55,6 +55,8 @@ static partial class Program
             ("scroll-stitch", TestScrollStitch),
             ("image-output", TestImageOutput),
             ("control-border-crop", TestControlBorderCrop),
+            ("control-matte", CheckControlMatte),
+            ("control-contours", CheckControlContours),
             ("clipboard-wire", TestClipboardWire),
             ("ocr-result", TestOcrResult),
             ("ocr-selection", TestOcrSelection),
