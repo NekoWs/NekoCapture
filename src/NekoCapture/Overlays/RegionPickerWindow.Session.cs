@@ -153,15 +153,21 @@ public sealed partial class RegionPickerWindow
         if (_snap == null && frozen != null)
             try { _snap = Services.BgraImage.ToSource(frozen); } catch { _snap = null; }
         if (_freezeBg != null) _freezeBg.Source = _snap;
-        System.Threading.Interlocked.Exchange(ref _pregrabBytes, 0);
     }
 
     /// <summary>释放隐藏窗口持有的大图与窗口预抓缓存，避免常驻壳把 4K 像素一直留在内存里。</summary>
     internal void ReleaseFrame()
     {
         SetFrame(null, null);
-        _winCache.Clear();
-        System.Threading.Interlocked.Exchange(ref _pregrabStarted, 0);
+        // CroppedBitmap 持有整屏位图，隐藏放大镜本身不会断开引用。
+        if (_loupeImg != null) _loupeImg.Source = null;
+        lock (_winCache)
+        {
+            _frameGeneration++;
+            _winCache.Clear();
+            _pregrabBytes = 0;
+            _pregrabStarted = false;
+        }
     }
 
     /// <summary>本次选区开始接管全局键、顶层巡检与指针采样；重复调用安全。</summary>

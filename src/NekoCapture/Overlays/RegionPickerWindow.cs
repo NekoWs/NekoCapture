@@ -45,7 +45,8 @@ public sealed partial class RegionPickerWindow : Window
     private CapturedFrame? _snapFrame;  // 定格全屏帧（裁选区用，物理 BGRA）
     private Image? _freezeBg; // 定格背景图（让屏幕看起来定格）
     // 定格时后台预抓的窗口干净画面缓存（HWND → 帧+区域）；点窗口命中即用，避免实时抓（定格+干净）
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, (CapturedFrame Frame, RectI Region)> _winCache = new();
+    private readonly Dictionary<IntPtr, (CapturedFrame Frame, RectI Region)> _winCache = new();
+    private int _frameGeneration;
 
     // 置顶带巡检定时器：Loaded 起每 400ms 重插一次，防被游戏等霸屏窗压住；窗口不可见即停
     readonly System.Windows.Threading.DispatcherTimer _topTimer;
@@ -62,6 +63,7 @@ public sealed partial class RegionPickerWindow : Window
     void StartFreezeSnapshot()
     {
         var monitor = _monitor;
+        int generation = _frameGeneration;
         _ = Task.Run(() =>
         {
             var f = DesktopSnapshot.Grab(monitor);
@@ -73,6 +75,7 @@ public sealed partial class RegionPickerWindow : Window
             {
                 Dispatcher.BeginInvoke(() =>
                 {
+                    if (_finished || generation != _frameGeneration) return;
                     _snap = src; _snapBgra = f.Bgra; _snapW = f.W; _snapFrame = f;
                     if (_freezeBg != null) { _freezeBg.Source = src; _freezeBg.Opacity = 1; }
                     Core.Trace.Log($"picker freeze snapshot ready ({f.W}x{f.H}) heap={GC.GetTotalMemory(false) >> 20}MB");
@@ -82,30 +85,30 @@ public sealed partial class RegionPickerWindow : Window
         });
     }
 
-    /// <summary>定格+窗口截图都开时，后台按 Z 序（聚焦窗最优先）预抓「完整可见」窗口的干净画面（WGC，
-    /// 带透明圆角+可选投影），缓存到 _winCache。点窗口命中即用＝定格+干净；没缓存好则控制器实时抓兜底。
-    /// 只抓本屏、完整可见（未被更靠上窗遮挡）、数量取前 N 个；每个失败静默跳过；选区结束即停。</summary>
-    /// <summary>
-    /// 窗口预抓取推迟到首帧画完之后：它要按 Z 序抓若干窗口（WGC），
-    /// 与首帧渲染抢同一批 CPU 与 DWM 资源时，选区窗会晚十几到几十毫秒才出现。
-    /// 预抓的目的只是点选时有干净像素可用，晚开一拍没有损失。
-    /// </summary>
+    /// <summary>首次加载等待 ContentRendered，复用时让渲染优先于窗口预抓。点选未命中时按需捕获。</summary>
     private void DeferWindowPregrab()
     {
-        if (_firstFrameDone) { StartWindowPregrab(); return; }
+        if (_firstFrameDone)
+        {
+            PostPickerInput(_sessionVersion, StartWindowPregrab, System.Windows.Threading.DispatcherPriority.Background);
+            return;
+        }
+        int generation = _frameGeneration;
         void Kick(object? s, EventArgs e)
         {
             ContentRendered -= Kick;
-            StartWindowPregrab();
+            if (!_finished && generation == _frameGeneration) StartWindowPregrab();
         }
         ContentRendered += Kick;
     }
     void StartWindowPregrab()
     {
-        if (System.Threading.Interlocked.Exchange(ref _pregrabStarted, 1) != 0) return;
+        if (_pregrabStarted) return;
+        _pregrabStarted = true;
         var self = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         int max = _pregrabMax; bool shadow = _windowShadow; var mon = _monitorPhys;
         int bytesPerPixel = _snapFrame?.Hdr != null ? 12 : 4;
+        int generation = _frameGeneration;
         _ = Task.Run(() =>
         {
             try
@@ -125,21 +128,26 @@ public sealed partial class RegionPickerWindow : Window
                 var sizes = cands.ToDictionary(candidate => candidate.Hwnd, candidate => candidate.Bounds);
                 foreach (var h in order)
                 {
-                    if (_finished) return; // 选区已结束，别再抓
+                    if (generation != Volatile.Read(ref _frameGeneration)) return;
                     if (System.Threading.Interlocked.Read(ref _pregrabBytes) >= PregrabBudgetBytes) break;
                     if (sizes.TryGetValue(h, out var expected) && (expected.W + 64L) * (expected.H + 64L) * bytesPerPixel
                         > PregrabBudgetBytes - System.Threading.Interlocked.Read(ref _pregrabBytes)) continue;
                     try
                     {
                         var (f, r) = WindowCapture.Grab(h, shadow, captureHdr: true);
-                        if (_finished || f.PixelBytes > PregrabBudgetBytes - System.Threading.Interlocked.Read(ref _pregrabBytes)) continue;
-                        _winCache[h] = (f, r);
-                        System.Threading.Interlocked.Add(ref _pregrabBytes, f.PixelBytes);
+                        lock (_winCache)
+                        {
+                            if (generation != _frameGeneration) return;
+                            if (f.PixelBytes > PregrabBudgetBytes - _pregrabBytes) continue;
+                            _winCache[h] = (f, r);
+                            _pregrabBytes += f.PixelBytes;
+                        }
                     }
                     catch { }
                 }
-                Core.Trace.Log($"picker pregrab cached={_winCache.Count}/{order.Count} " +
-                    $"bytes={System.Threading.Interlocked.Read(ref _pregrabBytes) >> 20}MB");
+                int count;
+                lock (_winCache) count = _winCache.Count;
+                Core.Trace.Log($"picker pregrab cached={count}/{order.Count} bytes={Interlocked.Read(ref _pregrabBytes) >> 20}MB");
             }
             catch (Exception e) { Core.Trace.Log("picker pregrab err " + e.Message); }
         });
@@ -150,7 +158,7 @@ public sealed partial class RegionPickerWindow : Window
 
     /// <summary>本次预抓已占用的像素字节数，后台线程累加，选区关闭时读它决定要不要回收。</summary>
     private long _pregrabBytes;
-    private int _pregrabStarted;
+    private bool _pregrabStarted;
 
     /// <summary>大块选区缓存释放后请求优化回收，不强制整堆压缩或等待终结器。</summary>
     /// <param name="bigBytes">选区瞬时像素字节数，达到 48 MB 才请求回收。</param>
@@ -162,7 +170,7 @@ public sealed partial class RegionPickerWindow : Window
 
     /// <summary>
     /// 取定格瞬间预抓的窗口干净画面（干净圆角 + 可选投影），命中即免去实时重抓。
-    /// 缓存只增不淘汰，随本窗 <c>Closed</c> 一并清空。
+    /// 本次选区结束时清空缓存，异步回来的过期帧直接丢弃。
     /// </summary>
     /// <param name="hwnd">目标窗口句柄；0 与未预抓的句柄一律不命中。</param>
     /// <param name="frame">命中时为窗口帧（BGRA，可能带 alpha）；未命中时为 null，不得读取。</param>
@@ -170,7 +178,8 @@ public sealed partial class RegionPickerWindow : Window
     /// <returns>true = 命中，两个 out 参数有效；false = 该窗没被抓到（被遮挡、不在本屏或尚未轮到），调用方自行实时抓。</returns>
     public bool TryGetCachedWindow(IntPtr hwnd, out CapturedFrame frame, out RectI region)
     {
-        if (_winCache.TryGetValue(hwnd, out var v)) { frame = v.Frame; region = v.Region; return true; }
+        lock (_winCache)
+            if (_winCache.TryGetValue(hwnd, out var v)) { frame = v.Frame; region = v.Region; return true; }
         frame = null!; region = default; return false;
     }
 
@@ -366,7 +375,9 @@ public sealed partial class RegionPickerWindow : Window
         {
             EndSession();
             var sf = _snapFrame;
-            ReclaimAfterClose((sf?.PixelBytes ?? 0) + System.Threading.Interlocked.Read(ref _pregrabBytes));
+            long bytes = (sf?.PixelBytes ?? 0) + System.Threading.Interlocked.Read(ref _pregrabBytes);
+            ReleaseFrame();
+            ReclaimAfterClose(bytes);
         };
 
         BuildPickerSurface();

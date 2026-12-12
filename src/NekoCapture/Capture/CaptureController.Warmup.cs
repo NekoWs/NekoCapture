@@ -32,9 +32,14 @@ public sealed partial class CaptureController
         _nextTrim = Environment.TickCount64 + 15000;
         long before = 0;
         try { using var process = System.Diagnostics.Process.GetCurrentProcess(); before = process.WorkingSet64; } catch { }
-        // 仅保留轻量的预热工作集。大图处理后仍允许系统收回空闲页面。
-        if (_settings.Current.HotkeyBoost && before is > 0 and <= (256L << 20)) return;
+        // 小工作集不反复裁剪。大图处理后先裁剪，再让设备初始化触及下次取帧所需的页面。
+        if (_settings.Current.HotkeyBoost && before is > 0 and <= (96L << 20)) return;
         Memory.TrimWorkingSet();
+        if (_pickerDevice != null && _settings.Current is { HotkeyBoost: true, FreezeOnSelect: true })
+        {
+            var cursor = Win32Wrap.GetCursorPosition();
+            _pickerDevice.Warm(Monitors.Nearest(cursor.X, cursor.Y));
+        }
         try
         {
             using var process = System.Diagnostics.Process.GetCurrentProcess();

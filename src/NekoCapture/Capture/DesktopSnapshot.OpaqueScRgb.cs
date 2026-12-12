@@ -23,7 +23,6 @@ internal static partial class DesktopSnapshot
         bool boost = Core.HotkeyPriority.Active;
         void ReadRows(int begin, int end)
         {
-            using var priority = new Core.HotkeyPriority(boost);
             for (int y = begin; y < end; y++)
             {
                 int offset = y * rowLength;
@@ -32,16 +31,26 @@ internal static partial class DesktopSnapshot
             }
         }
 
-        // 每个分片写入连续且互不重叠的行，分片完成后才解除映射。
-        int workers = Math.Min(Math.Min(4, Environment.ProcessorCount),
+        int workers = Math.Min(Math.Min(boost ? 6 : 4, Environment.ProcessorCount),
             Math.Min(height, bgra.Length / 4 / ScRgbParallelPixels));
         if (workers <= 1)
         {
             ReadRows(0, height);
             return;
         }
-        Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers },
-            index => ReadRows((int)((long)index * height / workers), (int)((long)(index + 1) * height / workers)));
+        // 空闲后线程池可能还未恢复并发。先到的线程继续领取行块，全部完成后再解除映射。
+        int rows = Math.Max(1, height / (workers * 8));
+        int next = 0;
+        Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, _ =>
+        {
+            using var priority = new Core.HotkeyPriority(boost);
+            while (true)
+            {
+                int begin = Interlocked.Add(ref next, rows) - rows;
+                if (begin >= height) break;
+                ReadRows(begin, Math.Min(begin + rows, height));
+            }
+        });
     }
 
     private static void ConvertOpaqueScRgb(Span<short> rgba, Span<byte> bgra, OpaqueScRgbTable table)

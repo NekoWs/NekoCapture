@@ -34,11 +34,11 @@ internal static partial class DesktopSnapshot
             {
                 hdrDetected = true;
                 var handle = monitor.ResolveHMonitor();
-                var item = WgcNative.CreateItemForMonitor(handle);
-                if (item.Size.Width != monitor.Bounds.W || item.Size.Height != monitor.Bounds.H)
-                    throw new InvalidOperationException("WGC monitor size changed");
                 var local = new RectI(region.X - monitor.Bounds.X, region.Y - monitor.Bounds.Y, region.W, region.H);
-                var frame = GrabScRgb(item, handle, white, preserveAlpha: false, crop: local, cache: device);
+                var frame = device != null && region.Equals(monitor.Bounds)
+                    ? device.Grab(monitor, handle, white)
+                    : GrabScRgb(WgcNative.CreateItemForMonitor(handle), handle, white, preserveAlpha: false,
+                        crop: local, expected: monitor.Bounds);
                 Core.Trace.Log($"HDR snapshot WGC {frame.W}x{frame.H} white={white:F3}");
                 return frame;
             }
@@ -58,12 +58,30 @@ internal static partial class DesktopSnapshot
     /// <param name="white">显示器的 SDR 参考白，以 80 nits 为单位。</param>
     /// <param name="preserveAlpha">是否保留窗口的透明像素。</param>
     /// <param name="crop">捕获项内的像素范围，空值表示整个捕获项。</param>
-    /// <param name="cache">仅供快捷键定格取帧使用的设备缓存。</param>
+    /// <param name="expected">显示器的预期物理范围，窗口截图不指定。</param>
     /// <returns>同帧的 BGRA 和 HDR 像素。</returns>
     internal static CapturedFrame GrabScRgb(GraphicsCaptureItem item, IntPtr monitor, float white, bool preserveAlpha,
-        RectI? crop = null, PickerDevice? cache = null)
+        RectI? crop = null, RectI? expected = null)
+    {
+        var device = WgcNative.CreateDirect3DDeviceForDisplay(monitor, out _);
+        try { return ReadScRgbFrame(item, device, white, preserveAlpha, crop, expected); }
+        finally { Marshal.Release(device); }
+    }
+
+    /// <summary>借用设备读取一帧，返回前关闭会话并释放纹理。</summary>
+    /// <param name="item">显示器或窗口捕获项。</param>
+    /// <param name="deviceAbi">调用方持有的 D3D11 设备。</param>
+    /// <param name="white">当前 SDR 参考白倍率。</param>
+    /// <param name="preserveAlpha">是否保留窗口透明度。</param>
+    /// <param name="crop">相对捕获项的裁剪范围，留空读取完整帧。</param>
+    /// <param name="expected">显示器的预期物理范围，窗口截图不指定。</param>
+    /// <returns>同帧的 BGRA 和 HDR 像素。</returns>
+    internal static CapturedFrame ReadScRgbFrame(GraphicsCaptureItem item, IntPtr deviceAbi, float white,
+        bool preserveAlpha, RectI? crop = null, RectI? expected = null)
     {
         var size = item.Size;
+        if (expected is { } bounds && (size.Width != bounds.W || size.Height != bounds.H))
+            throw new InvalidOperationException("WGC monitor size changed");
         int width = size.Width, height = size.Height;
         if (width < 2 || height < 2) throw new InvalidOperationException("WGC snapshot size");
         var full = new RectI(0, 0, width, height);
@@ -71,54 +89,27 @@ internal static partial class DesktopSnapshot
         if (region.W < 1 || region.H < 1 || !WindowCapture.Intersect(full, region).Equals(region))
             throw new InvalidOperationException("WGC snapshot crop");
 
-        var cached = cache?.Take(monitor) ?? IntPtr.Zero;
-        if (cached != IntPtr.Zero)
+        var inspectable = new WinRT.IInspectable(WinRT.ComWrappersSupport.GetObjectReferenceForInterface(deviceAbi));
+        var device = WinRT.CastExtensions.As<IDirect3DDevice>(inspectable);
+        using var readback = new WgcNative.Readback(deviceAbi);
+        using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
+            device, DirectXPixelFormat.R16G16B16A16Float, 1, size);
+        using var session = pool.CreateCaptureSession(item);
+        try { session.IsCursorCaptureEnabled = false; } catch { }
+        try { WgcNative.SetBorderRequired(session, false); } catch { }
+
+        IntPtr texture = readback.CreateStaging(region.W, region.H, (uint)DirectXPixelFormat.R16G16B16A16Float);
+        try
         {
-            try { return Capture(cached); }
-            catch (COMException) { } // 显卡重置后用新设备再尝试一次。
+            using var frame = WaitForFrame(pool, session);
+            if (frame.ContentSize.Width != width || frame.ContentSize.Height != height)
+                throw new InvalidOperationException("WGC snapshot size changed");
+
+            readback.CopyAndMap(frame.Surface, texture, region, out IntPtr data, out int stride);
+            try { return ReadScRgb(data, stride, region.W, region.H, white, preserveAlpha); }
+            finally { readback.UnmapRead(texture); }
         }
-        return Capture(WgcNative.CreateDirect3DDeviceForDisplay(monitor, out _));
-
-        CapturedFrame Capture(IntPtr deviceAbi)
-        {
-            bool success = false;
-            try
-            {
-                var result = ReadFrame(deviceAbi);
-                success = true;
-                return result;
-            }
-            finally
-            {
-                if (success && cache != null) cache.Return(monitor, deviceAbi);
-                else Marshal.Release(deviceAbi);
-            }
-        }
-
-        CapturedFrame ReadFrame(IntPtr deviceAbi)
-        {
-            var inspectable = new WinRT.IInspectable(WinRT.ComWrappersSupport.GetObjectReferenceForInterface(deviceAbi));
-            var device = WinRT.CastExtensions.As<IDirect3DDevice>(inspectable);
-            using var readback = new WgcNative.Readback(deviceAbi);
-            using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-                device, DirectXPixelFormat.R16G16B16A16Float, 2, size);
-            using var session = pool.CreateCaptureSession(item);
-            try { session.IsCursorCaptureEnabled = false; } catch { }
-            try { WgcNative.SetBorderRequired(session, false); } catch { }
-
-            IntPtr texture = readback.CreateStaging(region.W, region.H, (uint)DirectXPixelFormat.R16G16B16A16Float);
-            try
-            {
-                using var frame = WaitForFrame(pool, session);
-                if (frame.ContentSize.Width != width || frame.ContentSize.Height != height)
-                    throw new InvalidOperationException("WGC snapshot size changed");
-
-                readback.CopyAndMap(frame.Surface, texture, region, out IntPtr data, out int stride);
-                try { return ReadScRgb(data, stride, region.W, region.H, white, preserveAlpha); }
-                finally { readback.UnmapRead(texture); }
-            }
-            finally { Marshal.Release(texture); }
-        }
+        finally { Marshal.Release(texture); }
     }
 
     private static Direct3D11CaptureFrame WaitForFrame(Direct3D11CaptureFramePool pool, GraphicsCaptureSession session)

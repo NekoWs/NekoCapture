@@ -98,6 +98,11 @@ public sealed partial class CaptureController
     private void ReleaseLocalCaptureBuffers()
     {
         _live.ReleaseIdleBuffers();
+        if (!_ownsProducts)
+        {
+            _pickerDevice?.Dispose();
+            _pickerDevice = null;
+        }
         _nextCapture?.ReleaseLocalCaptureBuffers();
     }
 }

@@ -270,7 +270,8 @@ internal static class ResidentBridge
                 AppHost.Current.Controller.ReleaseResidentBuffers();
                 if (ElementProbe.Stalled)
                 { _idle?.Stop(); _retiring = true; Application.Current.Shutdown(); return; }
-                Memory.Reclaim(); _idlePrepared = true;
+                Memory.ReclaimIdleFrames();
+                _idlePrepared = true;
                 _nextMemoryCheck = Environment.TickCount64 + 15000;
                 _idle?.Stop();
                 Trace.Log("resident idle-ready");

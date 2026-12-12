@@ -224,7 +224,7 @@ static partial class Program
     static void TestPickerStartup()
     {
         var monitor = new MonitorInfo("Synthetic", new RectI(0, 0, 320, 200), true);
-        var picker = new RegionPickerWindow(monitor, existing: null, freeze: true, warmup: true);
+        var picker = new RegionPickerWindow(monitor, existing: null, magnifier: true, freeze: true, warmup: true);
         try
         {
             picker.PrepareHidden();
@@ -233,8 +233,22 @@ static partial class Program
                 "Prewarming must keep the native and WPF picker hidden.");
             Require(!HotkeyManager.PickerActive && !picker.IsMouseCaptured && picker.FrozenFrame == null,
                 "Prewarming must not start a capture session or take input.");
-            Require(!picker.CanReuse(null) && picker.CanReuse(BgraImage.ToSource(Frame(320, 200, 0))),
+            var frame = Frame(320, 200, 0);
+            var source = BgraImage.ToSource(frame);
+            Require(!picker.CanReuse(null) && picker.CanReuse(source),
                 "An opaque picker needs a valid frozen frame before it can be shown.");
+            picker.SetFrame(frame, source);
+            var images = VisualChildren((DependencyObject)picker.Content).OfType<Image>().ToArray();
+            var background = images.Single(image => ReferenceEquals(image.Source, source));
+            var loupe = images.Single(image => RenderOptions.GetBitmapScalingMode(image) == BitmapScalingMode.NearestNeighbor);
+            loupe.Source = new CroppedBitmap(source, new Int32Rect(10, 10, 15, 15));
+            picker.ReleaseFrame();
+            Require(picker.FrozenFrame == null && background.Source == null && loupe.Source == null,
+                "空闲选区必须同时释放背景、放大镜裁片和定格帧。");
+            picker.PrepareHidden();
+            Require(new WindowInteropHelper(picker).Handle == hwnd && !Win32.IsWindowVisible(hwnd)
+                && !HotkeyManager.PickerActive && !picker.IsMouseCaptured,
+                "释放大图后应复用隐藏窗口，且不能接管输入。");
         }
         finally { picker.Close(); }
     }
