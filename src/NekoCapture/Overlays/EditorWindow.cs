@@ -49,7 +49,6 @@ public sealed partial class EditorWindow : Window
     private int _index;
     private bool _playing;
     private bool _userClosed;
-    private bool _ocrBusy; // 识别进行中，防重入
 
     private static Color DarkBg => Theme.WindowBg;
     private Button? _bPlay;

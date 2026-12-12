@@ -35,8 +35,7 @@ public sealed class PinWindow : Window
     Border _card;   // 入场「落图」缩放动画挂这（RenderTransform 空闲，Rotate 转的是帧数据非变换）
     readonly TextBlock _snackText;
     DispatcherTimer? _snackTimer;
-    DispatcherTimer? _refreshTimer; // 「更新内容」的 200ms 延迟定时器，关窗时要停掉
-    bool _closed;                   // 窗口已关闭：在途的刷新 Tick 不得再 Show()
+    bool _refreshing, _closed;
     bool _ocrBusy;
     // 贴图显示时是否抢焦点。默认 true（编辑器 Ctrl+P / 剪贴板贴图，用户正盯着它）；
     // 「截图后=贴图」传 false——贴图静默出现不抢焦点，符合"钉住参考后继续原应用操作"意图，点击时才激活。
@@ -142,22 +141,22 @@ public sealed class PinWindow : Window
                 BeginAnimation(TopProperty, null);
                 // 按住即捕获鼠标，改手动拖拽（见 MouseMove 实时磁吸）。用光标物理坐标换算 DIP，
                 // 记录抓取偏移，使贴图跟随光标且不跳到光标正下方。
-                if (Win32.GetCursorPos(out var pt))
-                {
-                    var d = VisualTreeHelper.GetDpi(this);
-                    _grabDX = pt.X / d.DpiScaleX - Left;
-                    _grabDY = pt.Y / d.DpiScaleY - Top;
-                }
+                if (!Win32.GetCursorPos(out var pt) || !CaptureMouse()) return;
+                var d = VisualTreeHelper.GetDpi(this);
+                _grabDX = pt.X / d.DpiScaleX - Left;
+                _grabDY = pt.Y / d.DpiScaleY - Top;
                 _rawLeft = Left; _rawTop = Top;
-                _winGuides = BuildWinGuides();   // 拖拽起点快照窗口参考线，拖动途中零枚举
-                _snapScr = null;
-                BuildSnapLines();                // 起点预计算本屏参考边（带跨度），拖动途中零枚举
+                if (Core.SettingsService.Shared?.Current.PinSnapEdges == true)
+                {
+                    _winGuides = BuildWinGuides();
+                    BuildSnapLines();
+                }
                 _dragging = true;
-                CaptureMouse();
                 e.Handled = true;
             }
         };
-        MouseMove += (_, e) =>
+        MouseMove += (_, _) => MovePin();
+        void MovePin()
         {
             if (!_dragging) return;
             if (!Win32.GetCursorPos(out var pt)) return;
@@ -177,30 +176,38 @@ public sealed class PinWindow : Window
                 Top = Core.PinSnap.Magnet(_rawTop, _rawTop + Height, Left, Left + Width, _snapYT, _snapYB, md);
             }
             else { Left = _rawLeft; Top = _rawTop; }
-        };
+        }
         MouseLeftButtonUp += (_, e) =>
         {
             if (!_dragging) return;
+            MovePin();
+            EndDrag();
+            e.Handled = true;
+        };
+        LostMouseCapture += (_, _) => EndDrag();
+        void EndDrag()
+        {
+            if (!_dragging) return;
             _dragging = false;
-            ReleaseMouseCapture();
-            // 磁吸已在拖动中把贴图放到线上，松手无需再吸一次；清拖拽态
             _winGuides = null; _snapScr = null;
             _snapXL = _snapXR = _snapYT = _snapYB = null!;
-        };
+            if (IsMouseCaptured) ReleaseMouseCapture();
+        }
         MouseWheel += (_, e) =>
         {
+            e.Handled = true;
+            if (e.Delta == 0) return;
             // Ctrl+滚轮=调不透明度（20%~100%）；纯滚轮=以中心为锚缩放（10%~600%）
             if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
             {
                 // 先提交淡入动画的可见值再清动画：清动画后 WPF 回退到基础值 0，
                 // 不先提交则 Next(0,±) 一律夹到下限 0.2——首滚突跳 0.2、之后向下滚恒 0.2「无效果」。
                 CommitOpacity();
-                Opacity = Core.PinOpacity.Next(Opacity, e.Delta);
-                e.Handled = true;
+                Opacity = Core.PinOpacity.Next(Opacity, e.Delta, step: Core.PinOpacity.Step * Math.Abs(e.Delta / 120.0));
                 return;
             }
             double old = _scale;
-            _scale = Core.PinZoom.Next(_scale, e.Delta);
+            _scale = Core.PinZoom.Next(_scale, e.Delta, step: Core.ZoomMath.WheelFactor(Math.Abs(e.Delta), Core.PinZoom.Step));
             if (Math.Abs(_scale - old) < 1e-9) return;
             double cx = Left + Width / 2, cy = Top + Height / 2; // 以中心为锚，缩放不漂移
             ApplyScale();
@@ -229,7 +236,7 @@ public sealed class PinWindow : Window
         };
 
         Loaded += (_, _) => _open.Add(this);
-        Closed += (_, _) => { _open.Remove(this); _closed = true; _refreshTimer?.Stop(); }; // 关窗后刷新不得再复活本窗
+        Closed += (_, _) => { _open.Remove(this); _closed = true; HideSnack(); };
 
         // 窗口淡入时，卡片从初始缩放恢复原尺寸。
         ContentRendered += (_, _) =>
@@ -330,35 +337,47 @@ public sealed class PinWindow : Window
     /// <summary>原地重抓源区域刷新贴图内容——盯梢会变的区域（进度条、数值、直播画面）
     /// 不必重新截图。先隐藏本贴图避免把自己截进新帧（反馈循环），短暂延迟让隐藏生效，再按当前旋转角度重放。
     /// 延迟期间窗口被关闭（Esc / 关闭全部贴图）则本次刷新作废：对已关闭的窗调 Show 会抛。</summary>
-    void Refresh()
+    async void Refresh()
     {
+        if (_refreshing || _closed || _closingOut || !IsVisible) return;
         if (_srcRegion.W < 1 || _srcRegion.H < 1) { Flash(Core.Loc.T(K.Pin.NothingToRefresh)); return; }
-        Hide(); // 先离场，否则置顶贴图会被自己截进新帧
-        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-        _refreshTimer = t;
-        t.Tick += (_, _) =>
+        _refreshing = true;
+        using var activity = BackgroundWork.Hold();
+        try
         {
-            t.Stop();
-            if (_closed) return;
-            var f = LiveCapture.Grab(_srcRegion);
-            if (f != null && f.W > 0 && f.H > 0)
+            Hide();
+            await Task.Delay(200);
+            if (_closed || _closingOut) return;
+            int rotation = _rotSteps;
+            var (f, source) = await BackgroundWork.Run(() =>
             {
-                if (_rotSteps != 0) f = Core.PinRotate.Rotate(f, _rotSteps);
-                _frame = f;
-                var src = BgraImage.ToSource(f); src.Freeze();
-                _img.Source = src;
-                var d = VisualTreeHelper.GetDpi(this);
-                _baseW = f.W / d.DpiScaleX; _baseH = f.H / d.DpiScaleY;
-                double cx = Left + Width / 2, cy = Top + Height / 2; // 中心锚定，尺寸变化不漂移
-                ApplyScale();
-                Left = cx - Width / 2; Top = cy - Height / 2;
-                Flash(Core.Loc.T(K.Pin.Updated));
-                Core.Trace.Log($"pin-refresh {f.W}x{f.H}");
-            }
-            else Flash(Core.Loc.T(K.Pin.RefreshFailed));
-            Show();
-        };
-        t.Start();
+                var frame = LiveCapture.Grab(_srcRegion);
+                if (frame is not { W: > 0, H: > 0 }) return default;
+                if (rotation != 0) frame = Core.PinRotate.Rotate(frame, rotation);
+                return (frame, BgraImage.ToSource(frame));
+            });
+            if (_closed || _closingOut) return;
+            if (f == null) { Flash(Core.Loc.T(K.Pin.RefreshFailed)); return; }
+            _frame = f;
+            _img.Source = source;
+            var d = VisualTreeHelper.GetDpi(this);
+            _baseW = f.W / d.DpiScaleX; _baseH = f.H / d.DpiScaleY;
+            double cx = Left + Width / 2, cy = Top + Height / 2;
+            ApplyScale();
+            Left = cx - Width / 2; Top = cy - Height / 2;
+            Flash(Core.Loc.T(K.Pin.Updated));
+            Core.Trace.Log($"pin-refresh {f.W}x{f.H}");
+        }
+        catch (Exception ex)
+        {
+            Core.Trace.Log($"pin-refresh failed: {ex.Message}");
+            if (!_closed && !_closingOut) Flash(Core.Loc.T(K.Pin.RefreshFailed));
+        }
+        finally
+        {
+            _refreshing = false;
+            if (!_closed && !_closingOut) Show();
+        }
     }
 
     /// <summary>把贴图当前画面（含旋转后）复制回剪贴板，Ctrl+C / 右键「复制」共用。</summary>
@@ -492,15 +511,20 @@ public sealed class PinWindow : Window
         try
         {
             bool preview = Core.SettingsService.Shared?.Current.OcrShowResult == true;
-            var outcome = await Core.OcrService.RecognizeAsync(_frame, preview);
-            if (!IsVisible) return;
+            var frame = _frame;
+            var outcome = await Core.OcrService.RecognizeAsync(frame, includeImage: false);
+            if (!IsVisible || _closingOut || frame != _frame) return;
             if (outcome.Status == Core.OcrStatus.Success)
             {
                 var text = Core.OcrService.Normalize(outcome.Text);
                 if (preview)
                 {
                     HideSnack();
-                    OcrResultWindow.Show(outcome);
+                    var start = _img.PointToScreen(new Point());
+                    var end = _img.PointToScreen(new Point(_img.ActualWidth, _img.ActualHeight));
+                    var bounds = RectI.FromCorners((int)Math.Round(start.X), (int)Math.Round(start.Y),
+                        (int)Math.Round(end.X), (int)Math.Round(end.Y));
+                    OcrResultWindow.ShowAt(outcome with { Image = (System.Windows.Media.Imaging.BitmapSource)_img.Source }, bounds, this);
                 }
                 else
                 {
@@ -532,13 +556,14 @@ public sealed class PinWindow : Window
         _snack.BeginAnimation(OpacityProperty, new DoubleAnimation(1,
             new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.HoverMs)))
         { EasingFunction = Core.Fluent.Motion.ElegantEase() });
-        _snackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
-        _snackTimer.Tick += (_, _) =>
+        var timer = _snackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Core.Fluent.Motion.OutputFeedbackHoldMs) };
+        timer.Tick += (_, _) =>
         {
-            _snackTimer!.Stop();
+            timer.Stop();
+            if (_snackTimer != timer) return;
             var fade = new DoubleAnimation(0, new Duration(TimeSpan.FromMilliseconds(Core.Fluent.Motion.ExitMs)))
             { EasingFunction = Core.Fluent.Motion.ElegantEase(EasingMode.EaseIn) };
-            fade.Completed += (_, _) => _snack.Visibility = Visibility.Collapsed;
+            fade.Completed += (_, _) => { if (_snackTimer == timer) HideSnack(); };
             _snack.BeginAnimation(OpacityProperty, fade);
         };
         _snackTimer.Start();
@@ -547,6 +572,7 @@ public sealed class PinWindow : Window
     void HideSnack()
     {
         _snackTimer?.Stop();
+        _snackTimer = null;
         _snack.BeginAnimation(OpacityProperty, null);
         _snack.Visibility = Visibility.Collapsed;
     }

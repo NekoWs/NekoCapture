@@ -16,7 +16,7 @@ public sealed partial class EditorWindow
 
     OutputIcon? _saveFeedback, _copyFeedback;
 
-    Button OutputButton(Str label, string icon, Action<Button> click, string command, bool copy = false)
+    (Button Button, TextBlock Label) OutputButton(Str label, string icon, Action<Button> click, string command, bool copy = false)
     {
         var button = TextButton(label, null, command, primary: !copy);
         button.Click += (_, _) => click(button);
@@ -31,8 +31,9 @@ public sealed partial class EditorWindow
         check.Opacity = 0;
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         content.Children.Add(slot);
-        content.Children.Add(new TextBlock { Text = Loc.T(label), VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 0, 0) });
+        var caption = new TextBlock { Text = Loc.T(label), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0) };
+        content.Children.Add(caption);
         if (copy && MultiFrame)
         {
             var arrow = Fluent.Vector("chevron-down", 10);
@@ -46,7 +47,7 @@ public sealed partial class EditorWindow
         hold.Tick += (_, _) => ClearOutputFeedback(feedback);
         if (copy) _copyFeedback = feedback;
         else _saveFeedback = feedback;
-        return button;
+        return (button, caption);
     }
 
     void ShowOutputSuccess(bool copy, string message)

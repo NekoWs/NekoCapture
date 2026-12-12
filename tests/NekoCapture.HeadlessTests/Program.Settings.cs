@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -109,6 +110,30 @@ static partial class Program
         upgraded.Save(upgraded.Current);
         Require(new SettingsService().Current.Gestures.Bindings.All(binding => binding.Id != history.Id),
             "A history shortcut deleted in settings must stay deleted after reloading.");
+    }
+
+    static void TestSettingsSearch()
+    {
+        var settings = new SettingsWindow(SettingsService.Shared ?? new SettingsService(), animateEntrance: false);
+        try
+        {
+            settings.Build("overview");
+            var root = (FrameworkElement)settings.Content;
+            RenderIcons(root, 820, 660);
+            var search = VisualChildren(root).OfType<TextBox>().Single(field =>
+                AutomationProperties.GetName(field) == Loc.T(K.SettingsNavigation.Search));
+            Require(settings.SearchTarget(0) == null, "An empty query must leave the page alone.");
+            search.Text = "OCR";
+            Require(settings.SearchTarget(-1) == search && settings.SearchTarget(0) is Button first
+                && settings.SearchTarget(1) is Button second && first != second && settings.SearchTarget(1000) == null,
+                "Result navigation must provide adjacent matches and a route back to the search field.");
+            search.Text = "NoSuchSetting123456789";
+            Require(settings.SearchTarget(0) == null, "The empty result hint must not be a keyboard destination.");
+            search.Clear();
+            Require(settings.SearchTarget(-1) == null && new WindowInteropHelper(settings).Handle == IntPtr.Zero,
+                "Clearing a search must restore the page without activating a window.");
+        }
+        finally { settings.Close(); }
     }
 
     static void TestSettingsDisclosure()

@@ -13,6 +13,12 @@ public static class ZoomMath
     /// <summary>最大倍率：适配的 16 倍。再往上只是把像素摊成色块，没有可读信息。</summary>
     public const double MaxZoom = 16.0;
 
+    /// <summary>按实际滚轮增量计算倍率，支持触控板细分滚动和快速连续滚动。</summary>
+    /// <param name="delta">Windows 滚轮增量，每格为 120。</param>
+    /// <param name="step">一格对应的放大倍数。</param>
+    /// <returns>应乘到当前缩放比例上的倍率。</returns>
+    internal static double WheelFactor(int delta, double step) => Math.Pow(step, delta / 120.0);
+
     /// <summary>
     /// 适配倍率：把整帧放进视口，但**封顶 1.0**——小图绝不放大填充（放大只会糊）。
     /// 图小于视口 → 1.0（逐像素 1:1 居中，保持清晰）；图大于视口 → 缩小到刚好放下。

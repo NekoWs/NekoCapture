@@ -18,7 +18,8 @@ public sealed partial class EditorWindow
     Border? _busyPanel;
     ProgressBar? _exportProgress;
     ContextMenu? _workspaceMenu;
-    FrameworkElement? _editingSurface;
+    Grid? _editingSurface;
+    Button? _ocrButton, _moreButton;
     bool MultiFrame => _seq.Frames.Count > 1;
 
     void BuildLayout()
@@ -59,6 +60,7 @@ public sealed partial class EditorWindow
         var workspace = new Grid();
         workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var rail = WorkspacePanel(BuildToolRail(), new Thickness(5, 8, 5, 8));
         rail.BorderThickness = new Thickness(0, 0, 1, 0);
         workspace.Children.Add(rail);
@@ -166,19 +168,30 @@ public sealed partial class EditorWindow
         identity.Children.Add(_redoBtn);
         grid.Children.Add(identity);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var ocr = CommandIcon("recognize-text", K.Common.RecognizeText, "ocr", OcrCurrentFrame);
+        _ocrButton = TextButton(K.Common.RecognizeText, OcrCurrentFrame, "ocr");
+        var ocrLabel = new TextBlock { Text = Loc.T(K.Common.RecognizeText), Margin = new Thickness(7, 0, 0, 0) };
+        _ocrButton.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children = { Fluent.Vector("recognize-text", 17), ocrLabel },
+        };
+        _ocrButton.HorizontalAlignment = HorizontalAlignment.Center;
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_ocrButton, "editor-ocr");
+        Grid.SetColumnSpan(_ocrButton, 2);
+        grid.Children.Add(_ocrButton);
         var pin = CommandIcon("pin", K.Editor.PinToScreen, "pin-frame", PinCurrentFrame);
-        actions.Children.Add(ocr);
         actions.Children.Add(pin);
-        actions.Children.Add(OutputButton(K.Common.Copy, "copy", button =>
+        var (copy, copyLabel) = OutputButton(K.Common.Copy, "copy", button =>
         {
             if (MultiFrame) ShowCopyMenu(button);
             else CopyEditorOutput();
-        }, "commit", copy: true));
-        actions.Children.Add(MultiFrame
+        }, "commit", copy: true);
+        actions.Children.Add(copy);
+        var (save, saveLabel) = MultiFrame
             ? OutputButton(K.Editor.ExportRecording, "export", _ => SaveRecording(), "save-recording")
-            : OutputButton(K.Common.Save, "save", _ => SaveFrame(), "save-frame"));
-        var more = IconBtn("more", Loc.T(K.Editor.More));
+            : OutputButton(K.Common.Save, "save", _ => SaveFrame(), "save-frame");
+        actions.Children.Add(save);
+        var more = _moreButton = IconBtn("more", Loc.T(K.Editor.More));
         more.Click += (_, _) => ShowWorkspaceMenu(more);
         actions.Children.Add(more);
         var close = IconBtn("close", Loc.T(K.Common.Close));
@@ -186,6 +199,20 @@ public sealed partial class EditorWindow
         actions.Children.Add(close);
         Grid.SetColumn(actions, 1);
         grid.Children.Add(actions);
+        var unlimited = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        _ocrButton.Measure(unlimited);
+        actions.Measure(unlimited);
+        double fullWidth = _ocrButton.DesiredSize.Width, actionsWidth = actions.DesiredSize.Width;
+        double copyTextWidth = copyLabel.DesiredSize.Width;
+        grid.SizeChanged += (_, _) =>
+        {
+            double space = grid.ActualWidth - 2 * actionsWidth;
+            bool compact = space < fullWidth + 8;
+            copyLabel.Visibility = space < 44 ? Visibility.Collapsed : Visibility.Visible;
+            saveLabel.Visibility = space + 2 * copyTextWidth < 44 ? Visibility.Collapsed : Visibility.Visible;
+            ocrLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            _ocrButton.Padding = new Thickness(compact ? 6 : 12, 0, compact ? 6 : 12, 0);
+        };
         var header = Panel(grid);
         header.MouseLeftButtonDown += (_, e) =>
         {

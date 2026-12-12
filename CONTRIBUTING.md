@@ -6,21 +6,19 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 
 1. 在仓库根目录运行 `git status --short`，确认正在使用的工作区和已有改动。
 2. 使用 Windows x64、.NET 8 与 .NET 10 SDK、PowerShell 7。生成 NativeAOT 发行组件还需要 MSVC x64 工具链和 Windows SDK。
-3. 构建并运行无窗口测试。直接复测已有 Debug 构建时只需执行最后一行。
+3. 在 PowerShell 7 运行后台验证。第一行构建并运行全部用例，后两行复用该构建。
 
 ```powershell
-$buildTemp = Join-Path $PWD 'test-out/dev-temp'
-New-Item -ItemType Directory -Force -Path $buildTemp | Out-Null
-$env:TEMP = $buildTemp
-$env:TMP = $buildTemp
-Get-Process NekoCapture -ErrorAction SilentlyContinue | Stop-Process -Force
-dotnet build NekoCapture.slnx -c Debug -v q --nologo
-dotnet run --project tests/NekoCapture.HeadlessTests --no-build
+./scripts/test-background.ps1
+./scripts/test-background.ps1 -NoBuild -List
+./scripts/test-background.ps1 -NoBuild editor-ocr ocr-selection capture-feedback
 ```
 
-运行命令前确认已结束正在使用的捕获和录制。构建完成后只运行测试时，无需停止产品实例。测试进程创建各自的 `test-out/headless/<运行标识>/`，隔离配置、临时文件和日志，不显示产品窗口、不操作键鼠、不写系统剪贴板。使用 `-- --list` 查看用例，或传入一个或多个用例名运行定向检查。退出码 `0` 表示通过，`1` 表示用例失败，`2` 表示名称无效。
+脚本将 Debug 构建与临时文件放在 `test-out/background/`，可保留正在使用的产品实例。测试程序在当前会话创建本次专用的 Win32 桌面，不切换输入桌面、不启动虚拟机。子进程先校验桌面身份，隔离失败立即终止。直接运行测试程序也执行此校验。
 
-从解决方案构建后，界面复测使用 `src/NekoCapture/bin/x64/Debug/net8.0-windows10.0.19041.0/NekoCapture.exe`。启动时传入 `--settings --page selection` 可打开「选区与吸附」。
+测试使用合成帧、控件事件和离屏 WPF 渲染，不显示产品窗口、不操作系统键鼠、不写系统剪贴板。每项用例结束后检查可见窗口、键盘焦点与鼠标捕获。设置页的短暂过渡按动画时钟采样，最终状态由实际播放验证。每次运行的设置、临时文件、日志和 PNG 快照位于 `test-out/headless/<运行标识>/`。退出码 `0` 表示通过，`1` 表示用例失败，`2` 表示名称无效，`3` 表示隔离失败或运行超时。
+
+需要人工操作界面时，使用 `test-out/background/bin/NekoCapture/debug/NekoCapture.exe`。启动时传入 `--settings --page selection` 可打开「选区与吸附」。
 
 如果已安装实例占用仓库中的构建目录，构建时添加 `--artifacts-path test-out/dev-artifacts`，并从 `test-out/dev-artifacts/bin` 启动程序或无窗口测试。共用输出目录时，开发构建可能覆盖增量更新所需的发行基线。
 
@@ -35,7 +33,7 @@ dotnet run --project tests/NekoCapture.HeadlessTests --no-build
 | 控件吸附和边框裁切 | [RegionPickerWindow.Input.cs](src/NekoCapture/Overlays/RegionPickerWindow.Input.cs)、[CaptureController.Chain.cs](src/NekoCapture/Capture/CaptureController.Chain.cs)、[ControlBorderCrop.cs](src/NekoCapture/Capture/ControlBorderCrop.cs) |
 | 帧仓、合成和导出 | [FrameSpool.cs](src/NekoCapture/Capture/FrameSpool.cs)、[BakedFrameList.cs](src/NekoCapture/Capture/BakedFrameList.cs)、[EditorWindow.Encode.cs](src/NekoCapture/Overlays/EditorWindow.Encode.cs)、[编码模块](src/NekoCapture/Encoding) |
 | 设置页、文案、主题与控件 | [设置目录](src/NekoCapture/Overlays/SettingsWindow.Navigation.Catalog.cs)、[双语文案](src/NekoCapture/Core/Strings)、[Theme.cs](src/NekoCapture/Core/Theme.cs)、[Fluent.Ui.cs](src/NekoCapture/Core/Fluent.Ui.cs) |
-| OCR、剪贴板和保存 | [OcrService.cs](src/NekoCapture/Core/OcrService.cs)、[OCR 工作进程](src/OcrWorker)、[ClipboardBroker.cs](src/NekoCapture/Encoding/ClipboardBroker.cs)、[SaveService.cs](src/NekoCapture/Services/SaveService.cs) |
+| OCR、剪贴板和保存 | [OcrService.cs](src/NekoCapture/Core/OcrService.cs)、[选字工具栏](src/NekoCapture/Overlays/OcrSelection.cs)、[编辑器叠加层](src/NekoCapture/Overlays/EditorWindow.Ocr.cs)、[屏幕叠加层](src/NekoCapture/Overlays/OcrResultWindow.cs)、[OCR 工作进程](src/OcrWorker)、[ClipboardBroker.cs](src/NekoCapture/Encoding/ClipboardBroker.cs)、[SaveService.cs](src/NekoCapture/Services/SaveService.cs) |
 | 配置、升级和安装 | [AppSettings.cs](src/NekoCapture/Core/AppSettings.cs)、[更新模块](src/NekoCapture/Updates)、[安装器](src/Setup)、[配置迁移](src/ConfigUpgrade) |
 | 验证与交付 | [无窗口用例入口](tests/NekoCapture.HeadlessTests/Program.cs)、[官网检查](scripts/check-site.py)、[打包脚本](scripts/publish-release.ps1)、[发行工作流](.github/workflows/release.yml) |
 
@@ -55,7 +53,9 @@ dotnet run --project tests/NekoCapture.HeadlessTests --no-build
 | 触发、录制路由、行为事件 | `trigger-hold`、`recording-route`、`behavior-presets`、`behavior-events` |
 | 配置、帧仓、编码、拼接 | `settings-storage`、`frame-store`、`recording-fps`、`image-output`、`scroll-stitch` |
 | 控件边框裁切与透明 PNG | `control-border-crop` |
-| 剪贴板格式、OCR 选字、离屏排版与启动预热 | `clipboard-wire`、`ocr-result`、`ocr-selection`、`update-card-layout`、`guide-layout`、`picker-startup` |
+| 原图选字、贴图、截图提示与录制面板 | `ocr-result`、`ocr-selection`、`ocr-overlay-layout`、`editor-ocr`、`pin-interactions`、`capture-feedback` |
+| 选区、标注、裁剪与时间轴 | `picker-border-drag`、`picker-drag-release`、`editor-gestures`、`editor-crop`、`editor-timeline` |
+| 剪贴板格式、离屏排版与启动预热 | `clipboard-wire`、`settings-search`、`settings-page-motion`、`update-card-layout`、`guide-layout`、`picker-startup` |
 | 宣传页 | `python scripts/check-site.py` |
 | 真实屏幕采集、剪贴板、焦点、混合 DPI、安装和 UAC | 实机验收，记录实际覆盖的范围；离屏结果只证明相应的布局或逻辑 |
 

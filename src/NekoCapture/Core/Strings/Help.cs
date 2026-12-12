@@ -117,10 +117,7 @@ public static partial class K
             "再按一次工具键或 {0} 退出绘制；滚轮调粗细，文字工具调字号；Alt 吸色。",
             "Press the tool key again or {0} to leave drawing; the wheel changes thickness, the text tool changes size; Alt picks a color.");
         public static readonly Str QuickStart = new("help.quickStart", "快速上手", "Quick Start");
-        public static readonly Str RecognizeTheCurrentFrameResults = new(
-            "help.recognizeTheCurrentFrameResults",
-            "识别当前帧 → 结果窗：选哪段复制哪段",
-            "Recognize the current frame → results window: copy the part you select");
+        public static readonly Str RecognizeTheCurrentFrameResults = new("help.recognizeTheCurrentFrameResults", "在当前画面上拖选文字，用上方工具栏复制所选或全文", "Select text on the current frame and use the top toolbar to copy the selection or all text.");
         public static readonly Str RightClickAPin = new("help.rightClickAPin", "贴图右键", "Right-click a pin");
         public static readonly Str SaveTheCurrentFrameAs = new(
             "help.saveTheCurrentFrameAs",

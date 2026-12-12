@@ -23,7 +23,6 @@ public sealed partial class RegionPickerWindow : Window
     private readonly Rectangle _prev = new(); // 上次选区虚线框：_existing 非空才画出，Enter 即确认它
     private Path _spotPath = null!;
     private Path? _holeFill;
-    private int _dragX1, _dragY1;   // 拖框起点：物理像素、虚拟桌面绝对坐标
     private bool _dragging;
     private bool _finished;
     private RectI? _existing;
@@ -541,6 +540,7 @@ public sealed partial class RegionPickerWindow : Window
         MouseLeftButtonDown += OnDown;
         MouseMove += OnMove;
         MouseLeftButtonUp += OnUp;
+        LostMouseCapture += OnLostMouseCapture;
         MouseDoubleClick += (_, e) =>
         {
             if (_finished || e.ChangedButton != MouseButton.Left || _sel != null || _grab != GrabKind.None) return;

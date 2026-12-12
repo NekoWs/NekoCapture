@@ -150,6 +150,13 @@ public sealed partial class SettingsWindow : Window
             if (key == Key.Escape)
             {
                 if (e.OriginalSource is TextBox) return;
+                if (e.IsRepeat) { e.Handled = true; return; }
+                if (_displayedSettingsBody is { Tag: "search", IsKeyboardFocusWithin: true })
+                {
+                    FocusSearchRow(-1);
+                    e.Handled = true;
+                    return;
+                }
                 if (!GoBackInSettings()) Fluent.CloseWithFade(this);
                 e.Handled = true;
             }

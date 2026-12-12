@@ -65,21 +65,41 @@ public sealed partial class SettingsWindow
         };
         _settingsSearchBox.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { _settingsSearchBox.Clear(); e.Handled = true; }
+            if (e.Key == Key.Escape) { if (!e.IsRepeat) _settingsSearchBox.Clear(); e.Handled = true; }
             else if (e.Key == Key.Enter && SettingsSearchActive)
             {
                 var item = FindSettingsMatches().FirstOrDefault();
                 if (item != null) OpenSettingsSearchResult(item);
                 e.Handled = true;
             }
-            else if (e.Key == Key.Down && SettingsSearchActive)
+            else if (e.Key == Key.Down && SettingsSearchActive && e.KeyboardDevice.Modifiers == ModifierKeys.None)
             {
-                if (_displayedSettingsBody is { Tag: "search" } results)
-                    results.Children.OfType<Button>().FirstOrDefault()?.Focus();
+                FocusSearchRow(0);
                 e.Handled = true;
             }
         };
         return frame;
+    }
+
+    /// <summary>查找搜索列表中要聚焦的项目，第一项上方回到查询框。</summary>
+    /// <param name="index">从零开始的结果索引，负值表示查询框。</param>
+    /// <returns>可用的输入或结果控件，搜索未显示、越过末尾或结果为空时返回空。</returns>
+    internal Control? SearchTarget(int index)
+    {
+        if (_displayedSettingsBody is not { Tag: "search" } results) return null;
+        if (index < 0) return _settingsSearchBox;
+        return index < results.Children.Count ? results.Children[index] as Button : null;
+    }
+
+    void FocusSearchRow(int index)
+    {
+        if (SearchTarget(index) is not { } target) return;
+        target.Focus();
+        if (target == _settingsSearchBox)
+        {
+            _settingsSearchBox.CaretIndex = _settingsSearchBox.Text.Length;
+        }
+        else target.BringIntoView();
     }
 
     private void ClearSettingsSearchText()
@@ -145,7 +165,15 @@ public sealed partial class SettingsWindow
         foreach (var item in matches)
         {
             var page = _settingsPages[item.Page];
-            body.Children.Add(SettingsEntry(Loc.T(item.Title), item.Location, page.Icon, () => OpenSettingsSearchResult(item)));
+            var result = SettingsEntry(Loc.T(item.Title), item.Location, page.Icon, () => OpenSettingsSearchResult(item));
+            int index = body.Children.Count;
+            result.PreviewKeyDown += (_, e) =>
+            {
+                if (e.KeyboardDevice.Modifiers != ModifierKeys.None || e.Key is not (Key.Up or Key.Down)) return;
+                FocusSearchRow(index + (e.Key == Key.Up ? -1 : 1));
+                e.Handled = true;
+            };
+            body.Children.Add(result);
         }
         if (matches.Length == 0)
         {

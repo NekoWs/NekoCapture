@@ -363,11 +363,7 @@ public sealed partial class CaptureController
     void ShowContextToast(RunContext context)
     {
         if (context.Still == null) return;
-        var frame = context.Still;
-        var region = context.StillRegion; var device = context.StillDevice; bool window = context.WindowCapture;
-        CaptureToast.Show(frame, region, device,
-            () => OpenEditorForFrame(frame, region, device),
-            async () => { if (!await Encoding.ClipboardService.SetFrameAsync(frame, window)) NoticeToast.Show(Loc.T(K.Common.ClipboardUnavailable)); });
+        ShowFrameToast(context.Still, context.StillRegion, context.StillDevice, context.WindowCapture);
     }
 }
 

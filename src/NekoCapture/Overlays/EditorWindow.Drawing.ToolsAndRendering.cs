@@ -146,13 +146,14 @@ public sealed partial class EditorWindow
     /// </summary>
     BitmapSource GetMosaicRect(int frameIndex, float thickness, int rx, int ry, int rw, int rh, bool cache = true, Annotation? before = null)
     {
-        int prefix = before == null ? _anns.Items.Count : _anns.Items.TakeWhile(a => !ReferenceEquals(a, before)).Count();
+        int prefix = before == null ? _anns.Items.Count
+            : _anns.Items.TakeWhile(a => !ReferenceEquals(DisplayedAnnotation(a), before)).Count();
         var f = frameIndex == _index ? Cur() : _seq.Frames[frameIndex];
         if (prefix > 0)
         {
             if (_mosaicComposite == null || _mosaicCompositeKey != (frameIndex, prefix))
             {
-                _mosaicComposite = Bake.ApplyFrame(f, _anns.Items.Take(prefix).ToArray());
+                _mosaicComposite = Bake.ApplyFrame(f, _anns.Items.Take(prefix).Select(DisplayedAnnotation).ToArray());
                 _mosaicCompositeKey = (frameIndex, prefix);
             }
             f = _mosaicComposite;
@@ -288,9 +289,10 @@ public sealed partial class EditorWindow
         _mosaicCache.Clear(); _mosaicCacheBytes = 0; _mosaicComposite = null;
         _mosaicEls.Clear();
         _annEls.Clear();
-        _selBox = null;
-        foreach (var a in _anns.Items)
+        _selectionChrome.Clear();
+        foreach (var source in _anns.Items)
         {
+            var a = DisplayedAnnotation(source);
             if (ReferenceEquals(a, _textEditing)) continue;   // 正在编辑的文字：只留输入框，隐藏原字，避免与输入框重叠
             double s = Math.Max(1, Math.Min(_imgRect.Width, _imgRect.Height));
             double stroke = Math.Max(1.2, a.Thickness * s / 1080.0);
@@ -353,17 +355,24 @@ public sealed partial class EditorWindow
                     _annEls.Add((head, a));
                     break;
                 }
-                case AnnKind.Freehand when pts.Count >= 2:
+                case AnnKind.Freehand or AnnKind.Highlight when pts.Count == 1:
                 {
-                    var el = new Polyline { Points = new PointCollection(pts), Stroke = wpfCol, StrokeThickness = stroke, StrokeLineJoin = PenLineJoin.Round };
+                    var fill = a.Kind == AnnKind.Highlight
+                        ? new SolidColorBrush(Color.FromArgb(Annotation.HighlightAlpha, a.Color.R, a.Color.G, a.Color.B))
+                        : wpfCol;
+                    var el = new Ellipse { Width = stroke * 2, Height = stroke * 2, Fill = fill };
+                    Canvas.SetLeft(el, pts[0].X - stroke);
+                    Canvas.SetTop(el, pts[0].Y - stroke);
                     _canvas.Children.Add(el);
                     _annEls.Add((el, a));
                     break;
                 }
-                case AnnKind.Highlight when pts.Count >= 2:
+                case AnnKind.Freehand or AnnKind.Highlight when pts.Count >= 2:
                 {
-                    var hlCol = Color.FromArgb(Annotation.HighlightAlpha, a.Color.R, a.Color.G, a.Color.B);
-                    var el = new Polyline { Points = new PointCollection(pts), Stroke = new SolidColorBrush(hlCol), StrokeThickness = stroke, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Flat, StrokeEndLineCap = PenLineCap.Flat };
+                    var brush = a.Kind == AnnKind.Highlight
+                        ? new SolidColorBrush(Color.FromArgb(Annotation.HighlightAlpha, a.Color.R, a.Color.G, a.Color.B))
+                        : wpfCol;
+                    var el = new Polyline { Points = new PointCollection(pts), Stroke = brush, StrokeThickness = stroke, StrokeLineJoin = PenLineJoin.Round };
                     _canvas.Children.Add(el);
                     _annEls.Add((el, a));
                     break;
@@ -418,21 +427,23 @@ public sealed partial class EditorWindow
             }
         }
         // 选中框：虚线强调色，纯装饰不吃命中
-        if (_sel != null && _anns.Items.Contains(_sel))
+        if (_ocrBar == null && _sel != null && _anns.Items.Contains(_sel))
         {
-            var b = AnnBDisp(_sel);
+            var selected = DisplayedAnnotation(_sel);
+            var b = AnnBDisp(selected);
             if (!b.IsEmpty)
             {
-                _selBox = new Rectangle
+                var box = new Rectangle
                 {
                     Stroke = new SolidColorBrush(Acc), StrokeThickness = 1.5,
                     StrokeDashArray = new DoubleCollection { 3, 2 }, IsHitTestVisible = false,
                     Width = Math.Max(10, b.Width), Height = Math.Max(10, b.Height),
                 };
-                Canvas.SetLeft(_selBox, b.X); Canvas.SetTop(_selBox, b.Y);
-                _canvas.Children.Add(_selBox);
+                Canvas.SetLeft(box, b.X); Canvas.SetTop(box, b.Y);
+                _canvas.Children.Add(box);
+                _selectionChrome.Add(box);
                 // 四角缩放手柄：实心小方块标出可拖角，命中按位置测（TryBeginResize），故元素本身不吃命中
-                foreach (var c in SelCornersDisp(_sel))
+                foreach (var c in SelCornersDisp(selected))
                 {
                     var h = new Rectangle
                     {
@@ -442,6 +453,7 @@ public sealed partial class EditorWindow
                     };
                     Canvas.SetLeft(h, c.X - 4.5); Canvas.SetTop(h, c.Y - 4.5);
                     _canvas.Children.Add(h);
+                    _selectionChrome.Add(h);
                 }
             }
         }

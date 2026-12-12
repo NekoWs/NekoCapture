@@ -225,6 +225,8 @@ public sealed partial class SettingsWindow
             host.BeginAnimation(HeightProperty, null);
             if (target == 0) host.Visibility = Visibility.Collapsed;
         };
-        host.BeginAnimation(HeightProperty, grow);
+        var height = grow.CreateClock();
+        host.ApplyAnimationClock(HeightProperty, height);
+        Fluent.StartMotionClock(height);
     }
 }

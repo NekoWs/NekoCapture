@@ -106,6 +106,9 @@ public static partial class Fluent
         return motion;
     }
 
+    /// <summary>提供本次启动的可控动画时钟，供离屏渲染按时间点采样。</summary>
+    internal static event Action<AnimationClock>? MotionClockStarted;
+
     /// <summary>立即应用首帧，并在下一次时钟更新时从零起播。</summary>
     /// <param name="clock">已应用到目标属性的可控动画时钟。</param>
     internal static void StartMotionClock(AnimationClock clock)
@@ -114,6 +117,7 @@ public static partial class Fluent
         controller.SeekAlignedToLastTick(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
         // 同步定位使用最近一次渲染的时间，空闲间隔须在下一次时钟更新时剔除。
         controller.Seek(TimeSpan.Zero, TimeSeekOrigin.BeginTime);
+        MotionClockStarted?.Invoke(clock);
     }
 
     /// <summary>真无框窗口：WindowStyle=None 的 WPF 窗口仍保留 DWM 非客户区（顶部白条）。

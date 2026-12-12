@@ -50,11 +50,10 @@ public sealed partial class RegionPickerWindow
         }
         _hoverOutline = null;
         _dragRawStart = point;
-        var p = SnapPreviousPoint(point);
-        _dragX1 = p.X; _dragY1 = p.Y;
+        _dragStart = SnapPreviousPoint(point);
         _dragging = true;
         Cursor = Cursors.Cross;
-        CaptureMouse();
+        if (IsVisible && !CaptureMouse()) _dragging = false;
     }
 
     private void BeginGrab(RectI region, GrabKind kind, (int X, int Y) point)
@@ -63,7 +62,7 @@ public sealed partial class RegionPickerWindow
         _grab = kind;
         (_grabX, _grabY) = point;
         SetGrabCursor(kind);
-        CaptureMouse();
+        if (IsVisible && !CaptureMouse()) _grab = GrabKind.None;
     }
 
     private (RectI Region, GrabKind Kind)? PreviewBorderAt((int X, int Y) point)
@@ -101,16 +100,15 @@ public sealed partial class RegionPickerWindow
         // 模式开关常显在屏幕上方：指针停在它上面给手型，但拖框与抓边角期间不打断
         if (_grab == GrabKind.None && !_dragging
             && (OverButton(dipMove, _modeCapture) || OverButton(dipMove, _modeRecord)))
-        { Cursor = Cursors.Hand; return; }
+        { SetButtonHover(false, false); Cursor = Cursors.Hand; return; }
         var p = WindowPosToPhys(dipMove);
         if (_grab != GrabKind.None) { DragAdjust(p); return; }
         if (_sel != null) { ProbeAt(dipMove); return; }
         if (_dragging)
         {
-            p = SnapPreviousPoint(p);
-            var rect = RectI.FromCorners(_dragX1, _dragY1, p.X, p.Y);
+            var rect = DragRectAt(p, out var end);
             ShowSpot(rect);
-            UpdateLoupe(dipMove, p, rect);
+            UpdateLoupe(dipMove, end, rect);
         }
         else
         {
@@ -156,6 +154,16 @@ public sealed partial class RegionPickerWindow
     private void OnUp(object sender, MouseButtonEventArgs e)
         => EndPointer(e.GetPosition(this));
 
+    private void OnLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!_dragging && _grab == GrabKind.None) return;
+        _dragging = false;
+        _grab = GrabKind.None;
+        if (_finished) return;
+        CancelProbe();
+        UpdatePointer(e.GetPosition(this));
+    }
+
     /// <summary>提交抬手位置，完成选区拖拽或点按。</summary>
     /// <param name="dip">相对本窗的指针位置，单位为 DIP。</param>
     internal void EndPointer(Point dip)
@@ -167,21 +175,32 @@ public sealed partial class RegionPickerWindow
             DragAdjust(p);
             _grab = GrabKind.None;
             _pointerPending = null;
-            ReleaseMouseCapture();
+            if (IsMouseCaptured) ReleaseMouseCapture();
             if (_sel != null) ProbeAt(dip);
             else if (Math.Abs(p.X - _grabX) < PreviewBorderTolerance && Math.Abs(p.Y - _grabY) < PreviewBorderTolerance)
                 ClickAt(p);
+            else
+            {
+                _hoverOutline = null;
+                UpdatePointer(dip);
+            }
             return;
         }
         _dragging = false;
-        ReleaseMouseCapture();
-        if (Math.Abs(p.X - _dragRawStart.X) < 8 || Math.Abs(p.Y - _dragRawStart.Y) < 8)
+        _pointerPending = null;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (Math.Abs(p.X - _dragRawStart.X) < AdjustGeometry.MinSide
+            || Math.Abs(p.Y - _dragRawStart.Y) < AdjustGeometry.MinSide)
         {
             ClickAt(p);
             return;
         }
-        p = SnapPreviousPoint(p);
-        var rect = RectI.FromCorners(_dragX1, _dragY1, p.X, p.Y);
+        var rect = DragRectAt(p, out _);
+        if (rect.W == 0 || rect.H == 0)
+        {
+            UpdatePointer(dip);
+            return;
+        }
         CancelProbe();
         _selHwnd = IntPtr.Zero;
         if (!Editable) { Finish(rect); return; }

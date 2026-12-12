@@ -31,6 +31,11 @@ public sealed partial class EditorWindow
         Background = _mica ? Brushes.Transparent : new SolidColorBrush(Theme.WindowBg);
         _hud.Foreground = Theme.TextBrush;
         RefreshWorkspaceButtons();
+        if (_ocrBar != null)
+        {
+            _ocrButton!.BorderBrush = Theme.AccentBrush;
+            _ocrSelection?.RefreshTheme();
+        }
         RefreshToolHighlight();
         RefreshCropOutline();
         if (_bPlay != null) Fluent.HighlightBtn(_bPlay, _playing);

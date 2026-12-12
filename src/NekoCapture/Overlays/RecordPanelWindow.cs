@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using NekoCapture.Capture;
@@ -14,7 +13,8 @@ public sealed partial class RecordPanelWindow : Window
     static RecordPanelWindow? _current;
     readonly TextBlock _time, _startText, _stopText, _recordStatus;
     readonly Ellipse _dot;
-    readonly Border _start, _stop, _card;
+    readonly Button _start, _stop;
+    readonly Border _card;
     readonly StackPanel _readyDetails;
     readonly System.Windows.Threading.DispatcherTimer _tick;
     readonly Rect _regionDip, _workDip;
@@ -34,7 +34,7 @@ public sealed partial class RecordPanelWindow : Window
     /// <returns>独立的录制面板。</returns>
     public static RecordPanelWindow ShowArmed(RectI region, string monitorDevice, Action onStart, Action onStop)
     {
-        var window = new RecordPanelWindow(region, monitorDevice, onStop);
+        var window = Create(region, monitorDevice, onStop);
         RegisterPanel(window); window.SetArmed(onStart); window.Show(); return window;
     }
 
@@ -45,14 +45,16 @@ public sealed partial class RecordPanelWindow : Window
     /// <returns>独立的录制面板。</returns>
     public static RecordPanelWindow ShowRecording(RectI region, string monitorDevice, Action onStop)
     {
-        var window = new RecordPanelWindow(region, monitorDevice, onStop);
+        var window = Create(region, monitorDevice, onStop);
         RegisterPanel(window); window.SwitchToRecording(); window.Show(); return window;
     }
 
     /// <summary>切到录制状态，释放准备阶段的按键接管并开始计时。</summary>
     public void SwitchToRecording()
     {
+        if (_finished || _clock != null) return;
         _armed = false; ReleaseReadyKeys();
+        _onStart = null;
         _readyDetails.Visibility = Visibility.Collapsed;
         _start.Visibility = Visibility.Collapsed;
         _recordStatus.Visibility = _dot.Visibility = _time.Visibility = Visibility.Visible;
@@ -61,7 +63,9 @@ public sealed partial class RecordPanelWindow : Window
         ResizePanel();
     }
 
-    void SetArmed(Action onStart)
+    /// <summary>进入等待确认状态，设置起录回调并刷新面板。</summary>
+    /// <param name="onStart">确认开始录制的回调。</param>
+    internal void SetArmed(Action onStart)
     {
         _armed = true; _onStart = onStart;
         _readyDetails.Visibility = _start.Visibility = Visibility.Visible;
@@ -74,7 +78,7 @@ public sealed partial class RecordPanelWindow : Window
     void StartRequested()
     {
         if (!_armed || _finished) return;
-        _armed = false; ReleaseReadyKeys(); _start.IsHitTestVisible = false;
+        _armed = false; ReleaseReadyKeys(); _start.IsEnabled = false;
         var start = _onStart; _onStart = null; start?.Invoke();
     }
 
@@ -93,17 +97,33 @@ public sealed partial class RecordPanelWindow : Window
         window?.Close();
     }
 
-    RecordPanelWindow(RectI region, string monitorDevice, Action onStop)
+    static RecordPanelWindow Create(RectI region, string monitorDevice, Action onStop)
+    {
+        var monitor = Monitors.ByDevice(monitorDevice) ?? Monitors.Nearest(region.X, region.Y);
+        var workArea = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == monitor.DeviceName)?.WorkingArea
+            ?? new System.Drawing.Rectangle(monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.W, monitor.Bounds.H);
+        var work = new RectI(workArea.X, workArea.Y, workArea.Width, workArea.Height);
+        var settings = Services.AppHost.Current.Settings?.Current;
+        return new RecordPanelWindow(region, work, Monitors.DpiScaleOf(monitor), settings?.PickerConfirmChord,
+            settings?.PickerCancelChord, onStop);
+    }
+
+    /// <summary>按给定的范围、工作区和键位构造录制面板。</summary>
+    /// <param name="region">录制范围，使用物理像素。</param>
+    /// <param name="work">显示器工作区，使用物理像素。</param>
+    /// <param name="scale">显示器横纵缩放率。</param>
+    /// <param name="confirmChord">准备阶段的确认键。</param>
+    /// <param name="cancelChord">准备阶段的取消键。</param>
+    /// <param name="onStop">取消准备或停止录制的回调。</param>
+    internal RecordPanelWindow(RectI region, RectI work, (double Sx, double Sy) scale, string? confirmChord,
+        string? cancelChord, Action onStop)
     {
         _onStop = onStop;
         Title = "NekoCapture Record Panel";
         Fluent.BorderlessOverlay(this); SizeToContent = SizeToContent.Manual;
-        var monitor = Monitors.ByDevice(monitorDevice) ?? Monitors.Nearest(region.X, region.Y);
-        var (sx, sy) = Monitors.DpiScaleOf(monitor);
-        (_monitorScaleX, _monitorScaleY) = (sx, sy);
-        var work = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == monitor.DeviceName)?.WorkingArea
-            ?? new System.Drawing.Rectangle(monitor.Bounds.X, monitor.Bounds.Y, monitor.Bounds.W, monitor.Bounds.H);
-        _workDip = new Rect(work.X / sx, work.Y / sy, work.Width / sx, work.Height / sy);
+        var (sx, sy) = scale;
+        (_monitorScaleX, _monitorScaleY) = scale;
+        _workDip = new Rect(work.X / sx, work.Y / sy, work.W / sx, work.H / sy);
         _regionDip = new Rect(region.X / sx, region.Y / sy, region.W / sx, region.H / sy);
         _dot = new Ellipse { Width = 9, Height = 9, Fill = new SolidColorBrush(Theme.Danger),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
@@ -116,15 +136,12 @@ public sealed partial class RecordPanelWindow : Window
         _stopText = new TextBlock { FontSize = 12.5, Foreground = Theme.TextBrush };
         _start = PanelButton(_startText, Theme.AccentBrush);
         _stop = PanelButton(_stopText, Theme.RowBgBrush); _stop.Margin = new Thickness(8, 0, 0, 0);
-        _start.MouseLeftButtonUp += (_, e) => { StartRequested(); e.Handled = true; };
-        _stop.MouseLeftButtonUp += (_, e) => { StopRequested(); e.Handled = true; };
-        _start.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { StartRequested(); e.Handled = true; } };
-        _stop.KeyDown += (_, e) => { if (e.Key is Key.Space or Key.Enter) { StopRequested(); e.Handled = true; } };
+        _start.Click += (_, _) => StartRequested();
+        _stop.Click += (_, _) => StopRequested();
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
             Children = { _recordStatus, _dot, _time, _start, _stop } };
-        var settings = Services.AppHost.Current.Settings?.Current;
-        _confirmChord = ValidPanelChord(settings?.PickerConfirmChord, "Enter");
-        _cancelChord = ValidPanelChord(settings?.PickerCancelChord, "Esc");
+        _confirmChord = ValidPanelChord(confirmChord, "Enter");
+        _cancelChord = ValidPanelChord(cancelChord, "Esc");
         _confirmKey = PanelChord(_confirmChord); _cancelKey = PanelChord(_cancelChord);
         _readyDetails = new StackPanel { MaxWidth = Math.Min(300, _workDip.Width - 40), Margin = new Thickness(0, 0, 0, 10) };
         _readyDetails.Children.Add(new TextBlock { Text = Loc.T(K.Capture.RecordReady), FontSize = 13,
@@ -149,18 +166,17 @@ public sealed partial class RecordPanelWindow : Window
         Closed += (_, _) =>
         {
             _armed = false; _finished = true; ReleaseReadyKeys(); _tick.Stop(); _clock = null;
+            _onStart = _onStop = null;
             UnregisterPanel(this);
         };
         Fluent.FadeIn(this, Fluent.Motion.EnterMs, 8, offscreenFirstFrame: true);
     }
 
-    static Border PanelButton(TextBlock text, Brush fill)
+    static Button PanelButton(TextBlock text, Brush fill) => Fluent.Ui(new Button
     {
-        var button = new Border { Child = text, Background = fill, CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(12, 6, 12, 6), Cursor = Cursors.Hand, Focusable = true };
-        Fluent.ApplyKeyboardFocus(button);
-        Fluent.ChipHover(button); return button;
-    }
+        Content = text, Background = fill, BorderThickness = new Thickness(0),
+        Padding = new Thickness(12, 6, 12, 6),
+    });
 
     void UpdateTime()
     {

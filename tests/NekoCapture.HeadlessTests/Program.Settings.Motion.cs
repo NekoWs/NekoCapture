@@ -40,6 +40,9 @@ static partial class Program
                 WindowStyle = unchecked((int)0x80000000),
                 ExtendedWindowStyle = (int)(Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW),
             });
+            var clocks = new List<AnimationClock>();
+            int sampleMs = 0;
+            Fluent.MotionClockStarted += clocks.Add;
             try
             {
                 window.Build("overview");
@@ -62,7 +65,7 @@ static partial class Program
                 Require(label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 0
                     && quickLinks.All(link => link.Opacity == 0),
                     "The starting page must begin its title and links at their entrance frames before the window fades in.");
-                AwaitFrame(() => quickLinks[0].Opacity > 0.15 && quickLinks[2].Opacity < 0.02);
+                Sample(() => quickLinks[0].Opacity > 0.15 && quickLinks[2].Opacity < 0.02);
                 AwaitFrame(() => label.Opacity == 1 && quickLinks.All(link => link.Opacity == 1));
                 WaitForQuietWindow();
                 Click(Nav("about"));
@@ -82,15 +85,15 @@ static partial class Program
                     "The outgoing title must start from its displayed pose and the incoming title must start below it.");
                 double rollHeight = incoming[0].Transform.Value.OffsetY;
                 Arrange();
-                AwaitFrame(() => GlyphPose(titles[0], outgoing[0]).Y < 0 && incoming[0].Opacity > 0.10
+                Sample(() => GlyphPose(titles[0], outgoing[0]).Y < 0 && incoming[0].Opacity > 0.10
                     && incoming[0].Transform.Value.OffsetY < rollHeight - 1
                     && incoming[^1].Transform.Value.OffsetY == rollHeight && incoming[^1].Opacity == 0);
-                AwaitFrame(() => incoming[0].Transform.Value.OffsetY < rollHeight * 0.5
+                Sample(() => incoming[0].Transform.Value.OffsetY < rollHeight * 0.5
                     && incoming[^1].Transform.Value.OffsetY > rollHeight * 0.6);
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-title-transition");
-                AwaitFrame(() => modules[0].Opacity > modules[^1].Opacity + 0.08);
+                Sample(() => modules[0].Opacity > modules[^1].Opacity + 0.08);
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-page-entrance");
-                AwaitFrame(() => incoming[0].Opacity == 1 && incoming[0].Transform.Value.OffsetY == 0
+                Sample(() => incoming[0].Opacity == 1 && incoming[0].Transform.Value.OffsetY == 0
                     && incoming[^1].Transform.Value.OffsetY > 0 && label.Opacity == 0);
                 AwaitFrame(() => label.Opacity == 1 && modules.All(module => module.Opacity == 1) && body.RenderTransform.Value.IsIdentity);
                 Arrange();
@@ -112,7 +115,7 @@ static partial class Program
                 var nextSections = Body("project").Children.OfType<FrameworkElement>().ToArray();
                 Require(lift > 1 && nextSections.All(section => section.Opacity < 0.05),
                     "After an idle interval the new title and content must still start from their entrance poses.");
-                AwaitFrame(() => leadingGlyph.Opacity > 0.60 && leadingGlyph.Transform.Value.OffsetY > lift * 0.25
+                Sample(() => leadingGlyph.Opacity > 0.60 && leadingGlyph.Transform.Value.OffsetY > lift * 0.25
                     && leadingGlyph.Transform.Value.OffsetY < lift * 0.65 && label.Opacity == 0
                     && nextSections.Any(section => section.Opacity < 0.95));
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-title-after-idle");
@@ -130,7 +133,7 @@ static partial class Program
                 var previousTitle = reverseTitles[0];
                 var previousGlyphs = GlyphFrames(previousTitle);
                 var nextGlyphs = GlyphFrames(reverseTitles[1]);
-                AwaitFrame(() => nextGlyphs[0].Opacity is > 0.15 and < 0.75 && GlyphPose(previousTitle, previousGlyphs[0]).Opacity > 0);
+                Sample(() => nextGlyphs[0].Opacity is > 0.15 and < 0.75 && GlyphPose(previousTitle, previousGlyphs[0]).Opacity > 0);
                 var previousPoses = previousGlyphs.Select(glyph => GlyphPose(previousTitle, glyph)).ToArray();
                 Rect current = tabIndicator.Bounds;
                 Click(Tab(K.SettingsNavigation.Project));
@@ -161,7 +164,7 @@ static partial class Program
                 Require(cardRows.Length == 3 && firstCard.Opacity < 0.05 && cardRows.All(row => row.Opacity < 0.05),
                     "A card and its rows must start concealed.");
                 Arrange();
-                AwaitFrame(() => firstCard.Opacity > 0.2 && cardRows[0].Opacity > 0.16 && cardRows[2].Opacity < 0.02);
+                Sample(() => firstCard.Opacity > 0.2 && cardRows[0].Opacity > 0.16 && cardRows[2].Opacity < 0.02);
                 CaptureSettingsMotionFrame(root, scroller, language, "settings-card-entrance");
                 AwaitFrame(() => label.Opacity == 1 && selection.Children.OfType<FrameworkElement>().All(module => module.Opacity == 1)
                     && cardRows.All(row => row.Opacity == 1));
@@ -189,7 +192,7 @@ static partial class Program
                     && tabTrack.Opacity > 0.99 && aboutTrack.Opacity == 0
                     && Math.Abs(tabHost.Height - captureHeight) < 0.5,
                     "A group switch must leave the outgoing rail visible and give control to the incoming rail at zero opacity.");
-                AwaitFrame(() => tabTrack.Opacity is > 0 and < 1 && aboutTrack.Opacity == 0
+                Sample(() => tabTrack.Opacity is > 0 and < 1 && aboutTrack.Opacity == 0
                     && tabHost.Height < captureHeight - 0.5);
                 double captureOpacity = tabTrack.Opacity;
                 double switchingHeight = tabHost.Height;
@@ -204,13 +207,15 @@ static partial class Program
 
                 Click(Nav("about"));
                 aboutTrack = TabRail(K.SettingsNavigation.Project);
+                clocks.Clear();
                 AwaitFrame(() =>
                 {
                     bool outgoingAttached = tabLayers.Children.Contains(tabTrack);
                     Require(!outgoingAttached || aboutTrack.Opacity == 0,
                         "The incoming rail must stay hidden until the outgoing rail detaches.");
-                    return !outgoingAttached && aboutTrack.Opacity is > 0 and < 1;
+                    return !outgoingAttached;
                 });
+                Sample(() => aboutTrack.Opacity is > 0 and < 1);
                 AwaitFrame(() => aboutTrack.Opacity == 1 && tabHost.Height < captureHeight - 0.5);
                 double aboutHeight = tabHost.Height;
                 Require(tabLayers.Children.Count == 1 && tabLayers.Children.Contains(aboutTrack),
@@ -220,7 +225,7 @@ static partial class Program
                 Require(tabLayers.Children.Contains(aboutTrack) && aboutTrack.IsVisible && !aboutTrack.IsHitTestVisible
                     && aboutTrack.Opacity > 0.99 && Math.Abs(tabHost.Height - aboutHeight) < 0.5,
                     "A page without tabs must leave the outgoing rail visible while the strip closes.");
-                AwaitFrame(() => aboutTrack.Opacity is > 0 and < 1 && tabHost.Height > 0 && tabHost.Height < aboutHeight - 0.5);
+                Sample(() => aboutTrack.Opacity is > 0 and < 1 && tabHost.Height > 0 && tabHost.Height < aboutHeight - 0.5);
                 AwaitFrame(() => tabLayers.Children.Count == 0 && tabHost.Visibility == Visibility.Collapsed);
 
                 Click(Nav("capture"));
@@ -241,6 +246,26 @@ static partial class Program
                     && !Win32.IsWindowVisible(source.Handle), "Settings motion checks must stay off the desktop.");
 
                 Button Nav(string id) => VisualChildren(root).OfType<Button>().Single(button => Equals(button.Tag, id));
+
+                void Click(Button button)
+                {
+                    clocks.Clear();
+                    sampleMs = 0;
+                    Program.Click(button);
+                }
+
+                // 隔离桌面可能跳过短暂的过渡帧。只定位本次切页的时钟，最终状态仍由正常播放完成。
+                void Sample(Func<bool> matches, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+                {
+                    int duration = Fluent.Motion.PageEntranceDelayMs + Fluent.Motion.TitleRollMs + Fluent.Motion.TitleStaggerMs;
+                    for (; sampleMs <= duration; sampleMs += 8)
+                    {
+                        var time = TimeSpan.FromMilliseconds(sampleMs);
+                        foreach (var clock in clocks) clock.Controller!.SeekAlignedToLastTick(time, TimeSeekOrigin.BeginTime);
+                        if (matches()) return;
+                    }
+                    throw new InvalidOperationException($"Missing transition frame at line {line} for {language}.");
+                }
 
                 Button Tab(Str name) => VisualChildren(root).OfType<Button>().Single(button =>
                     Equals(button.Tag, "settings-tab") && button.IsHitTestVisible && AutomationProperties.GetName(button) == Loc.T(name));
@@ -268,6 +293,7 @@ static partial class Program
             }
             finally
             {
+                Fluent.MotionClockStarted -= clocks.Add;
                 source.RootVisual = null;
                 window.Close();
             }
@@ -414,7 +440,7 @@ static partial class Program
         && Math.Abs(first.X - second.X) + Math.Abs(first.Y - second.Y) +
         Math.Abs(first.Width - second.Width) + Math.Abs(first.Height - second.Height) < 0.25;
 
-    private static void AwaitFrame(Func<bool> predicate)
+    private static void AwaitFrame(Func<bool> predicate, int timeoutMs = 3000)
     {
         if (predicate()) return;
         bool reached = false;
@@ -424,12 +450,12 @@ static partial class Program
         timer.Tick += (_, _) =>
         {
             reached = predicate();
-            if (reached || timeout.Elapsed > TimeSpan.FromSeconds(3)) frame.Continue = false;
+            if (reached || timeout.ElapsedMilliseconds >= timeoutMs) frame.Continue = false;
         };
         timer.Start();
         Dispatcher.PushFrame(frame);
         timer.Stop();
-        Require(reached, "The offscreen animation did not reach the expected frame.");
+        Require(reached, $"Timed out after {timeoutMs} ms waiting for the offscreen state.");
     }
 
     private static void WaitForQuietWindow()

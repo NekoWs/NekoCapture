@@ -65,7 +65,7 @@ public static partial class OcrService
 
     /// <summary>成功时按预览偏好分流，其余状态显示对应提示。</summary>
     /// <param name="status">识别结局。</param>
-    /// <param name="showResult">用户设置里是否要求弹出结果窗。</param>
+    /// <param name="showResult">是否在截图上显示选字层。</param>
     /// <returns>四种路由之一；只有 Success 会被 showResult 影响，其余状态与它无关。</returns>
     public static OcrRoute Route(OcrStatus status, bool showResult) => status switch
     {
@@ -75,7 +75,7 @@ public static partial class OcrService
     };
 
     /// <summary>清理 OCR 文本：统一换行为 \n、每行去行尾空白、连续空行压成一个空行、整体去首尾空白。
-    /// 保留行首缩进（OCR 缩进常有意义）。纯函数，供结果窗/剪贴板与单测。</summary>
+    /// 保留行首缩进，供原图选字和剪贴板共用。</summary>
     /// <param name="raw">引擎原始文本，可为 null。</param>
     /// <returns>归一化文本；输入为空或全空白时返回空串。</returns>
     public static string Normalize(string raw)

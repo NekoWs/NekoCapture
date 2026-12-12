@@ -8,6 +8,24 @@ static partial class Program
     [STAThread]
     static int Main(string[] args)
     {
+        try
+        {
+            if (args is not [.., "--test-desktop", var desktop]) return BackgroundDesktop.Launch();
+            BackgroundDesktop.Verify(desktop);
+            args = args[..^2];
+            if (args is not ["--list"]) Console.WriteLine($"Verified isolated desktop {desktop}");
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Cannot isolate the test process. {error.Message}");
+            return 3;
+        }
+        return RunChecks(args);
+    }
+
+    static int RunChecks(string[] args)
+    {
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         var checks = new (string Name, Action Run)[]
         {
             ("trigger-hold", TestHold),
@@ -17,6 +35,7 @@ static partial class Program
             ("behavior-events", TestBehaviorEvents),
             ("settings-storage", TestSettingsStorage),
             ("settings-disclosure", TestSettingsDisclosure),
+            ("settings-search", TestSettingsSearch),
             ("settings-page-motion", TestSettingsPageMotion),
             ("color-format-motion", TestColorFormatMotion),
             ("chain-drag-layout", TestChainDragLayout),
@@ -25,6 +44,10 @@ static partial class Program
             ("editor-output-feedback", TestEditorOutputFeedback),
             ("editor-timeline", TestEditorTimeline),
             ("editor-crop", TestEditorCrop),
+            ("editor-ocr", TestEditorOcr),
+            ("editor-gestures", TestEditorGestures),
+            ("capture-feedback", TestCaptureFeedback),
+            ("pin-interactions", TestPinInteractions),
             ("recording-fps", TestFps),
             ("record-export", TestRecordExport),
             ("frame-store", TestFrameStore),
@@ -35,6 +58,7 @@ static partial class Program
             ("clipboard-wire", TestClipboardWire),
             ("ocr-result", TestOcrResult),
             ("ocr-selection", TestOcrSelection),
+            ("ocr-overlay-layout", TestOcrOverlayLayout),
             ("ocr-settings", TestOcrSettings),
             ("update-card-layout", TestUpdateCardLayout),
             ("update-delta", TestUpdateDelta),
@@ -44,6 +68,7 @@ static partial class Program
             ("hdr-png", TestHdrPng),
             ("hdr-history", TestHdrHistory),
             ("picker-border-drag", TestPickerBorderDrag),
+            ("picker-drag-release", TestPickerDragRelease),
         };
         if (args is ["--list"])
         {
@@ -66,7 +91,12 @@ static partial class Program
         int failed = 0;
         foreach (var (name, run) in selected)
         {
-            try { run(); Console.WriteLine($"PASS {name}"); }
+            try
+            {
+                try { run(); }
+                finally { BackgroundDesktop.AssertIdle(); }
+                Console.WriteLine($"PASS {name}");
+            }
             catch (Exception ex) { failed++; Console.Error.WriteLine($"FAIL {name}{Environment.NewLine}{ex}"); }
         }
         Console.WriteLine($"{selected.Length - failed}/{selected.Length} passed. Output: {_output}");

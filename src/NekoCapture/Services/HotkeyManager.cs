@@ -199,7 +199,7 @@ public sealed partial class HotkeyManager : IDisposable
         {
             if (vk == 0x0D) { ToastEnter?.Invoke(); return true; }
             if (vk == 0x1B) { ToastEsc?.Invoke(); return true; }
-            if (ToastCopy != null && MatchToastCopy(vk)) { ToastCopy.Invoke(); return true; }
+            if (ToastCopy is { } copy && MatchToastCopy(vk)) { copy(); return true; }
         }
 
         // 选区窗活跃：Esc/Enter/C/F/Tab 全局代收并吞掉（选区窗不抢焦点，键不会进它自己的 HWND）。

@@ -57,14 +57,16 @@ public sealed partial class CaptureController : IDisposable
         finally { if (!_disposed && State == Phase.CapturingStill) State = Phase.Idle; }
     }
 
-    /// <summary>手势「识别文字」——对已存范围（无则光标屏全屏）抓一帧做 OCR；这条手势刚截好一帧时认那一帧。
-    /// 结果按 <see cref="OcrService.Route"/> 分流：
-    /// 结果窗 / 复制+轻确认 / 无引擎提示 / 空提示（反馈统一走可截图审查的 OcrResultWindow）。
-    /// 后台任务持有只读帧直到识别完成；无语言包按无引擎路由处理。</summary>
+    bool _standaloneOcrPending;
+
+    /// <summary>识别已存范围或光标屏的文字，在捕获位置选字或直接复制全文。</summary>
     public async void OcrStoredStill()
     {
+        if (_disposed || _updateReserved || _standaloneOcrPending) return;
         using var activity = BackgroundWork.Hold();
-        await RecognizeStoredStillAsync();
+        _standaloneOcrPending = true;
+        try { await AvailableCaptureSession().RecognizeStoredStillAsync(); }
+        finally { _standaloneOcrPending = false; }
     }
 
     async Task<bool> RecognizeStoredStillAsync(RunContext? context = null)
@@ -74,24 +76,25 @@ public sealed partial class CaptureController : IDisposable
         try
         {
             var frame = context?.Still;
+            var region = frame != null ? context!.StillRegion
+                : context?.Region ?? StoredRegion()?.Bounds ?? FullMonitorAtCursor().Bounds;
             if (frame == null)
-            {
-                var region = context?.Region ?? StoredRegion()?.Bounds ?? FullMonitorAtCursor().Bounds;
                 frame = await BackgroundWork.Run(() => LiveCapture.Grab(region));
-            }
-            if (_disposed || _updateReserved || frame == null) return false;
+            if (_disposed || _updateReserved || context?.Cancelled == true || frame == null) return false;
             bool preview = _settings.Current.OcrShowResult;
             var outcome = await OcrService.RecognizeAsync(frame, preview);
             var text = OcrService.Normalize(outcome.Text);
-            if (_disposed || _updateReserved) return false;
+            if (_disposed || _updateReserved || context?.Cancelled == true) return false;
             switch (OcrService.Route(outcome.Status, preview))
             {
                 case OcrRoute.ResultWindow:
-                    OcrResultWindow.Show(outcome);
+                    OcrResultWindow.ShowAt(outcome, region);
                     Trace.Log($"ocr-still ok {text.Length}");
                     break;
                 case OcrRoute.CopyThenConfirm:
-                    if (!await Encoding.ClipboardService.SetTextAsync(text)) return false;
+                    bool copied = await Encoding.ClipboardService.SetTextAsync(text);
+                    if (_disposed || _updateReserved || context?.Cancelled == true) return false;
+                    if (!copied) { NoticeToast.Show(Loc.T(K.Common.ClipboardUnavailable)); return false; }
                     OcrResultWindow.ShowMessage(OcrService.Feedback(OcrStatus.Success, text.Length));
                     Trace.Log($"ocr-still copied {text.Length}");
                     break;
@@ -111,7 +114,8 @@ public sealed partial class CaptureController : IDisposable
         catch (Exception ex)
         {
             Trace.Log($"ocr-still failed: {ex.Message}");
-            OcrResultWindow.ShowMessage(Loc.T(K.Common.RecognitionFailed));
+            if (!_disposed && !_updateReserved && context?.Cancelled != true)
+                OcrResultWindow.ShowMessage(Loc.T(K.Common.RecognitionFailed));
             return false;
         }
     }
@@ -196,7 +200,9 @@ public sealed partial class CaptureController : IDisposable
 
     /// <summary>截屏浮窗「点击继续标注」：以刚截的帧开单帧编辑器。焦点归还目标=点击前的前台窗。</summary>
     async void OpenEditorForFrame(CapturedFrame f, RectI region, string device)
-        => await OpenEditorForFrameAsync(f, region, device);
+    {
+        if (!_disposed && !_updateReserved) await AvailableCaptureSession().OpenEditorForFrameAsync(f, region, device);
+    }
 
     private async Task<bool> OpenEditorForFrameAsync(CapturedFrame f, RectI region, string device)
     {
@@ -343,13 +349,24 @@ public sealed partial class CaptureController : IDisposable
     {
         var snapshot = await _lastStill.ReadAsync();
         if (_disposed || _updateReserved || snapshot == null) return false;
-        var f = snapshot.Frame; var reg = snapshot.Region; var dev = snapshot.Device;
-        Overlays.CaptureToast.Show(f, reg, dev, () => OpenEditorForFrame(f, reg, dev), async () =>
-        {
-            if (!await Encoding.ClipboardService.SetFrameAsync(f, snapshot.WindowCapture))
-                Overlays.NoticeToast.Show(Loc.T(K.Common.ClipboardUnavailable));
-        });
+        ShowFrameToast(snapshot.Frame, snapshot.Region, snapshot.Device, snapshot.WindowCapture);
         return true;
+    }
+
+    void ShowFrameToast(CapturedFrame frame, RectI region, string device, bool windowCapture)
+    {
+        CaptureToast.Show(frame, region, device, () => OpenEditorForFrame(frame, region, device), async () =>
+        {
+            if (!await Encoding.ClipboardService.SetFrameAsync(frame, windowCapture))
+                NoticeToast.Show(Loc.T(K.Common.ClipboardUnavailable));
+        }, async () =>
+        {
+            if (_disposed || _updateReserved) return;
+            using var activity = BackgroundWork.Hold();
+            // 浮窗拥有自己的截图，即使屏幕内容或最近产物改变也仍识别这一帧。
+            var context = new RunContext { Still = frame, StillRegion = region, StillDevice = device };
+            await AvailableCaptureSession().RecognizeStoredStillAsync(context);
+        });
     }
 
     /// <summary>手势「复制到剪贴板」——把上一次截图写进剪贴板。没有上次截图时什么都不做。

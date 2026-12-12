@@ -12,22 +12,27 @@ internal sealed class OcrImageView : FrameworkElement
     readonly OcrOutcome _document;
     readonly RotateTransform[] _rotations;
     readonly TextLine[] _lines;
-    readonly record struct TextLine(Cell[] Cells, Matrix ToLocal, Rect Bounds, bool Vertical);
+    readonly record struct TextLine(Cell[] Cells, Matrix ToLocal, Rect Bounds, bool Vertical, TextRun[] Runs);
+    readonly record struct TextRun(int First, int Last, Rect Bounds, bool Vertical);
     readonly record struct Cell(int Start, int Length, Rect Bounds, int Line, int Word, bool Vertical)
     {
         /// <summary>字符之后的 UTF-16 偏移。</summary>
         public int End => Start + Length;
     }
     int _anchor, _caret;
+    int[]? _characterStarts;
     Point _pressed;
     bool _selecting, _dragged, _extend;
     Cell? _pressedCell;
-    double _zoom;
+    readonly Size _sourceSize;
+    double _scaleX, _scaleY;
 
     /// <summary>创建使用原图像素坐标的选字表面。</summary>
     /// <param name="document">包含原图与识别坐标的结果。</param>
-    internal OcrImageView(OcrOutcome document)
+    /// <param name="sourceSize">复用宿主画面时传入识别帧的像素尺寸。</param>
+    internal OcrImageView(OcrOutcome document, Size? sourceSize = null)
     {
+        _sourceSize = sourceSize ?? new Size(document.Image!.PixelWidth, document.Image.PixelHeight);
         _document = document; Focusable = true; Cursor = Cursors.IBeam;
         Fluent.ApplyKeyboardFocus(this);
         HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Center;
@@ -67,28 +72,51 @@ internal sealed class OcrImageView : FrameworkElement
                     at += width;
                 }
             }
-            _lines[li] = new(cells.ToArray(), inverse, lineBounds, cells.Any(cell => cell.Vertical));
+            _lines[li] = new(cells.ToArray(), inverse, lineBounds, cells.Any(cell => cell.Vertical), BuildRuns(cells));
             offset += line.Text.Length + 1;
         }
-        Zoom = 1;
+        SetDisplaySize(_sourceSize);
     }
 
-    /// <summary>当前原图显示倍率。</summary>
-    internal double Zoom
+    // 合并同一行内相邻的字框，保留表格列间的空隙。拖选只需重算首尾两段。
+    static TextRun[] BuildRuns(List<Cell> cells)
     {
-        get => _zoom;
-        set
+        var runs = new List<TextRun>();
+        for (int i = 0; i < cells.Count;)
         {
-            double zoom = Math.Clamp(value, 0.01, 4);
-            if (_zoom == zoom) return;
-            _zoom = zoom;
-            Width = _document.Image!.PixelWidth * _zoom; Height = _document.Image.PixelHeight * _zoom;
-            InvalidateVisual();
+            int first = i;
+            var (bounds, vertical) = (cells[i].Bounds, cells[i].Vertical);
+            for (++i; i < cells.Count && cells[i].Vertical == vertical; i++)
+            {
+                var next = cells[i].Bounds;
+                double gap = vertical ? Math.Max(next.Top - bounds.Bottom, bounds.Top - next.Bottom)
+                    : Math.Max(next.Left - bounds.Right, bounds.Left - next.Right);
+                double overlap = vertical ? Math.Min(bounds.Right, next.Right) - Math.Max(bounds.Left, next.Left)
+                    : Math.Min(bounds.Bottom, next.Bottom) - Math.Max(bounds.Top, next.Top);
+                if (overlap <= 0 || gap > (vertical ? bounds.Width : bounds.Height) * 0.72) break;
+                bounds.Union(next);
+            }
+            runs.Add(new(first, i - 1, bounds, vertical));
         }
+        return runs.ToArray();
+    }
+
+    /// <summary>将识别坐标映射到实际画面，两个方向分别对齐裁剪取整后的边界。</summary>
+    /// <param name="size">原图显示尺寸，单位为 DIP。</param>
+    internal void SetDisplaySize(Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0 || Width == size.Width && Height == size.Height) return;
+        _scaleX = size.Width / _sourceSize.Width;
+        _scaleY = size.Height / _sourceSize.Height;
+        Width = size.Width;
+        Height = size.Height;
+        InvalidateVisual();
     }
 
     /// <summary>按阅读顺序排列的选中文字。</summary>
-    internal string SelectedText => _document.Text[Math.Min(_anchor, _caret)..Math.Max(_anchor, _caret)];
+    internal string SelectedText => _document.Text.Substring(SelectionStart, SelectedLength);
+    /// <summary>选区左端在全文中的 UTF-16 偏移。</summary>
+    internal int SelectionStart => Math.Min(_anchor, _caret);
     /// <summary>当前文字选区的 UTF-16 长度。</summary>
     internal int SelectedLength => Math.Abs(_anchor - _caret);
     /// <summary>文字选区变化时通知工具栏。</summary>
@@ -96,6 +124,16 @@ internal sealed class OcrImageView : FrameworkElement
 
     /// <summary>选择整张图片的全部识别文字。</summary>
     internal void SelectAll() => SelectRange(0, _document.Text.Length);
+
+    /// <summary>从当前活动端点逐字调整选区，组合字符和代理项保持完整。</summary>
+    /// <param name="forward">向后一个字符移动为真，向前为假。</param>
+    internal void ExtendSelection(bool forward)
+    {
+        var starts = _characterStarts ??= StringInfo.ParseCombiningCharacters(_document.Text);
+        int index = Array.BinarySearch(starts, _caret);
+        int next = index >= 0 ? index + (forward ? 1 : -1) : ~index - (forward ? 0 : 1);
+        SelectRange(_anchor, next < 0 ? 0 : next >= starts.Length ? _document.Text.Length : starts[next]);
+    }
 
     /// <summary>以全文 UTF-16 位置更新选区。</summary>
     /// <param name="anchor">固定端点。</param>
@@ -111,24 +149,38 @@ internal sealed class OcrImageView : FrameworkElement
     protected override void OnRender(DrawingContext drawing)
     {
         base.OnRender(drawing);
-        drawing.PushTransform(new ScaleTransform(_zoom, _zoom));
-        drawing.DrawImage(_document.Image, new Rect(0, 0, _document.Image!.PixelWidth, _document.Image.PixelHeight));
+        drawing.PushTransform(new ScaleTransform(_scaleX, _scaleY));
+        var imageBounds = new Rect(_sourceSize);
+        if (_document.Image != null) drawing.DrawImage(_document.Image, imageBounds);
+        else drawing.DrawRectangle(Brushes.Transparent, null, imageBounds);
         var accent = Theme.Accent;
-        var selection = new SolidColorBrush(Color.FromArgb(100, accent.R, accent.G, accent.B));
-        var outline = new Pen(new SolidColorBrush(Color.FromArgb(85, accent.R, accent.G, accent.B)), 1 / _zoom);
+        var selection = new SolidColorBrush(Color.FromArgb(90, accent.R, accent.G, accent.B));
+        var hint = new Pen(new SolidColorBrush(Color.FromArgb(128, accent.R, accent.G, accent.B)), 1 / _scaleX);
         int start = Math.Min(_anchor, _caret), end = Math.Max(_anchor, _caret);
         for (int i = 0; i < _document.Lines.Count; i++)
         {
             drawing.PushTransform(_rotations[i]);
-            foreach (var word in _document.Lines[i].Words)
-                drawing.DrawRoundedRectangle(null, outline, word.Bounds, 2 / _zoom, 2 / _zoom);
             var cells = _lines[i].Cells;
-            if (start < end && cells.Length > 0 && cells[0].Start < end && cells[^1].End > start)
-                foreach (var cell in cells)
+            foreach (var run in _lines[i].Runs)
+            {
+                var bounds = run.Bounds;
+                if (run.Vertical)
+                    drawing.DrawLine(hint, new Point(bounds.Right + 1 / _scaleX, bounds.Top),
+                        new Point(bounds.Right + 1 / _scaleX, bounds.Bottom));
+                else
+                    drawing.DrawLine(hint, new Point(bounds.Left, bounds.Bottom + 1 / _scaleY),
+                        new Point(bounds.Right, bounds.Bottom + 1 / _scaleY));
+                if (start == end || cells[run.First].Start >= end || cells[run.Last].End <= start) continue;
+                if (cells[run.First].Start < start || cells[run.Last].End > end)
                 {
-                    if (cell.Start >= end) break;
-                    if (cell.End > start) drawing.DrawRectangle(selection, null, cell.Bounds);
+                    bounds = Rect.Empty;
+                    for (int j = run.First; j <= run.Last && cells[j].Start < end; j++)
+                        if (cells[j].End > start) bounds.Union(cells[j].Bounds);
+                    if (bounds.IsEmpty) continue;
                 }
+                bounds.Inflate(0, 1 / _scaleY);
+                drawing.DrawRoundedRectangle(selection, null, bounds, 2 / _scaleX, 2 / _scaleY);
+            }
             drawing.Pop();
         }
         drawing.Pop();
@@ -170,7 +222,7 @@ internal sealed class OcrImageView : FrameworkElement
         return after ? cell.End : cell.Start;
     }
 
-    Point ImagePoint(MouseEventArgs e) { var point = e.GetPosition(this); return new Point(point.X / _zoom, point.Y / _zoom); }
+    Point ImagePoint(MouseEventArgs e) { var point = e.GetPosition(this); return new Point(point.X / _scaleX, point.Y / _scaleY); }
 
     void SelectWord(Cell cell, bool wholeLine)
     {
@@ -214,8 +266,8 @@ internal sealed class OcrImageView : FrameworkElement
         if (!_dragged)
         {
             var delta = point - _pressed;
-            if (Math.Abs(delta.X) * _zoom < SystemParameters.MinimumHorizontalDragDistance
-                && Math.Abs(delta.Y) * _zoom < SystemParameters.MinimumVerticalDragDistance) return false;
+            if (Math.Abs(delta.X) * _scaleX < SystemParameters.MinimumHorizontalDragDistance
+                && Math.Abs(delta.Y) * _scaleY < SystemParameters.MinimumVerticalDragDistance) return false;
             _dragged = true;
         }
         if (Hit(point, false) is { } hit) SelectRange(_anchor, Caret(hit));
@@ -250,7 +302,7 @@ internal sealed class OcrImageView : FrameworkElement
         if (IsMouseCaptured)
         {
             if (MovePointerSelection(point))
-                BringIntoView(new Rect(point.X * _zoom, point.Y * _zoom, 1, 1));
+                BringIntoView(new Rect(point.X * _scaleX, point.Y * _scaleY, 1, 1));
         }
         else if (Hit(point, true) is { } hovered)
             ToolTip = _document.Lines[hovered.Cell.Line].Words[hovered.Cell.Word].Text;

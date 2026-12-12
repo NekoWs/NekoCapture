@@ -91,7 +91,7 @@ public sealed partial class EditorWindow
 
     void QueryCropCursor(object sender, QueryCursorEventArgs e)
     {
-        if (_tool != Tool.Crop || _panning || _encoding) return;
+        if (_tool != Tool.Crop || _panning || _encoding || _ocrBar != null) return;
         e.Cursor = CropEdgeAt(CropBounds, _cropPress ?? e.GetPosition(_canvas)) switch
         {
             CropEdge.Left or CropEdge.Right => Cursors.SizeWE,

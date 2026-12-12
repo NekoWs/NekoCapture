@@ -30,7 +30,12 @@ public sealed partial class RecordPanelWindow
     private static void RefreshSessionLabels()
     {
         foreach (var panel in Panels)
-            panel._recordStatus.Text = Panels.Count > 1 ? Loc.F(K.Capture.RecordingSession, panel._sessionId) : Loc.T(K.Capture.RecordActive);
+        {
+            var label = Panels.Count > 1 ? Loc.F(K.Capture.RecordingSession, panel._sessionId) : Loc.T(K.Capture.RecordActive);
+            if (panel._recordStatus.Text == label) continue;
+            panel._recordStatus.Text = label;
+            if (panel.IsVisible && panel._clock != null) panel.ResizePanel();
+        }
     }
 
     private Rect SeparatePanel(Rect preferred)

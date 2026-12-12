@@ -76,22 +76,26 @@ public sealed partial class EditorWindow
         _viewGrid.MouseLeftButtonDown += Canvas_Down;
         _canvas.MouseMove += Canvas_Move;
         _canvas.MouseLeftButtonUp += Canvas_Up;
-        _canvas.LostMouseCapture += (_, _) => EndCropDrag();
+        _canvas.LostMouseCapture += (_, _) => CancelPendingStroke();
         _viewGrid.QueryCursor += QueryCropCursor;
         // 视图几何唯一驱动：_viewGrid——视图容器的尺寸即视口，与画布命中态无关
-        _viewGrid.SizeChanged += (_, _) => { EndCropDrag(); UpdateImgRect(); RedrawAnns(); };
+        _viewGrid.SizeChanged += (_, _) => { CancelPendingStroke(); UpdateImgRect(); RedrawAnns(); };
 
         // 滚轮以光标为锚缩放。中键拖动平移，浏览态放大后也可用左键平移。
         _viewGrid.PreviewMouseWheel += (_, e) =>
         {
             var p = e.GetPosition(_viewGrid);
-            SetZoom(_zoom * (e.Delta > 0 ? 1.15 : 1 / 1.15), p.X, p.Y);
+            if (e.Delta != 0) SetZoom(_zoom * Core.ZoomMath.WheelFactor(e.Delta, 1.15), p.X, p.Y);
             e.Handled = true;
         };
         _viewGrid.PreviewMouseDown += (_, _) => { if (_textInput == null) Focus(); };
         _viewGrid.MouseDown += Pan_Down;
         _viewGrid.MouseMove += Pan_Move;
         _viewGrid.MouseUp += Pan_Up;
+        _viewGrid.LostMouseCapture += (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, _viewGrid)) EndPan();
+        };
 
         _rangeCanvas.Paint = PaintTimeline;
         var rangeBorder = new Border { Child = _rangeCanvas };
@@ -172,6 +176,7 @@ public sealed partial class EditorWindow
             c.W * _imgRect.Width, c.H * _imgRect.Height));
         _canvas.Clip = new RectangleGeometry(CropBounds);
         _viewGrid.Clip = null;
+        PositionOcrSelection();
         RefreshCropOutline();
     }
 
@@ -184,9 +189,9 @@ public sealed partial class EditorWindow
         var (z, px, py) = Core.ZoomMath.ZoomAt(_zoom, _panX, _panY, newZoom, cx, cy,
             _viewGrid.ActualWidth, _viewGrid.ActualHeight, fw, fh);
         if (Math.Abs(z - _zoom) < 1e-9 && Math.Abs(px - _panX) < 1e-9 && Math.Abs(py - _panY) < 1e-9) return;
-        EndCropDrag();
+        CancelPendingStroke();
         _zoom = z; _panX = px; _panY = py;
-        UpdateImgRect(); RedrawAnns(); Show(_index);
+        UpdateImgRect(); RedrawAnns();
         Core.Trace.Log($"editor zoom={_zoom:F2} pan={_panX:F0},{_panY:F0}");
     }
     void ZoomStep(double factor) => SetZoom(_zoom * factor, _viewGrid.ActualWidth / 2, _viewGrid.ActualHeight / 2);
@@ -210,43 +215,55 @@ public sealed partial class EditorWindow
     }
 
     bool _panning;
+    MouseButton _panButton;
     Point _panPress;
     double _panPressX, _panPressY;
     void Pan_Down(object sender, MouseButtonEventArgs e)
     {
         bool mid = e.ChangedButton == MouseButton.Middle;
         bool browseLeft = _tool == Tool.Browse && e.ChangedButton == MouseButton.Left && _zoom > 1.001;
-        if (!mid && !browseLeft) return;
+        if (_panning || (!mid && !browseLeft) || !_viewGrid.CaptureMouse()) return;
         _panning = true;
+        _panButton = e.ChangedButton;
         _panPress = e.GetPosition(_viewGrid);
         _panPressX = _panX; _panPressY = _panY;
-        _viewGrid.CaptureMouse();
         Cursor = Cursors.SizeAll;
         e.Handled = true;
     }
     void Pan_Move(object sender, MouseEventArgs e)
     {
-        if (!_panning) return;
-        var p = e.GetPosition(_viewGrid);
+        if (_panning) PanTo(e.GetPosition(_viewGrid));
+    }
+
+    void PanTo(Point p)
+    {
         var f = Cur();
         var (fw, fh) = CropPx(f.W, f.H);
         double sFit = Core.ZoomMath.FitScale(_viewGrid.ActualWidth, _viewGrid.ActualHeight, fw, fh);
         var (x, y) = Core.ZoomMath.PanBy(_panPressX, _panPressY, p.X - _panPress.X, p.Y - _panPress.Y,
             _viewGrid.ActualWidth, _viewGrid.ActualHeight, fw * sFit * _zoom, fh * sFit * _zoom);
+        if (x == _panX && y == _panY) return;
         _panX = x; _panY = y;
         UpdateImgRect(); RedrawAnns();
     }
     void Pan_Up(object sender, MouseButtonEventArgs e)
     {
+        if (!_panning || e.ChangedButton != _panButton) return;
+        PanTo(e.GetPosition(_viewGrid));
+        EndPan();
+        _viewGrid.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    void EndPan()
+    {
         if (!_panning) return;
         _panning = false;
-        _viewGrid.ReleaseMouseCapture();
         Cursor = null;
     }
 
     Point Norm(Point p)
     {
-        UpdateImgRect();
         double nx = (p.X - _imgRect.X) / Math.Max(1, _imgRect.Width);
         double ny = (p.Y - _imgRect.Y) / Math.Max(1, _imgRect.Height);
         return new Point(nx, ny);

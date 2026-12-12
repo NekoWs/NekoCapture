@@ -33,6 +33,7 @@ public sealed partial class EditorWindow : Window
         var mods = e.KeyboardDevice.Modifiers;
         // Alt 组合在 WPF 里报成 Key.System，真身在 SystemKey 里，不还原就永远命不中键位表
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (e.IsRepeat && key == Key.Escape) { e.Handled = true; return; }
         if (_workspaceMenu is { IsOpen: true }) return;
         if (_colorPop is { IsOpen: true } || _widthPop is { IsOpen: true })
         {
@@ -62,6 +63,25 @@ public sealed partial class EditorWindow : Window
         // 文字输入框独自处理提交与取消。
         if (_textInput != null) return;
         _keyMap ??= EditorCommands.BuildMap(_settings.Current);
+        if (_ocrBar != null)
+        {
+            if (_ocrSelection?.HandleKey(mods, key) == true || key == Key.Escape)
+            {
+                if (_ocrSelection == null) ExitOcr();
+                if (e != null) e.Handled = true;
+                return;
+            }
+            if (!_keyMap.TryGetValue((mods, key), out var commands)) return;
+            if (commands.Contains("ocr") || commands.Contains("close"))
+            {
+                if (e?.IsRepeat != true) ExitOcr();
+            }
+            else if (_ocrSelection?.TextPane.IsKeyboardFocusWithin != true &&
+                commands.FirstOrDefault(id => id.StartsWith("zoom-", StringComparison.Ordinal)) is { } zoom) Run(zoom, e);
+            else return;
+            if (e != null) e.Handled = true;
+            return;
+        }
         if (!_keyMap.TryGetValue((mods, key), out var ids)) return;
         foreach (var id in ids)
             if (Run(id, e)) { if (e != null) e.Handled = true; return; }
@@ -91,7 +111,7 @@ public sealed partial class EditorWindow : Window
             case "save-frame": SaveFrame(); return true;
             case "copy-frame": CopyCurrentFrame(); return true;
             case "pin-frame": PinCurrentFrame(); return true;
-            case "ocr": OcrCurrentFrame(); return true;
+            case "ocr": if (e?.IsRepeat != true) OcrCurrentFrame(); return true;
             case "save-recording": SaveRecording(); return true;
             case "save-afterimage": SaveAfterimage(); return true;
 
@@ -147,6 +167,7 @@ public sealed partial class EditorWindow : Window
         if (_colorPop is { IsOpen: true }) { _colorPop.IsOpen = false; return true; }
         if (_workspaceMenu is { IsOpen: true }) { _workspaceMenu.IsOpen = false; return true; }
         if (_widthPop is { IsOpen: true }) { _widthPop.IsOpen = false; return true; }
+        if (CancelPendingStroke()) return true;
         switch (EscStep.Select(_encoding, _tool != Tool.Browse, _sel != null))
         {
             case EscAction.CancelEncode: CancelExport(); return true;
@@ -155,7 +176,7 @@ public sealed partial class EditorWindow : Window
                 Trace.Log("editor esc→deselect");
                 return true;
             case EscAction.ExitTool:
-                CancelPendingStroke(); SetTool(Tool.Browse);
+                SetTool(Tool.Browse);
                 Trace.Log("editor esc→browse");
                 return true;
             default: RequestEditorClose(); return true;

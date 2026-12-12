@@ -17,6 +17,7 @@ public sealed partial class EditorWindow
 
     void Canvas_Down(object sender, MouseButtonEventArgs e)
     {
+        if (_ocrBar != null) return;
         // 浏览态双击画布 = 在 1:1 与适配之间来回：看图最常做的两件事，值得一个手势。
         // 只在浏览态认——选着工具时第二下是画图的起笔，不能抢。
         if (_tool == Tool.Browse)
@@ -39,10 +40,9 @@ public sealed partial class EditorWindow
             if (_sel != null && _anns.Items.Contains(_sel) && TryBeginResize(sp)) return;
             var hit = HitAnn(sp);
             SetSelection(hit);
-            if (hit != null)
+            if (hit != null && _canvas.CaptureMouse())
             {
                 _moveDrag = true; _moveAnn = hit; _moveStart = _movePress = sp;
-                _canvas.CaptureMouse();
             }
             return;
         }
@@ -66,7 +66,7 @@ public sealed partial class EditorWindow
             Core.Trace.Log($"editor number #{a.Text}");
             return;
         }
-        _canvas.CaptureMouse();
+        if (!_canvas.CaptureMouse()) return;
         _pressPos = e.GetPosition(_canvas);
         _dragging = true;
         var n = Norm(_pressPos);
@@ -141,7 +141,7 @@ public sealed partial class EditorWindow
             UpdateCropGuide(CropDragBounds(cropPress, e.GetPosition(_canvas)));
             return;
         }
-        if (_resizeDrag && _resizeAnn != null && _resizeOrigPts != null)
+        if (_resizeDrag)
         {
             ResizeTo(e.GetPosition(_canvas));   // 实时缩放预览（标注 + 选中框一起跟手）
             return;
@@ -158,7 +158,11 @@ public sealed partial class EditorWindow
             static double CT(UIElement el) => double.IsNaN(Canvas.GetTop(el)) ? 0 : Canvas.GetTop(el);
             foreach (var (el, a) in _annEls)
                 if (ReferenceEquals(a, _sel)) { Canvas.SetLeft(el, CL(el) + dx); Canvas.SetTop(el, CT(el) + dy); }
-            if (_selBox != null) { Canvas.SetLeft(_selBox, CL(_selBox) + dx); Canvas.SetTop(_selBox, CT(_selBox) + dy); }
+            foreach (var chrome in _selectionChrome)
+            {
+                Canvas.SetLeft(chrome, CL(chrome) + dx);
+                Canvas.SetTop(chrome, CT(chrome) + dy);
+            }
             return;
         }
         if (_tool == Tool.Select) { UpdateResizeCursor(e.GetPosition(_canvas)); return; }   // 悬停角手柄→缩放光标
@@ -182,12 +186,11 @@ public sealed partial class EditorWindow
                 DrawArrowPath((Path)_preview, _pressPos, p, DispStroke(CurWidth));
                 break;
             case Tool.Freehand or Tool.Highlight when _preview is Polyline pl:
-                pl.Points.Add(p);
-                if (_pending != null) { var nn = Norm(p); _pending.Points.Add(((float)nn.X, (float)nn.Y)); }
+                if (_pending != null && AppendStrokePoint(_pending, n)) pl.Points.Add(p);
                 break;
-            case Tool.Mosaic when _preview is Rectangle mr && mr.Fill is ImageBrush mb:
+            case Tool.Mosaic when _preview is Rectangle mr:
             {
-                var n0 = Norm(_pressPos); var n1 = Norm(p); var frame = Cur();
+                var n0 = Norm(_pressPos); var n1 = n; var frame = Cur();
                 int rx = (int)Math.Round(Math.Clamp(Math.Min(n0.X, n1.X), 0, 1) * frame.W);
                 int ry = (int)Math.Round(Math.Clamp(Math.Min(n0.Y, n1.Y), 0, 1) * frame.H);
                 int rw = (int)Math.Round(Math.Clamp(Math.Max(n0.X, n1.X), 0, 1) * frame.W) - rx;
@@ -202,7 +205,7 @@ public sealed partial class EditorWindow
             }
         }
         if (_pending is { Points.Count: >= 2 } && _tool is Tool.Line or Tool.Rect or Tool.Ellipse or Tool.Arrow)
-            { var nn2 = Norm(p); _pending.Points[1] = ((float)nn2.X, (float)nn2.Y); }
+            _pending.Points[1] = ((float)n.X, (float)n.Y);
     }
 
     /// <summary>Shift 约束绘制：矩形/圆→正方/正圆，线/箭头→45° 吸附；其余原样。预览与提交两处共用，保证所见即所得。</summary>
@@ -228,26 +231,18 @@ public sealed partial class EditorWindow
         }
         if (_resizeDrag)
         {
+            var ann = _resizeAnn;
+            var scaled = ResizeAt(e.GetPosition(_canvas));
             _resizeDrag = false;
+            _resizeAnn = null;
+            _resizePreview = null;
             _canvas.ReleaseMouseCapture();
-            var ann = _resizeAnn; var orig = _resizeOrigPts;
-            _resizeAnn = null; _resizeOrigPts = null;
-            if (ann != null && orig != null)
+            if (ann != null && scaled != null && _anns.Replace(ann, scaled))
             {
-                var scaled = new List<(float X, float Y)>(ann.Points);   // 拖拽后的当前几何
-                bool changed = false;
-                for (int i = 0; i < scaled.Count && i < orig.Count; i++)
-                    if (Math.Abs(scaled[i].X - orig[i].X) > 1e-3 || Math.Abs(scaled[i].Y - orig[i].Y) > 1e-3) { changed = true; break; }
-                // 还原原标注几何（Replace 按引用换，原对象须保持原样），再换成缩放副本，记一步撤销
-                ann.Points.Clear(); foreach (var pt0 in orig) ann.Points.Add(pt0);
-                if (changed)
-                {
-                    var m = new Annotation { Kind = ann.Kind, Color = ann.Color, Thickness = ann.Thickness, Text = ann.Text };
-                    foreach (var pt1 in scaled) m.Points.Add(pt1);
-                    if (_anns.Replace(ann, m)) { _order.AnnAdded(); RefreshUndo(); }
-                    _sel = m;
-                    Core.Trace.Log($"editor ann resize kind={ann.Kind}");
-                }
+                _order.AnnAdded();
+                _sel = scaled;
+                RefreshUndo();
+                Core.Trace.Log($"editor ann resize kind={ann.Kind}");
             }
             RedrawAnns();
             e.Handled = true;
@@ -292,28 +287,50 @@ public sealed partial class EditorWindow
                 if (dist < 6) { /* 太短：丢弃 */ }
                 else CommitAnn(_pending);
             }
-            else CommitAnn(_pending); // 手绘/荧光笔：单击也提交，不静默丢弃
+            else
+            {
+                AppendStrokePoint(_pending, Norm(p));
+                CommitAnn(_pending);
+            }
         }
         _pending = null;
         if (_preview != null) { _canvas.Children.Remove(_preview); _preview = null; }
         e.Handled = true;
     }
 
-    /// <summary>丢弃进行中的一笔（Esc 退出绘制态时用：释放捕获、删预览、不提交）。</summary>
-    void CancelPendingStroke()
+    /// <summary>为手绘或高亮补上移动或抬手时的位置，跳过与上一采样重合的点。</summary>
+    /// <param name="stroke">正在采样的标注。</param>
+    /// <param name="point">归一化后的采样位置。</param>
+    /// <returns>添加了新采样时为真。</returns>
+    internal static bool AppendStrokePoint(Annotation stroke, Point point)
     {
+        var sample = ((float)point.X, (float)point.Y);
+        if (stroke.Points.Count > 0 && stroke.Points[^1] == sample) return false;
+        stroke.Points.Add(sample);
+        return true;
+    }
+
+    /// <summary>取消正在进行的画布手势，恢复提交前的标注与选择框。</summary>
+    /// <returns>存在需要取消的手势时为真。</returns>
+    bool CancelPendingStroke()
+    {
+        bool redraw = _moveDrag || _resizeDrag;
+        if (!redraw && !_dragging && _cropPress == null) return false;
+        _dragging = _moveDrag = _resizeDrag = false;
+        _moveAnn = _resizeAnn = _resizePreview = null;
         EndCropDrag();
-        if (_dragging) { _dragging = false; _canvas.ReleaseMouseCapture(); }
-        if (_moveDrag) { _moveDrag = false; _moveAnn = null; _canvas.ReleaseMouseCapture(); }
+        if (_canvas.IsMouseCaptured) _canvas.ReleaseMouseCapture();
         _pending = null;
         if (_preview != null) { _canvas.Children.Remove(_preview); _preview = null; }
+        if (redraw) RedrawAnns();
+        return true;
     }
     #endregion
 
     #region 选中工具：点选→虚线框；拖移/删除都走操作栈可撤销
 
     Annotation? _sel;
-    Rectangle? _selBox;
+    readonly List<Shape> _selectionChrome = new(5);
     bool _moveDrag;
     Annotation? _moveAnn;
     Point _moveStart, _movePress;
@@ -321,8 +338,8 @@ public sealed partial class EditorWindow
     bool _resizeDrag;
     int _resizeCorner;                              // 0=TL 1=TR 2=BR 3=BL
     Annotation? _resizeAnn;
-    List<(float X, float Y)>? _resizeOrigPts;
-    Rect _resizeOrigBox;                            // 原始点集归一化包围盒
+    Annotation? _resizePreview;
+    Point _resizePress;
 
     readonly List<(UIElement el, Annotation a)> _annEls = new();
 
@@ -350,7 +367,7 @@ public sealed partial class EditorWindow
     }
     #endregion
 
-    #region 缩放手柄：选中框四角拖拽，按对角锚点等比缩放归一化点集（对所有标注类型通用）
+    #region 缩放手柄
 
     /// <summary>点集归一化包围盒（不含 AnnBDisp 的描边外扩，缩放以真实几何为准）。</summary>
     static Rect NormBox(List<(float X, float Y)> pts)
@@ -363,6 +380,8 @@ public sealed partial class EditorWindow
     /// <summary>选中框四角（画布坐标），顺序 TL/TR/BR/BL。供绘制与命中测试共用。</summary>
     List<Point> SelCornersDisp(Annotation a)
     {
+        // 文字、序号和单点笔迹没有可拉伸的点集，按下锚点应直接移动。
+        if (a.Points.Count < 2) return [];
         var nb = NormBox(a.Points);
         var tl = NormToDisp(((float)nb.X, (float)nb.Y)); var br = NormToDisp(((float)nb.Right, (float)nb.Bottom));
         return new List<Point> { new(tl.X, tl.Y), new(br.X, tl.Y), new(br.X, br.Y), new(tl.X, br.Y) };
@@ -372,47 +391,56 @@ public sealed partial class EditorWindow
     bool TryBeginResize(Point sp)
     {
         if (_sel == null || _sel.Points.Count == 0) return false;
-        var corners = SelCornersDisp(_sel);
-        int hitC = -1; double best = 9 * 9;
-        for (int i = 0; i < 4; i++)
-        {
-            double dx = sp.X - corners[i].X, dy = sp.Y - corners[i].Y, d2 = dx * dx + dy * dy;
-            if (d2 <= best) { best = d2; hitC = i; }
-        }
-        if (hitC < 0) return false;
+        int hitC = ResizeCornerAt(sp);
+        if (hitC < 0 || !_canvas.CaptureMouse()) return false;
         _resizeCorner = hitC;
         _resizeAnn = _sel;
-        _resizeOrigPts = new List<(float, float)>(_sel.Points);
-        _resizeOrigBox = NormBox(_sel.Points);
-        _resizeDrag = true;   // 关键：Canvas_Move 的缩放分支以 _resizeDrag 为门，漏设则拖角无反应
-        _canvas.CaptureMouse();
+        _resizePress = sp;
+        _resizeDrag = true;
         Core.Trace.Log($"editor resize start corner={hitC}");
         return true;
     }
 
-    /// <summary>拖拽中：以对角为锚点，把原始点集线性映射到「锚点→当前光标」的新框，实时改写 _resizeAnn 几何并重绘。</summary>
+    /// <summary>预览本次缩放，保持撤销栈与导出读取的标注几何稳定。</summary>
     void ResizeTo(Point sp)
     {
-        if (_resizeAnn == null || _resizeOrigPts == null) return;
-        var cur = Norm(sp);
-        var ob = _resizeOrigBox;
-        double ax = (_resizeCorner == 0 || _resizeCorner == 3) ? ob.Right : ob.X;   // 锚点=对角
-        double ay = (_resizeCorner == 0 || _resizeCorner == 1) ? ob.Bottom : ob.Y;
-        double nx0 = Math.Min(ax, cur.X), ny0 = Math.Min(ay, cur.Y);
-        double nw = Math.Max(0.01, Math.Abs(cur.X - ax)), nh = Math.Max(0.01, Math.Abs(cur.Y - ay));
-        _resizeAnn.Points.Clear();
-        foreach (var p in _resizeOrigPts)
-        {
-            double fx = (p.X - ob.X) / ob.Width, fy = (p.Y - ob.Y) / ob.Height;
-            _resizeAnn.Points.Add(((float)(nx0 + fx * nw), (float)(ny0 + fy * nh)));
-        }
+        _resizePreview = ResizeAt(sp);
         RedrawAnns();
     }
 
-    /// <summary>悬停在四角附近时切换对角缩放光标，让手柄「看得见、找得到」。</summary>
-    void UpdateResizeCursor(Point sp)
+    Annotation? ResizeAt(Point sp)
+        => _resizeAnn is { } source ? ResizeAnnotation(source, _resizeCorner, Norm(sp) - Norm(_resizePress)) : null;
+
+    Annotation DisplayedAnnotation(Annotation source)
+        => ReferenceEquals(source, _resizeAnn) ? _resizePreview ?? source : source;
+
+    /// <summary>按手柄位移生成缩放副本，对角保持固定。</summary>
+    /// <param name="source">按下时的原标注。</param>
+    /// <param name="corner">手柄，顺序为左上、右上、右下、左下。</param>
+    /// <param name="delta">相对于按下位置的归一化位移。</param>
+    /// <returns>有几何变化时返回新标注，否则返回空。</returns>
+    internal static Annotation? ResizeAnnotation(Annotation source, int corner, Vector delta)
     {
-        if (_tool != Tool.Select || _sel == null || _sel.Points.Count == 0) { _canvas.Cursor = null; return; }
+        if (source.Points.Count < 2 || delta == default) return null;
+        var bounds = NormBox(source.Points);
+        bool left = corner is 0 or 3, top = corner is 0 or 1;
+        double ax = left ? bounds.Right : bounds.Left;
+        double ay = top ? bounds.Bottom : bounds.Top;
+        double w = Math.Max(Math.Min(0.01, bounds.Width), bounds.Width + (left ? -delta.X : delta.X));
+        double h = Math.Max(Math.Min(0.01, bounds.Height), bounds.Height + (top ? -delta.Y : delta.Y));
+        var resized = source.WithStyle(null, null);
+        for (int i = 0; i < resized.Points.Count; i++)
+        {
+            var point = source.Points[i];
+            resized.Points[i] = ((float)(ax + (point.X - ax) * w / bounds.Width),
+                                 (float)(ay + (point.Y - ay) * h / bounds.Height));
+        }
+        return resized.Points.SequenceEqual(source.Points) ? null : resized;
+    }
+
+    int ResizeCornerAt(Point sp)
+    {
+        if (_sel == null || _sel.Points.Count < 2) return -1;
         var corners = SelCornersDisp(_sel);
         int hitC = -1; double best = 9 * 9;
         for (int i = 0; i < 4; i++)
@@ -420,6 +448,13 @@ public sealed partial class EditorWindow
             double dx = sp.X - corners[i].X, dy = sp.Y - corners[i].Y, d2 = dx * dx + dy * dy;
             if (d2 <= best) { best = d2; hitC = i; }
         }
+        return hitC;
+    }
+
+    /// <summary>悬停在四角附近时切换对角缩放光标。</summary>
+    void UpdateResizeCursor(Point sp)
+    {
+        int hitC = ResizeCornerAt(sp);
         // TL/BR 对角 → ↖↘；TR/BL → ↗↙
         _canvas.Cursor = hitC == 0 || hitC == 2 ? Cursors.SizeNWSE
                        : hitC == 1 || hitC == 3 ? Cursors.SizeNESW : null;

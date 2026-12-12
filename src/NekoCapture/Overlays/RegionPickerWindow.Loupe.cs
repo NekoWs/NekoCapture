@@ -36,20 +36,23 @@ public sealed partial class RegionPickerWindow : Window
     /// <summary>由 HotkeyManager 全局低级键盘钩子在 PickerActive 时调用。返回 true=本键归选区窗处理（吞掉，前台收不到）。
     /// 只接管无 Ctrl/Alt/Win 的裸键：Ctrl+C 等留给前台，Ctrl+Esc 是开始菜单，含修饰键的组合放行给手势层。
     /// 动作经 Dispatcher.BeginInvoke 投递到干净的 dispatcher 轮次执行（与浮窗/滚动同款，避免在输入链里做重活）。</summary>
-    private bool OnPickerKey(uint vk)
+    /// <param name="vk">虚拟键码。</param>
+    /// <param name="session">注册键盘回调时的选区会话。</param>
+    /// <returns>本次按键由选区窗处理时为真。</returns>
+    private bool OnPickerKey(uint vk, long session)
     {
         // 确认/取消用设置里配的键位（默认 Enter / Esc），先判它们：调整态也要管用
         var pickerSettings = Services.AppHost.Current?.Settings.Current;
         if (pickerSettings != null && MatchesChord(pickerSettings.PickerCancelChord, vk))
         {
-            Dispatcher.BeginInvoke(() => Finish(null));
+            PostPickerInput(session, () => Finish(null));
             return true;
         }
         if (pickerSettings != null && MatchesChord(pickerSettings.PickerConfirmChord, vk))
         {
-            if (_sel != null) { Dispatcher.BeginInvoke(() => ConfirmSelection()); return true; }
+            if (_sel != null) { PostPickerInput(session, () => ConfirmSelection()); return true; }
             if (_existing == null) return false;
-            Dispatcher.BeginInvoke(() => Finish(_existing.Value));
+            PostPickerInput(session, ConfirmPreviousSelection);
             return true;
         }
         if (Win32.IsKeyDown(Win32.VK_CONTROL) || Win32.IsKeyDown(Win32.VK_MENU)
@@ -57,11 +60,11 @@ public sealed partial class RegionPickerWindow : Window
         switch (vk)
         {
             case 0x1B: // Esc 取消
-                Dispatcher.BeginInvoke(() => Finish(null));
+                PostPickerInput(session, () => Finish(null));
                 return true;
             case 0x0D: // Enter 确认上次选区
                 if (_existing == null) return false;
-                Dispatcher.BeginInvoke(() => Finish(_existing.Value));
+                PostPickerInput(session, ConfirmPreviousSelection);
                 return true;
             case 0x43: // C 复制光标下像素色
                 if (_loupeHexText.Length == 0) return false;
@@ -74,23 +77,28 @@ public sealed partial class RegionPickerWindow : Window
                     if (rgb is { } picked && Services.AppHost.Current?.Settings is { } pickedSettings)
                         pickedSettings.Mutate(s => s.CustomColors = Core.CustomPick.RememberColor(
                             s.CustomColors, Core.ColorFormat.Format(picked.r, picked.g, picked.b, Core.ColorCopyFormat.Hex)));
-                    Dispatcher.BeginInvoke(new Action(async () =>
+                    PostPickerInput(session, async () =>
                     {
                         bool copied = await Encoding.ClipboardService.SetTextAsync(t);
-                        if (_finished) return;
+                        if (_finished || session != _sessionVersion) return;
                         if (_loupeHex != null) _loupeHex.Text = copied ? Loc.T(K.Capture.Copied) + t : Loc.T(K.Common.ClipboardUnavailable);
-                    }));
+                    });
                 }
                 return true;
             case 0x46: // F 循环取色复制格式 Hex→RGB→HSL
-                Dispatcher.BeginInvoke(CycleColorFormat);
+                PostPickerInput(session, CycleColorFormat);
                 return true;
             case 0x09: // Tab 上钻控件层级
                 if (_curElem == null) return false;
-                Dispatcher.BeginInvoke(DrillUpElement);
+                PostPickerInput(session, DrillUpElement);
                 return true;
             default: return false;
         }
+    }
+
+    private void ConfirmPreviousSelection()
+    {
+        if (_existing is { } existing) Finish(existing);
     }
 
     /// <summary>钩子给来的虚拟键是否正是这个组合键：主键与修饰键逐位一致才算。</summary>

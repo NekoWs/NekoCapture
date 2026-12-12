@@ -117,53 +117,6 @@ public sealed partial class EditorWindow : Window
         _snackTimer.Stop();
         _snackTimer.Start();
     }
-    /// <summary>识别当前帧，在原图上选字或按设置直接复制全文。
-    /// 后台任务持有只读帧直到识别完成；关窗后跳过界面反馈。</summary>
-    async void OcrCurrentFrame()
-    {
-        if (_ocrBusy || _seq.Frames.Count == 0) return;
-        using var activity = BackgroundWork.Hold();
-        _ocrBusy = true;
-        ShowSnack(Loc.T(K.Common.RecognizeText2));
-        try
-        {
-            var frame = Cur();
-            bool preview = _settings.Current.OcrShowResult;
-            var outcome = await OcrService.RecognizeAsync(frame, preview);
-            if (_userClosed) return; // 识别期间关窗：跳过提示
-            switch (outcome.Status)
-            {
-                case OcrStatus.Success:
-                    var text = OcrService.Normalize(outcome.Text);
-                    if (preview)
-                        OcrResultWindow.Show(outcome);
-                    else
-                    {
-                        if (!await ClipboardService.SetTextAsync(text)) { ShowSnack(Loc.T(K.Common.ClipboardUnavailable)); break; }
-                        ShowOutputSuccess(copy: true, OcrService.Feedback(OcrStatus.Success, text.Length));
-                    }
-                    Trace.Log($"ocr ok {text.Length} chars");
-                    break;
-                case OcrStatus.NoEngine:
-                case OcrStatus.ComponentMissing:
-                case OcrStatus.Failed:
-                    ShowSnack(OcrService.Feedback(outcome.Status, 0));
-                    Trace.Log("ocr no-engine");
-                    break;
-                default:
-                    ShowSnack(OcrService.Feedback(OcrStatus.Empty, 0));
-                    Trace.Log("ocr empty");
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            Trace.Log($"ocr failed: {ex.Message}");
-            if (!_userClosed) ShowSnack(Loc.T(K.Common.RecognitionFailed));
-        }
-        finally { _ocrBusy = false; }
-    }
-
     /// <summary>生成胶片条——小窗问「抽多少帧 / 每 N 帧取一次」（参数记忆），
     /// 确定后按时间轴裁剪范围取子集、折算裁剪与标注（与导出同口径），后台烘焙抽样帧，
     /// 渲染成一张逐帧图直接复制剪贴板（不落盘）。生成中复用 _encoding 互斥锁防并发导出。</summary>

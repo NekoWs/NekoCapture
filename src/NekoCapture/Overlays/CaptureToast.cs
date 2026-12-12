@@ -13,7 +13,7 @@ using NekoCapture.Services;
 namespace NekoCapture.Overlays;
 
 /// <summary>
-/// 截屏结果浮窗：缩略图、标注及复制入口。
+/// 截屏结果浮窗：缩略图、原图识别、标注及复制入口。
 /// 不抢焦点、WDA 排除不入镜、悬停暂停自动消失；落点由 Core.ToastPlace 决策（贴刚截完的区域）。
 /// </summary>
 public sealed class CaptureToast : Window
@@ -21,51 +21,154 @@ public sealed class CaptureToast : Window
     static CaptureToast? _current;
 
     readonly DispatcherTimer _dismiss;
-    bool _closing;
-    bool _persistent;   // ToastSeconds=0 → 常驻，不自动消失
-
-    const double W = 320;      // DIP 宽
-    const double EstH = 116;   // 估算高（落点用；实际 SizeToContent）
+    readonly Actions _actions;
 
     /// <summary>
     /// 弹出截屏成功浮窗：同一时刻只保留一张，再次调用先收起上一张。
     /// 非激活浮窗（ShowActivated=false），不打断用户当前输入；必须在 UI 线程调用。
-    /// 浮窗上摆的是「现在能做什么」：标注、复制、关闭，每一项都写成操作名 + 它的键帽。
     /// </summary>
     /// <param name="frame">刚截下的帧（BGRA），只用于生成缩略图；建窗时即拷成冻结位图，之后改帧字节不影响浮窗。</param>
     /// <param name="region">截图区域，物理像素、虚拟桌面绝对坐标，决定落点。</param>
     /// <param name="monitorDevice">区域所在显示器 device name；按设备取不到时按区域坐标就近回退。</param>
-    /// <param name="onEdit">点「标注」、点卡片或按 Enter 时执行的回调（打开编辑器），在 UI 线程调用，执行后收起浮窗。</param>
-    /// <param name="onCopy">点「复制」或按浮窗那条复制键时执行的回调（只写剪贴板），在 UI 线程调用，执行后收起浮窗。</param>
+    /// <param name="onEdit">收起浮窗后在 UI 线程打开编辑器。</param>
+    /// <param name="onCopy">收起浮窗后复制截图。</param>
     public static void Show(CapturedFrame frame, RectI region, string monitorDevice, Action onEdit, Action onCopy)
+        => Show(frame, region, monitorDevice, onEdit, onCopy, null);
+
+    /// <summary>显示带原图识别入口的截图卡片。</summary>
+    /// <param name="frame">当前截图帧。</param>
+    /// <param name="region">截图的物理像素范围。</param>
+    /// <param name="monitorDevice">截图所在的显示器名称。</param>
+    /// <param name="onEdit">继续标注。</param>
+    /// <param name="onCopy">复制截图。</param>
+    /// <param name="onRecognize">识别卡片对应的帧，未提供时仅显示截图状态。</param>
+    internal static void Show(CapturedFrame frame, RectI region, string monitorDevice, Action onEdit, Action onCopy, Action? onRecognize)
     {
         _current?.Close();
-        _current = new CaptureToast(frame, region, monitorDevice, onEdit, onCopy);
+        _current = new CaptureToast(frame, region, monitorDevice, onEdit, onCopy, onRecognize);
         _current.Show(); // ShowActivated=false：不打断用户当前输入
     }
 
     /// <summary>立即收起当前浮窗（进入选区等全屏交互前调用，避免残留半透明浮窗与选区窗叠在一起闪）。</summary>
     public static void DismissCurrent() => _current?.Dismiss();
 
-    CaptureToast(CapturedFrame frame, RectI region, string monitorDevice, Action onEdit, Action onCopy)
+    CaptureToast(CapturedFrame frame, RectI region, string monitorDevice, Action onEdit, Action onCopy, Action? onRecognize)
     {
         Title = "NekoCapture Toast";
         Fluent.BorderlessOverlay(this);
 
-        // 落点：物理像素决策 → 该显示器 DPI 换算 DIP（Show 前定好，无首帧闪烁）
         var mon = Monitors.ByDevice(monitorDevice) ?? Monitors.Nearest(region.X, region.Y);
         var (sx, sy) = Monitors.DpiScaleOf(mon);
-        var work = new RectI(mon.Bounds.X, mon.Bounds.Y, mon.Bounds.W, mon.Bounds.H);
-        var pos = ToastPlace.Place(region, work, (int)(W * sx), (int)(EstH * sy));
-        Left = pos.X / sx; Top = pos.Y / sy;
+        var area = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == mon.DeviceName)?.WorkingArea;
+        var work = area is { } workingArea
+            ? new RectI(workingArea.X, workingArea.Y, workingArea.Width, workingArea.Height)
+            : mon.Bounds;
 
+        const double defaultSeconds = 3.2;
+        double secs = SettingsService.Shared?.Current.ToastSeconds ?? defaultSeconds;
+        if (!double.IsFinite(secs)) secs = defaultSeconds;
+        _dismiss = new DispatcherTimer { Interval = TimeSpan.FromSeconds(secs > 0 ? secs : defaultSeconds) };
+        _actions = new Actions(() =>
+        {
+            _dismiss.Stop();
+            IsHitTestVisible = false;
+            ClearSession();
+            Fluent.CloseWithFade(this);
+        });
+        string copyChord = SettingsService.Shared?.Current.ToastCopyChord ?? "";
+        var (shell, card) = CreateCard(Thumbnail(frame, 56, 44), Math.Max(1, (work.W - 8) / sx), copyChord,
+            _actions, onEdit, onCopy, onRecognize);
+        Content = shell;
+        var pos = MeasurePlacement(shell, region, work, sx, sy);
+        Left = pos.X / sx; Top = pos.Y / sy;
+        ContentRendered += (_, _) => Fluent.PopIn(card);
+
+        SourceInitialized += (_, _) =>
+        {
+            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            Win32.SetRoundedCorners(h);
+            uint style = Win32.GetWindowLongW(h, Win32.GWL_EXSTYLE);
+            Win32.SetWindowLongW(h, Win32.GWL_EXSTYLE, style | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW);
+            Fluent.ExcludeFromCapture(h);
+        };
+
+        // 全局钩子代收 标注/复制/关闭（浮窗不抢焦点，只能这样）；生命周期绑定本浮窗，
+        // Closed 清零，绝不泄漏成「全局 Enter / Ctrl+C 失灵」。
+        Services.HotkeyManager.ToastEnter = () => Dispatcher.BeginInvoke(() => Dismiss(onEdit));
+        Services.HotkeyManager.ToastEsc = () => Dispatcher.BeginInvoke(() => Dismiss());
+        Services.HotkeyManager.ToastCopy = copyChord.Length == 0
+            ? null
+            : () => Dispatcher.BeginInvoke(() => Dismiss(onCopy));
+        Services.HotkeyManager.ToastActive = true;
+
+        // 存在时间可自定义（ToastSeconds，0=常驻不自动消失）。悬停暂停计时、移开重数满时长。
+        _dismiss.Tick += (_, _) =>
+        {
+            _dismiss.Stop();
+            if (!IsMouseOver) Dismiss();
+        };
+        if (secs > 0)
+        {
+            Loaded += (_, _) => { if (!_actions.IsFinished && !IsMouseOver) _dismiss.Start(); };
+            MouseEnter += (_, _) => _dismiss.Stop();
+            MouseLeave += (_, _) => { if (!_actions.IsFinished) _dismiss.Start(); };
+        }
+
+        Closed += (_, _) =>
+        {
+            _actions.Retire();
+            _dismiss.Stop();
+            if (ReferenceEquals(_current, this))
+            {
+                ClearSession();
+                _current = null;
+            }
+        };
+
+        Trace.Log("toast shown");
+        Fluent.FadeIn(this, Fluent.Motion.EnterMs, 8, offscreenFirstFrame: true);
+    }
+
+    void Dismiss() => Dismiss(null);
+
+    void Dismiss(Action? action)
+    {
+        if (ReferenceEquals(_current, this)) _actions.Finish(action);
+    }
+
+    /// <summary>测量浮窗最终尺寸，并在显示器工作区内为截图选择落点。</summary>
+    /// <param name="content">待显示的浮窗内容。</param>
+    /// <param name="region">截图范围，使用物理像素。</param>
+    /// <param name="work">工作区，使用物理像素。</param>
+    /// <param name="sx">显示器横向缩放。</param>
+    /// <param name="sy">显示器纵向缩放。</param>
+    /// <returns>按实际布局折算的物理像素边界。</returns>
+    internal static RectI MeasurePlacement(FrameworkElement content, RectI region, RectI work, double sx, double sy)
+    {
+        content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return ToastPlace.Place(region, work,
+            (int)Math.Ceiling(content.DesiredSize.Width * sx), (int)Math.Ceiling(content.DesiredSize.Height * sy));
+    }
+
+    /// <summary>创建可独立布局的截图浮窗卡片。</summary>
+    /// <param name="thumbnail">截图缩略图。</param>
+    /// <param name="maxWidth">卡片的最大逻辑宽度。</param>
+    /// <param name="copyChord">复制快捷键的显示文字，空串隐藏复制操作。</param>
+    /// <param name="actions">浮窗的一次性操作。</param>
+    /// <param name="onEdit">标注操作。</param>
+    /// <param name="onCopy">复制操作。</param>
+    /// <param name="onRecognize">直接识别截图，未提供时显示截图状态。</param>
+    /// <returns>浮窗内容和用于入场动效的卡片。</returns>
+    internal static (Grid Shell, Border Card) CreateCard(BitmapSource? thumbnail, double maxWidth, string copyChord,
+        Actions actions, Action onEdit, Action onCopy, Action? onRecognize = null)
+    {
         var card = new Border
         {
             Background = Theme.CardBgBrush,
             BorderBrush = Core.Fluent.CardEdge(),   // 上缘亮下缘暗：暗色里投影看不见，靠这条边说清卡片是浮着的
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(10, 9, 10, 9),
+            MaxWidth = maxWidth,
             Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.35, Color = Colors.Black },
             Cursor = System.Windows.Input.Cursors.Hand,
         };
@@ -96,7 +199,7 @@ public sealed class CaptureToast : Window
 
         var thumb = new Image
         {
-            Source = Thumbnail(frame, 56, 44),
+            Source = thumbnail,
             Width = 56, Height = 44,
             Stretch = Stretch.Uniform,
         };
@@ -111,112 +214,98 @@ public sealed class CaptureToast : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         Grid.SetColumn(thumbBox, 0);
+        thumbBox.IsHitTestVisible = false;
         grid.Children.Add(thumbBox);
 
-        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        texts.Children.Add(new TextBlock
+        System.Windows.Automation.AutomationProperties.SetName(card, Loc.T(K.Capture.ScreenshotTaken));
+        Button? recognize = null;
+        if (onRecognize != null)
         {
-            Text = Loc.T(K.Capture.ScreenshotTaken),
-            FontSize = 13,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Theme.TextBrush,
-            FontFamily = new FontFamily("Segoe UI"),
-        });
-        Grid.SetColumn(texts, 1);
-        grid.Children.Add(texts);
+            string label = Loc.T(K.Common.RecognizeText);
+            recognize = Fluent.Ui(new Button
+            {
+                Focusable = false, HorizontalAlignment = HorizontalAlignment.Center,
+                Height = 34, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(68, 0, 68, 0),
+                Background = Theme.RowBgBrush, BorderBrush = Theme.StrokeSoftBrush, BorderThickness = new Thickness(1),
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Children =
+                {
+                    Fluent.Vector("recognize-text", 16, Theme.AccentBrush),
+                    new TextBlock { Text = label, FontSize = 13, Margin = new Thickness(7, 0, 0, 0) },
+                } },
+            });
+            System.Windows.Automation.AutomationProperties.SetName(recognize, label);
+            recognize.Click += (_, _) => actions.Finish(onRecognize);
+            Grid.SetColumnSpan(recognize, 3);
+            grid.Children.Add(recognize);
+        }
+        else
+        {
+            var title = new TextBlock
+            {
+                Text = Loc.T(K.Capture.ScreenshotTaken), TextWrapping = TextWrapping.Wrap,
+                FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            };
+            Grid.SetColumn(title, 1);
+            grid.Children.Add(title);
+        }
 
         var close = Fluent.IconButton("\uE711", Loc.T(K.Common.Close), 26, 12,
             Theme.TextDimBrush);
         close.Cursor = System.Windows.Input.Cursors.Arrow;
         close.VerticalAlignment = VerticalAlignment.Top;
-        close.Click += (_, _) => Dismiss();
+        close.Click += (_, _) => actions.Finish();
         Grid.SetColumn(close, 2);
         grid.Children.Add(close);
 
-        // 操作行：这张卡现在能做什么，一件事一枚芯片，键位写在名字后面。
-        var acts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        acts.Children.Add(ActionChip(Loc.T(K.Editor.Annotate), "Enter", () =>
-        {
-            Trace.Log("toast→edit(chip)");
-            Dismiss();
-            onEdit();
-        }));
-        string copyChord = SettingsService.Shared?.Current.ToastCopyChord ?? "";
+        var acts = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        acts.Children.Add(ActionChip(Loc.T(K.Editor.Annotate), "Enter", () => actions.Finish(onEdit)));
         if (copyChord.Length > 0)
-            acts.Children.Add(ActionChip(Loc.T(K.Common.Copy), copyChord, () =>
-            {
-                Trace.Log("toast→copy(chip)");
-                onCopy();
-                Dismiss();
-            }));
-        acts.Children.Add(ActionChip(Loc.T(K.Common.Close), "Esc", Dismiss));
+            acts.Children.Add(ActionChip(Loc.T(K.Common.Copy), copyChord, () => actions.Finish(onCopy)));
+        acts.Children.Add(ActionChip(Loc.T(K.Common.Close), "Esc", () => actions.Finish()));
 
-        var stack = new StackPanel();
+        var stack = new StackPanel { Margin = new Thickness(10, 9, 10, 9) };
         stack.Children.Add(grid);
         stack.Children.Add(acts);
 
-        card.Child = stack;
-        card.MouseLeftButtonUp += (_, e) =>
+        // 卡片空白处与各个操作按钮分别接收完整的一次按下和松开。
+        var annotate = Fluent.Ui(new Button
         {
-            if (e.Source is DependencyObject d && ReferenceEquals(d, close)) return;
-            Trace.Log("toast→edit");
-            Dismiss();
-            onEdit();
-        };
-        Content = shell;
-        // 卡片放大与窗口淡入、上浮同时播放。
-        ContentRendered += (_, _) => Fluent.PopIn(card);
-
-        // 键盘等价（Enter/Esc）：浮窗不抢焦点，WPF 焦点路由收不到键——直接在 HWND 层处理消息
-        SourceInitialized += (_, _) =>
+            Focusable = false, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+        }, animateHover: false);
+        System.Windows.Automation.AutomationProperties.SetName(annotate, Loc.T(K.Editor.Annotate));
+        annotate.Click += (_, _) => actions.Finish(onEdit);
+        annotate.PreviewMouseLeftButtonUp += (_, e) =>
         {
-            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            Win32.SetRoundedCorners(h);
-            // 后续截屏拍不到浮窗；NC_TOAST_NOEXCLUDE=1 仅供视觉审查截图（生产默认排除）
-            Core.Fluent.ExcludeFromCapture(h);
-            // Enter/Esc 不在本 HWND 钩子里处理：ShowActivated=false 的窗口不是键盘焦点目标，
-            // WM_KEYDOWN 不会路由到这里，挂在这里等于没挂。唯一入口见下方 HotkeyManager。
+            if (!annotate.IsMouseCaptured || (close.InputHitTest(e.GetPosition(close)) == null
+                && recognize?.InputHitTest(e.GetPosition(recognize)) == null && acts.InputHitTest(e.GetPosition(acts)) == null))
+                return;
+            annotate.ReleaseMouseCapture();
+            e.Handled = true;
         };
-
-        // 全局钩子代收 标注/复制/关闭（浮窗不抢焦点，只能这样）；生命周期绑定本浮窗，
-        // Closed 清零，绝不泄漏成「全局 Enter / Ctrl+C 失灵」。
-        Services.HotkeyManager.ToastActive = true;
-        Services.HotkeyManager.ToastEnter = () => Dispatcher.BeginInvoke(() => { Trace.Log("toast→edit(key)"); Dismiss(); onEdit(); });
-        Services.HotkeyManager.ToastEsc = () => Dispatcher.BeginInvoke(Dismiss);
-        Services.HotkeyManager.ToastCopy = copyChord.Length == 0
-            ? null
-            : () => Dispatcher.BeginInvoke(() => { Trace.Log("toast→copy(key)"); onCopy(); Dismiss(); });
-
-        // 存在时间可自定义（ToastSeconds，0=常驻不自动消失）。悬停暂停计时、移开重数满时长。
-        double secs = SettingsService.Shared?.Current.ToastSeconds ?? 3.2;
-        _persistent = secs <= 0;
-        _dismiss = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_persistent ? 3.2 : secs) };
-        _dismiss.Tick += (_, _) => Dismiss();
-        if (!_persistent) _dismiss.Start();
-        MouseEnter += (_, _) => _dismiss.Stop();                              // 阅读/移动鼠标时不消失
-        MouseLeave += (_, _) => { if (!_persistent) _dismiss.Start(); };      // 移开再给满时长
-
-        Closed += (_, _) =>
-        {
-            _dismiss.Stop();
-            if (ReferenceEquals(_current, this))
-            {
-                ClearSession();
-                _current = null;
-            }
-        };
-
-        Trace.Log("toast shown");
-        Fluent.FadeIn(this, Fluent.Motion.EnterMs, 8, offscreenFirstFrame: true);
+        card.Child = new Grid { Children = { annotate, stack } };
+        return (shell, card);
     }
 
-    void Dismiss()
+    /// <summary>任一操作结束当前浮窗，关闭期间忽略已经排队的输入。</summary>
+    /// <param name="dismiss">收起浮窗的回调。</param>
+    internal sealed class Actions(Action dismiss)
     {
-        if (_closing) return;
-        _closing = true;
-        _dismiss.Stop();
-        ClearSession();
-        Fluent.CloseWithFade(this);
+        /// <summary>浮窗已经结束或被替换。</summary>
+        internal bool IsFinished { get; private set; }
+
+        /// <summary>结束浮窗，再执行本次选择的操作。</summary>
+        /// <param name="action">标注或复制操作，空值表示仅关闭。</param>
+        internal void Finish(Action? action = null)
+        {
+            if (IsFinished) return;
+            IsFinished = true;
+            dismiss();
+            action?.Invoke();
+        }
+
+        /// <summary>窗口已经关闭，丢弃排队的操作。</summary>
+        internal void Retire() => IsFinished = true;
     }
 
     private void ClearSession()
@@ -248,18 +337,17 @@ public sealed class CaptureToast : Window
             Margin = new Thickness(0, 0, 6, 0),
         });
         row.Children.Add(Keycaps.ChordRow(keys, Fluent.KeycapTheme(11), KeySeparators));
-        var chip = new Border
+        var chip = Fluent.Ui(new Button
         {
-            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 4, 10, 4),
-            Margin = new Thickness(0, 0, 6, 0),
-            Background = Theme.RowBgBrush,   // 芯片坐在提示条上，底色是实心行底：拿半透明叠加层当底，透出来的是什么取决于提示条压着什么内容
-            Cursor = System.Windows.Input.Cursors.Hand,
-            Child = row,
-        };
-        Fluent.ChipHover(chip);
-        // 吃掉这一击：别冒泡到整卡——整卡是「去标注」，点「复制」不该顺手打开编辑器
-        chip.MouseLeftButtonUp += (_, e) => { act(); e.Handled = true; };
+            Margin = new Thickness(0, 0, 6, 3),
+            Background = Theme.RowBgBrush,
+            BorderThickness = new Thickness(0),
+            Focusable = false,
+            Content = row,
+        });
+        System.Windows.Automation.AutomationProperties.SetName(chip, label);
+        chip.Click += (_, _) => act();
         return chip;
     }
 

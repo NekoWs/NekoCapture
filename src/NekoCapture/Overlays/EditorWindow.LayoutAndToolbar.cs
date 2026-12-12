@@ -94,7 +94,8 @@ public sealed partial class EditorWindow : Window
     void RefreshUndo()
     {
         // 双流合并能力：标注或裁剪任一可撤销/重做，按钮即亮（次序由 ActionOrder 裁决）
-        bool canU = !_encoding && (_anns.CanUndo || _order.CanUndoCrop), canR = !_encoding && (_anns.CanRedo || _order.CanRedoCrop);
+        bool editing = !_encoding && _ocrBar == null;
+        bool canU = editing && (_anns.CanUndo || _order.CanUndoCrop), canR = editing && (_anns.CanRedo || _order.CanRedoCrop);
         SetGhost(_undoBtn, canU);
         SetGhost(_redoBtn, canR);
         if (_redoBtn != null) _redoBtn.ToolTip = CommandTip("redo", K.Editor.Redo);

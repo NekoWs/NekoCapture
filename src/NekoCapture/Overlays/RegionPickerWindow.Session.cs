@@ -14,6 +14,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class RegionPickerWindow
 {
     private bool _sessionActive;
+    private long _sessionVersion;
 
     /// <summary>在隐藏状态创建 HWND 和布局；实际选区请求才将窗口加入桌面。</summary>
     internal void PrepareHidden()
@@ -73,7 +74,6 @@ public sealed partial class RegionPickerWindow
         _selHwnd = IntPtr.Zero;
         _selHwndBounds = default;
         _drillLock = false;
-        _hoverOk = _hoverCancel = false;
         _curElem = null;
         _hoverWindows = null;
         _hoverWindowsUntil = 0;
@@ -169,11 +169,21 @@ public sealed partial class RegionPickerWindow
     {
         if (_sessionActive) return;
         _sessionActive = true;
+        long session = ++_sessionVersion;
         _topTimer.Start();
         StartPointerUpdates();
-        AttachNudgeKeys();
+        AttachNudgeKeys(session);
         Services.HotkeyManager.PickerActive = true;
-        Services.HotkeyManager.PickerKey = OnPickerKey;
+        Services.HotkeyManager.PickerKey = vk => OnPickerKey(vk, session);
+    }
+
+    private void PostPickerInput(long session, Action action,
+        System.Windows.Threading.DispatcherPriority priority = System.Windows.Threading.DispatcherPriority.Normal)
+    {
+        Dispatcher.BeginInvoke(priority, new Action(() =>
+        {
+            if (_sessionActive && !_finished && session == _sessionVersion) action();
+        }));
     }
 
     /// <summary>结束本次选区对全局键与采样的接管；隐藏窗口后不再拦截用户按键。</summary>

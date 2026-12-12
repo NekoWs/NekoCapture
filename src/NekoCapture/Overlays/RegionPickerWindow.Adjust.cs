@@ -426,6 +426,8 @@ public sealed partial class RegionPickerWindow
     /// <returns>确实确认了返回 true。</returns>
     private bool ConfirmSelection()
     {
+        if (_grab != GrabKind.None && _pointerPending is { } pointer)
+            DragAdjust(WindowPosToPhys(pointer));
         if (_sel is not { } sel) return false;
         // 点选窗口之后没动过框 → 仍走干净窗口截图（从窗口自己的表面取，被遮挡也不影响）；
         // 动过框就说明用户要的是自定义范围，退回普通区域截图。
