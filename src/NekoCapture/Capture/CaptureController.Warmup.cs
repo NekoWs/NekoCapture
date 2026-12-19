@@ -16,37 +16,37 @@ public sealed partial class CaptureController
     private System.Windows.Threading.DispatcherTimer? _trimTimer;
     private long _nextTrim;
 
-    /// <summary>把最近一次用户活动推迟到下一次空闲工作集整理之后，避免刚用过的窗口资源被立刻换出。</summary>
+    /// <summary>用户活动后至少保留十五秒工作集。</summary>
     internal void NoteActivity() => _nextTrim = Environment.TickCount64 + 15000;
 
-    /// <summary>
-    /// 界面完全空闲时裁剪本进程工作集。加速开启时保留轻量的预热工作集。
-    /// </summary>
+    private void ConfigureIdleTrim()
+    {
+        if (_disposed || !_ownsProducts) return;
+        if (_settings.Current.HotkeyBoost)
+        {
+            _trimTimer?.Stop();
+            _trimTimer = null;
+            return;
+        }
+        if (_trimTimer != null) return;
+        NoteActivity();
+        _trimTimer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(15) };
+        _trimTimer.Tick += (_, _) => TrimWorkingSetIfIdle();
+        _trimTimer.Start();
+    }
+
+    // EmptyWorkingSet 会同时逐出快捷键、WPF 和驱动的热页。加速时由系统按内存压力调度。
     private void TrimWorkingSetIfIdle()
     {
-        if (_disposed || State != Phase.Idle) return;
+        if (_disposed || _settings.Current.HotkeyBoost || State != Phase.Idle) return;
         if (Environment.TickCount64 < _nextTrim) return;
         if (ResidentBridge.Busy || ResidentBridge.Saving) return;
         var app = System.Windows.Application.Current;
         if (app == null || app.Windows.Cast<System.Windows.Window>().Any(window => window.IsVisible)) return;
         _nextTrim = Environment.TickCount64 + 15000;
-        long before = 0;
-        try { using var process = System.Diagnostics.Process.GetCurrentProcess(); before = process.WorkingSet64; } catch { }
-        // 小工作集不反复裁剪。大图处理后先裁剪，再让设备初始化触及下次取帧所需的页面。
-        if (_settings.Current.HotkeyBoost && before is > 0 and <= (96L << 20)) return;
         Memory.TrimWorkingSet();
-        if (_pickerDevice != null && _settings.Current is { HotkeyBoost: true, FreezeOnSelect: true })
-        {
-            var cursor = Win32Wrap.GetCursorPosition();
-            _pickerDevice.Warm(Monitors.Nearest(cursor.X, cursor.Y));
-        }
-        try
-        {
-            using var process = System.Diagnostics.Process.GetCurrentProcess();
-            process.Refresh();
-            Trace.Log($"working set trim {before >> 20}->{process.WorkingSet64 >> 20}MB");
-        }
-        catch { }
+        Trace.Log("working set trim");
     }
 
     /// <summary>空闲时准备隐藏选区窗口与可选的 HDR 设备，不读取屏幕。已有捕获时跳过。</summary>
@@ -56,6 +56,8 @@ public sealed partial class CaptureController
         _warmupDone = true;
         var cursor = Win32Wrap.GetCursorPosition();
         var monitor = Monitors.Nearest(cursor.X, cursor.Y);
+        if (_settings.Current is { HotkeyBoost: true, FreezeOnSelect: true })
+            (_pickerDevice ??= new()).Warm(monitor);
         if (_pickerShell != null) return;
         RegionPickerWindow? picker = null;
         try
@@ -65,8 +67,6 @@ public sealed partial class CaptureController
             picker = CreatePicker(monitor, null, null, initialRecordMode: false, showModeSwitch: true, warmup: true);
             picker.PrepareHidden();
             AdoptPickerShell(picker, key);
-            if (_settings.Current is { HotkeyBoost: true, FreezeOnSelect: true })
-                (_pickerDevice ??= new()).Warm(monitor);
             Trace.Log($"picker warmup hidden took={Environment.TickCount64 - started}ms");
         }
         catch (Exception ex)
@@ -136,6 +136,7 @@ public sealed partial class CaptureController
                 dispatcher.BeginInvoke(new Action(EnsurePickerShellCurrent));
             return;
         }
+        ConfigureIdleTrim();
         if (_settings.Current is not { HotkeyBoost: true, FreezeOnSelect: true })
         {
             _pickerDevice?.Dispose();

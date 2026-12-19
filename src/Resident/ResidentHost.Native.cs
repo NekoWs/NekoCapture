@@ -17,19 +17,6 @@ internal sealed partial class ResidentHost
 
     private bool _iconAdded;
     private IntPtr _pausedIcon;
-    private void ReloadIcons()
-    {
-        void Load(string name, ref IntPtr target)
-        {
-            string path = Path.Combine(NekoCapture.Runtime.ResidentProtocol.DirectoryPath, Path.GetFileName(name));
-            if (!File.Exists(path)) return;
-            IntPtr icon = NekoCapture.Runtime.TrayIconSource.LoadFile(path);
-            if (icon == IntPtr.Zero) return;
-            if (target != IntPtr.Zero) DestroyIcon(target);
-            target = icon;
-        }
-        Load(_manifest.IconFile, ref _icon); Load(_manifest.PausedIconFile, ref _pausedIcon);
-    }
     private void UpdateIcon()
     {
         var data = IconData();

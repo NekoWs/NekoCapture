@@ -146,7 +146,15 @@ public sealed partial class LiveCapture : IDisposable
     /// 取屏 DC 失败静默返回 null；建 DIBSection、建兼容 DC、BitBlt 失败各记一条 trace（前者与 BitBlt 带 Win32 错误码）。</returns>
     public static CapturedFrame? Grab(RectI region, bool includeCursor = false) => Grab(region, includeCursor, null);
 
-    private static CapturedFrame? Grab(RectI region, bool includeCursor, FrameSpool? recordingSpool)
+    /// <summary>使用预热像素定格 SDR 桌面，独立于录制帧仓。</summary>
+    /// <param name="region">选区覆盖的物理范围。</param>
+    /// <param name="buffers">当前选区设备准备的像素。</param>
+    /// <returns>本次新采集的帧，失败时为空。</returns>
+    internal static CapturedFrame? GrabPicker(RectI region, PickerBuffers buffers)
+        => Grab(region, false, null, buffers);
+
+    private static CapturedFrame? Grab(RectI region, bool includeCursor, FrameSpool? recordingSpool,
+        PickerBuffers? buffers = null)
     {
         if (region.W < 2 || region.H < 2) return null;
         IntPtr hsrc = Win32.GetDC(IntPtr.Zero);
@@ -203,7 +211,8 @@ public sealed partial class LiveCapture : IDisposable
                 }
                 long bltDone = Environment.TickCount64;
                 int length = checked(region.W * region.H * 4);
-                var dst = recordingSpool?.RentBuffer(length) ?? GC.AllocateUninitializedArray<byte>(length);
+                var dst = recordingSpool?.RentBuffer(length) ?? buffers?.Take(region.W, region.H, hdr: false)?.Bgra
+                    ?? GC.AllocateUninitializedArray<byte>(length);
                 try
                 {
                     System.Runtime.InteropServices.Marshal.Copy(_stageBits, dst, 0, dst.Length);

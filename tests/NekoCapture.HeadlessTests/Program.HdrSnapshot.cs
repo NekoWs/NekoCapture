@@ -8,6 +8,7 @@ static partial class Program
 {
     static void TestPickerHdrSnapshot()
     {
+        CheckPickerBuffers();
         short[] rgba =
         [
             HalfBits(1), HalfBits(0.5f), HalfBits(0), HalfBits(1),
@@ -52,6 +53,31 @@ static partial class Program
         CheckOpaqueScRgbReadback(1921, 1093, [2.375f]);
     }
 
+    static void CheckPickerBuffers()
+    {
+        var buffers = new PickerBuffers();
+        buffers.Prepare(320, 200, hdr: false);
+        Require(buffers.Take(200, 320, hdr: false) == null, "旋转屏幕后不能沿用预热尺寸。");
+        buffers.Prepare(320, 200, hdr: false);
+        Require(buffers.Take(320, 200, hdr: true) == null, "切换 HDR 后不能领取 SDR 缓冲。");
+        buffers.Prepare(320, 200, hdr: false);
+        var sdr = buffers.Take(320, 200, hdr: false);
+        Require(sdr is { Hdr: null, Bgra.Length: 256000 } && sdr.Bgra.All(b => b == 0), "预热应只创建空白像素。");
+        buffers.Prepare(320, 200, hdr: true);
+        var frames = new CapturedFrame?[8];
+        Parallel.For(0, frames.Length, i => frames[i] = buffers.Take(320, 200, hdr: true));
+        var frame = frames.Single(f => f != null)!;
+        Require(frame.Hdr?.Rgba.Length == frame.Bgra.Length, "仅一个请求能领取同尺寸的 HDR 与 BGRA 缓冲。");
+        frame.Bgra[0] = 42;
+        frame.Hdr!.Rgba[0] = 77;
+        buffers.Prepare(320, 200, hdr: true);
+        var next = buffers.Take(320, 200, hdr: true)!;
+        Require(frame.Bgra[0] == 42 && frame.Hdr.Rgba[0] == 77 && next.Bgra[0] == 0 && next.Hdr?.Rgba[0] == 0,
+            "准备下一次选区不得改写已交付的像素。");
+        buffers.Prepare(7680, 4320, hdr: true);
+        Require(buffers.Take(7680, 4320, hdr: true) == null, "超大桌面必须按需分配。");
+    }
+
     static void CheckOpaqueScRgbReadback(int width, int height, float[] whiteScales)
     {
         int rowLength = width * 4;
@@ -75,10 +101,13 @@ static partial class Program
         {
             var expectedHdr = new short[rowLength];
             var expectedBgra = new byte[rowLength];
+            var buffers = new PickerBuffers();
+            buffers.Prepare(width, height, hdr: true);
             foreach (float white in whiteScales)
             {
                 var frame = DesktopSnapshot.ReadScRgb(handle.AddrOfPinnedObject(), sourceRowLength * sizeof(short),
-                    width, height, white, preserveAlpha: false);
+                    width, height, white, preserveAlpha: false, buffers);
+                Require(buffers.Take(width, height, hdr: true) == null, "取帧后不能再次领取同一缓冲。");
                 var hdr = frame.Hdr ?? throw new InvalidOperationException("Missing scRGB readback.");
                 for (int y = 0; y < height; y++)
                 {

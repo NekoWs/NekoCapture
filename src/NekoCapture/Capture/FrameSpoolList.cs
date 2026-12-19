@@ -47,6 +47,18 @@ public sealed class FrameSpoolList : IReadOnlyList<CapturedFrame>, IDisposable
     /// <summary>由持久化会话接管文件删除责任，当前列表只关闭句柄。</summary>
     internal void RetainFile() { lock (_reader) _reader.OwnsFile = false; }
 
+    /// <summary>空闲时丢弃可重新解码的参考帧，保留句柄与索引，不等待正在读取的租约。</summary>
+    internal void ReleaseIdleReference()
+    {
+        if (!Monitor.TryEnter(_reader)) return;
+        try
+        {
+            _reader.Reference = default;
+            _reader.ReferencePixels = [];
+        }
+        finally { Monitor.Exit(_reader); }
+    }
+
     /// <summary>打开 spool 文件的只读视图；<paramref name="ownsFile"/> 决定谁负责删文件。
     /// 先校验文件魔数，识别当前布局和兼容的 Brotli 帧仓。</summary>
     /// <param name="path">spool 文件路径，必须已存在（定格后才打开）。</param>

@@ -151,6 +151,8 @@ static partial class Program
             "The frame store must keep timestamps when sharing pixel data and compress sparse differences.");
         using var early = frames.Slice(1, 1);
         using var late = frames.Slice(4, 1);
+        Require(early[0].Bgra.SequenceEqual(firstChange), "差分帧应能从独立切片读取。");
+        frames.ReleaseIdleReference();
         frames.Dispose();
         Parallel.For(0, 6, i =>
         {

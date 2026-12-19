@@ -49,7 +49,7 @@ internal static partial class DesktopSnapshot
             if (freeze && hdrDetected) return null;
         }
 
-        return LiveCapture.Grab(region);
+        return device == null ? LiveCapture.Grab(region) : LiveCapture.GrabPicker(region, device.Buffers);
     }
 
     /// <summary>从 WGC 获取 FP16 静图并转换成 SDR。</summary>
@@ -63,21 +63,52 @@ internal static partial class DesktopSnapshot
     internal static CapturedFrame GrabScRgb(GraphicsCaptureItem item, IntPtr monitor, float white, bool preserveAlpha,
         RectI? crop = null, RectI? expected = null)
     {
-        var device = WgcNative.CreateDirect3DDeviceForDisplay(monitor, out _);
-        try { return ReadScRgbFrame(item, device, white, preserveAlpha, crop, expected); }
-        finally { Marshal.Release(device); }
+        using var device = new SnapshotDevice(monitor);
+        return ReadScRgbFrame(item, device, white, preserveAlpha, crop, expected);
+    }
+
+    /// <summary>独占的静图设备，预先完成 WinRT 投影与 D3D11 回读接口初始化。</summary>
+    internal sealed class SnapshotDevice : IDisposable
+    {
+        /// <summary>创建 WGC 帧池的设备。</summary>
+        internal IDirect3DDevice Device { get; }
+        /// <summary>与帧池同设备的回读上下文。</summary>
+        internal WgcNative.Readback Readback { get; }
+
+        /// <summary>在目标显示器的适配器上创建设备，不创建帧池或捕获会话。</summary>
+        /// <param name="monitor">目标显示器句柄。</param>
+        internal SnapshotDevice(IntPtr monitor)
+        {
+            var abi = WgcNative.CreateDirect3DDeviceForDisplay(monitor, out _);
+            try
+            {
+                var inspectable = new WinRT.IInspectable(WinRT.ComWrappersSupport.GetObjectReferenceForInterface(abi));
+                Device = WinRT.CastExtensions.As<IDirect3DDevice>(inspectable);
+                try { Readback = new WgcNative.Readback(abi); }
+                catch { Device.Dispose(); throw; }
+            }
+            finally { Marshal.Release(abi); }
+        }
+
+        /// <inheritdoc/>
+        public void Dispose()
+        {
+            Readback.Dispose();
+            Device.Dispose();
+        }
     }
 
     /// <summary>借用设备读取一帧，返回前关闭会话并释放纹理。</summary>
     /// <param name="item">显示器或窗口捕获项。</param>
-    /// <param name="deviceAbi">调用方持有的 D3D11 设备。</param>
+    /// <param name="target">调用方持有的静图设备。</param>
     /// <param name="white">当前 SDR 参考白倍率。</param>
     /// <param name="preserveAlpha">是否保留窗口透明度。</param>
     /// <param name="crop">相对捕获项的裁剪范围，留空读取完整帧。</param>
     /// <param name="expected">显示器的预期物理范围，窗口截图不指定。</param>
+    /// <param name="buffers">选区预热的空白像素，普通截图不使用。</param>
     /// <returns>同帧的 BGRA 和 HDR 像素。</returns>
-    internal static CapturedFrame ReadScRgbFrame(GraphicsCaptureItem item, IntPtr deviceAbi, float white,
-        bool preserveAlpha, RectI? crop = null, RectI? expected = null)
+    internal static CapturedFrame ReadScRgbFrame(GraphicsCaptureItem item, SnapshotDevice target, float white,
+        bool preserveAlpha, RectI? crop = null, RectI? expected = null, PickerBuffers? buffers = null)
     {
         var size = item.Size;
         if (expected is { } bounds && (size.Width != bounds.W || size.Height != bounds.H))
@@ -89,11 +120,9 @@ internal static partial class DesktopSnapshot
         if (region.W < 1 || region.H < 1 || !WindowCapture.Intersect(full, region).Equals(region))
             throw new InvalidOperationException("WGC snapshot crop");
 
-        var inspectable = new WinRT.IInspectable(WinRT.ComWrappersSupport.GetObjectReferenceForInterface(deviceAbi));
-        var device = WinRT.CastExtensions.As<IDirect3DDevice>(inspectable);
-        using var readback = new WgcNative.Readback(deviceAbi);
+        var readback = target.Readback;
         using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-            device, DirectXPixelFormat.R16G16B16A16Float, 1, size);
+            target.Device, DirectXPixelFormat.R16G16B16A16Float, 1, size);
         using var session = pool.CreateCaptureSession(item);
         try { session.IsCursorCaptureEnabled = false; } catch { }
         try { WgcNative.SetBorderRequired(session, false); } catch { }
@@ -106,7 +135,7 @@ internal static partial class DesktopSnapshot
                 throw new InvalidOperationException("WGC snapshot size changed");
 
             readback.CopyAndMap(frame.Surface, texture, region, out IntPtr data, out int stride);
-            try { return ReadScRgb(data, stride, region.W, region.H, white, preserveAlpha); }
+            try { return ReadScRgb(data, stride, region.W, region.H, white, preserveAlpha, buffers); }
             finally { readback.UnmapRead(texture); }
         }
         finally { Marshal.Release(texture); }
@@ -140,11 +169,14 @@ internal static partial class DesktopSnapshot
     /// <param name="height">输出像素高度。</param>
     /// <param name="white">显示器的 SDR 参考白，以 80 nits 为单位。</param>
     /// <param name="preserveAlpha">是否保留窗口透明度。</param>
+    /// <param name="buffers">本次可独占领取的预热空白像素。</param>
     /// <returns>同帧的 BGRA 和 HDR 像素。</returns>
-    internal static CapturedFrame ReadScRgb(IntPtr data, int stride, int width, int height, float white, bool preserveAlpha)
+    internal static CapturedFrame ReadScRgb(IntPtr data, int stride, int width, int height, float white, bool preserveAlpha,
+        PickerBuffers? buffers = null)
     {
-        byte[] bgra = GC.AllocateUninitializedArray<byte>(checked(width * height * 4));
-        short[] rgba = GC.AllocateUninitializedArray<short>(bgra.Length);
+        var prepared = buffers?.Take(width, height, hdr: true);
+        byte[] bgra = prepared?.Bgra ?? GC.AllocateUninitializedArray<byte>(checked(width * height * 4));
+        short[] rgba = prepared?.Hdr?.Rgba ?? GC.AllocateUninitializedArray<short>(bgra.Length);
         int rowLength = width * 4;
         float exposure = 1f / white;
         if (!preserveAlpha && exposure > 0 && float.IsFinite(exposure * (float)Half.MaxValue) && bgra.Length >= 262144)
@@ -161,7 +193,7 @@ internal static partial class DesktopSnapshot
             }
             NormalizeHdr(rgba, preserveAlpha);
         }
-        return new CapturedFrame { Bgra = bgra, Hdr = new HdrImage(rgba), W = width, H = height, TimeMs = 0 };
+        return prepared ?? new CapturedFrame { Bgra = bgra, Hdr = new HdrImage(rgba), W = width, H = height, TimeMs = 0 };
     }
 
     /// <summary>把 FP16 采样转成直通道 HDR。桌面合成画面统一视为不透明。</summary>

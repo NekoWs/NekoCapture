@@ -23,11 +23,7 @@ internal static class ResidentBridge
             : Path.Combine(AppContext.BaseDirectory, "NekoCapture.Resident.exe");
     private static readonly Queue<Action> Deferred = new();
     private static DispatcherTimer? _idle;
-    private static bool _saving, _retiring, _idlePrepared;
-    private static long _nextMemoryCheck;
-    // 正常使用不因待机内存重建界面进程：重建后的第一次热键要重新冷启动（实测 270 ms 以上），
-    // 与「随时按热键立即响应」冲突。只保留一个极高的硬上限兜底，异常泄漏才会走到重建。
-    private const long HardWorkerBudget = 1L << 30;
+    private static bool _saving, _retiring;
     private static long _activity, _quietSince;
     private static SettingsService? _settings;
 
@@ -60,7 +56,7 @@ internal static class ResidentBridge
                 }
                 if (!scripted && StartupService.IsElevated && settings.Current is { RunAtStartup: true, RunAsAdmin: true })
                     StartupService.Apply(true, true);
-                WriteManifest(settings);
+                WriteManifest(SnapshotInputs(settings));
                 using var resident = Process.Start(new ProcessStartInfo(ResidentPath) { UseShellExecute = false, CreateNoWindow = true });
                 var wait = Stopwatch.StartNew();
                 while (ResidentProtocol.FindHost() == IntPtr.Zero && wait.ElapsedMilliseconds < 3000) Thread.Sleep(20);
@@ -102,24 +98,46 @@ internal static class ResidentBridge
         ResidentProtocol.Send(ResidentProtocol.FindHost(), ["--resident-ready", Environment.ProcessId.ToString()]);
     }
 
-    private static void InputsChanged()
+    private static bool _writingInputs, _inputsPending;
+
+    // 设置变化时只排队一次。界面继续响应，当前写入完成后直接发布最新配置。
+    private static async void InputsChanged()
     {
-        try { if (_settings != null) WriteManifest(_settings); }
-        catch (Exception error) { Trace.Log("resident inputs: " + error); }
+        if (_settings == null) return;
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+        {
+            if (!dispatcher.HasShutdownStarted) _ = dispatcher.BeginInvoke(new Action(InputsChanged));
+            return;
+        }
+        if (_writingInputs) { _inputsPending = true; return; }
+        _writingInputs = true;
+        try
+        {
+            do
+            {
+                _inputsPending = false;
+                try
+                {
+                    var snapshot = SnapshotInputs(_settings);
+                    await BackgroundWork.Run(() => { WriteManifest(snapshot); return true; });
+                }
+                catch (Exception error) { Trace.Log("resident inputs: " + error); }
+            } while (_inputsPending && _settings != null);
+        }
+        finally { _writingInputs = false; }
     }
 
-    /// <summary>配色变化时同步常驻托盘图标与加载身份。</summary>
+    /// <summary>配色变化时排队发布常驻托盘图标与加载身份。</summary>
     internal static void RefreshTray() => InputsChanged();
 
-    private static void WriteManifest(SettingsService settings)
+    private static (ResidentManifest Manifest, TrayService.IconStyle Style) SnapshotInputs(SettingsService settings)
     {
         var value = settings.Current;
-        Directory.CreateDirectory(SettingsService.Dir);
-        TrayService.SaveResidentIcons();
+        var style = TrayService.CurrentIconStyle;
         var clicks = TriggerExecution.TrayClicks(value.Gestures);
         var manifest = new ResidentManifest
         {
-            SourceTicks = File.Exists(SettingsService.FilePath) ? File.GetLastWriteTimeUtc(SettingsService.FilePath).Ticks : 0,
             Enabled = value.Gestures.Enabled,
             HotkeyBoost = value.HotkeyBoost,
             TraySingle = clicks.Single, TrayDouble = clicks.Double,
@@ -129,11 +147,18 @@ internal static class ResidentBridge
                 Priority = binding.Priority, DoubleClickMs = binding.DoubleClickMs, LongPressMs = binding.LongPressMs
             }).ToArray(),
             Tooltip = TrayService.ActiveTip(value),
-            IconRevision = TrayService.ResidentIconRevision,
+            IconRevision = style.Revision,
             PausedTooltip = Loc.T(K.Tray.NekoCapturePausedHotkeysReleased)
         };
-        Directory.CreateDirectory(SettingsService.Dir);
         manifest.Signature = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value.Gestures)));
+        return (manifest, style);
+    }
+
+    private static void WriteManifest((ResidentManifest Manifest, TrayService.IconStyle Style) snapshot)
+    {
+        var (manifest, style) = snapshot;
+        manifest.SourceTicks = File.Exists(SettingsService.FilePath) ? File.GetLastWriteTimeUtc(SettingsService.FilePath).Ticks : 0;
+        TrayService.SaveResidentIcons(style);
         string json = JsonSerializer.Serialize(manifest, ResidentJson.Default.ResidentManifest);
         if (File.Exists(ResidentProtocol.ManifestPath))
         {
@@ -158,7 +183,6 @@ internal static class ResidentBridge
     {
         if (!IsWorker || _retiring || ResidentProtocol.Receive(sender, payload, ResidentPath) is not { } arguments) return false;
         _activity++; _quietSince = Environment.TickCount64;
-        _idlePrepared = false;
         // 窗口入口与热键入口不等会话保存：保存的是上一份产物的元数据，和打开选区/菜单无关。
         // 让它们走 Send 并立即执行，用户不必为后台写盘多等一拍。
         bool immediate = arguments.FirstOrDefault() is "--tray-menu" or "--picker" or "--run-binding"
@@ -177,7 +201,7 @@ internal static class ResidentBridge
     /// <param name="action">菜单选择对应的实际动作。</param>
     internal static void RunTrayAction(Action action)
     {
-        _activity++; _quietSince = Environment.TickCount64; _idlePrepared = false;
+        _activity++; _quietSince = Environment.TickCount64;
         EnsureIdleTimer();
         if (_saving) Deferred.Enqueue(action); else action();
     }
@@ -247,32 +271,21 @@ internal static class ResidentBridge
     {
         if (_saving) return;
         bool visible = Application.Current.Windows.Cast<Window>().Any(window => window.IsVisible);
-        if (visible || Busy) { _quietSince = Environment.TickCount64; _idlePrepared = false; return; }
+        if (visible || Busy) { _quietSince = Environment.TickCount64; return; }
         if (Environment.TickCount64 - _quietSince < 3000) return;
         // 冷启动时若首个命令先到，预热会被捕获状态跳过；之后回到空闲就补一次，
         // 让下一击重新走已渲染的选区壳。
         AppHost.Current.Controller.WarmPicker();
-        if (_idlePrepared)
-        {
-            if (Environment.TickCount64 < _nextMemoryCheck) return;
-            _nextMemoryCheck = Environment.TickCount64 + 60000;
-            using var process = Process.GetCurrentProcess();
-            if (process.PrivateMemorySize64 > HardWorkerBudget)
-            { _idle?.Stop(); _retiring = true; Application.Current.Shutdown(); }
-            return;
-        }
         _saving = true; long generation = _activity;
         try
         {
-            await AppHost.Current.Controller.SaveResidentSessionAsync();
+            await AppHost.Current.Controller.SaveResidentSessionAsync(idle: true);
             if (generation == _activity && Deferred.Count == 0 && !Busy)
             {
                 AppHost.Current.Controller.ReleaseResidentBuffers();
                 if (ElementProbe.Stalled)
                 { _idle?.Stop(); _retiring = true; Application.Current.Shutdown(); return; }
-                Memory.ReclaimIdleFrames();
-                _idlePrepared = true;
-                _nextMemoryCheck = Environment.TickCount64 + 15000;
+                if (_settings?.Current.HotkeyBoost != true) Memory.ReclaimIdleFrames();
                 _idle?.Stop();
                 Trace.Log("resident idle-ready");
                 return;
@@ -287,6 +300,7 @@ internal static class ResidentBridge
         while (Deferred.TryDequeue(out var request)) request();
     }
 
+    /// <summary>捕获、产物处理或组件安装尚未结束。</summary>
     internal static bool Busy => !AppHost.Current.Controller.CanSuspend
         || BackgroundWork.Busy || VideoComponentInstall.AnyBusy;
 

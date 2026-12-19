@@ -72,6 +72,7 @@ static partial class Program
 
     static void TestPresets()
     {
+        TestBehaviorSnapshot();
         foreach (string id in new[] { BehaviorPresets.Dual, BehaviorPresets.Separate, BehaviorPresets.Single })
         {
             var scheme = BehaviorPresets.Create(id);
@@ -97,6 +98,26 @@ static partial class Program
                 && history.Chord == BehaviorPresets.HistoryChord, $"Invalid history shortcut in {id}.");
         }
         TestHistoryShortcutMigration();
+    }
+
+    static void TestBehaviorSnapshot()
+    {
+        var config = GestureConfig.CreateCurrentDefaults();
+        var binding = config.Bindings.First();
+        var selection = config.Graph.Nodes.First(n => n.Action == GestureActions.Select);
+        selection.ExposedParameters = [nameof(BehaviorNode.RecordMode)];
+        binding.Overrides[selection.Id] = new()
+        {
+            [nameof(BehaviorNode.RecordMode)] = System.Text.Json.JsonSerializer.SerializeToElement(!selection.RecordMode)
+        };
+        var snapshot = config.BindingGraph(binding);
+        var node = snapshot.Node(selection.Id)!;
+        Require(node.RecordMode != selection.RecordMode, "触发参数应仅作用于运行副本。");
+        node.Branches[BehaviorPorts.Still].Clear();
+        node.ExposedParameters!.Clear();
+        snapshot.Flow(binding.EntryId)!.Steps.Clear();
+        Require(selection.Branches[BehaviorPorts.Still].Count > 0 && selection.ExposedParameters.Count == 1
+            && config.Graph.Flow(binding.EntryId)!.Steps.Count > 0, "运行副本不能改写共享列表。");
     }
 
     static void TestHistoryShortcutMigration()

@@ -5,25 +5,37 @@ using NekoCapture.Core;
 
 namespace NekoCapture.Services;
 
-/// <summary>空闲时保存可复用产物，释放像素后以元数据恢复。</summary>
+/// <summary>保存可复用产物，按响应设置保留最近截图或惰性恢复。</summary>
 public sealed partial class CaptureController
 {
     private const string SessionFile = "resident-session.json";
     private static readonly JsonSerializerOptions SessionJson = new() { IncludeFields = true };
+    private readonly record struct ProductVersion(int Still, bool Empty, CapturedSequence? Video,
+        (string Png, RectI Region, string Device)? Scroll);
+    private ProductVersion CurrentProducts => new(_lastStill.Generation, _lastStill.Empty, _lastSequence, _scrollResume);
+    private ProductVersion? _savedProducts;
+    private StillSession? _savedStill;
 
     /// <summary>当前无捕获、编辑或待完成的行为，允许常驻宿主收起界面进程。</summary>
     internal bool CanSuspend => !_disposed && State == Phase.Idle && !_scrollStarting && !_scrollFinishing
         && _scrollBar == null && _delayWindow == null && !_delayFiring && (_chainTask == null || _chainTask.IsCompleted)
         && (_nextCapture?.CanSuspend ?? true);
 
-    /// <summary>已保存快照后释放捕获像素，重新接入惰性产物，保留可立即响应的界面服务。</summary>
+    /// <summary>空闲时保留录制租约。关闭加速后按已发布的元数据释放静图，无需重读会话文件。</summary>
     internal void ReleaseResidentBuffers()
     {
-        _lastStill.Clear();
-        (_lastSequence?.Frames as IDisposable)?.Dispose(); _lastSequence = null;
         ReleaseLocalCaptureBuffers();
-        RestoreResidentSession();
+        if (_settings.Current.HotkeyBoost || _savedProducts != CurrentProducts) return;
+        if (_lastSequence?.Frames is FrameSpoolList spool) spool.ReleaseIdleReference();
+        if (_lastStill.LoadedFrame != null && _savedStill is { } still)
+        {
+            RestoreStill(still);
+            _savedProducts = CurrentProducts;
+        }
     }
+
+    private void RestoreStill(StillSession still) =>
+        _lastStill.Restore(() => LoadStill(still.Path, still.HasHdr), still.Region, still.Device, still.WindowCapture);
 
     /// <summary>最近产物仍引用且能够读取的临时文件，过期清理必须保留。</summary>
     /// <returns>静图、录制与滚动截图缓存路径。</returns>
@@ -69,8 +81,7 @@ public sealed partial class CaptureController
         try
         {
             var session = ReadSession();
-            if (session.Still is { } still && File.Exists(still.Path))
-                _lastStill.Restore(() => LoadStill(still.Path, still.HasHdr), still.Region, still.Device, still.WindowCapture);
+            if (session.Still is { } still && File.Exists(still.Path)) RestoreStill(still);
             if (session.Video is { } video && File.Exists(video.Path))
             {
                 if (!FrameSpool.CanReadVersion(video.Format)) Trace.Log("resident session: unsupported video spool");
@@ -93,30 +104,38 @@ public sealed partial class CaptureController
                 }
             }
             if (session.Scroll is { } scroll && File.Exists(scroll.Path)) _scrollResume = (scroll.Path, scroll.Region, scroll.Device);
+            _savedStill = session.Still;
+            _savedProducts = CurrentProducts;
         }
         catch (Exception error) { Trace.Log("resident session restore: " + error); }
     }
 
-    /// <summary>保存当前可复用产物；调用期间宿主必须暂停新的行为请求，失败时保留进程和产物。</summary>
+    /// <summary>独立持有本次保存的录制租约，写入期间允许发起下一次捕获。</summary>
+    /// <param name="idle">空闲整理跳过已保存的产物，更新交接始终写入。</param>
     /// <returns>完成原子元数据写入的异步任务。</returns>
-    internal Task SaveResidentSessionAsync()
+    internal async Task SaveResidentSessionAsync(bool idle = false)
     {
+        var products = CurrentProducts;
+        if (idle && _savedProducts == products) return;
+        var savedStill = idle && _savedProducts?.Still == products.Still ? _savedStill : null;
         var frame = _lastStill.LoadedFrame;
-        bool empty = _lastStill.Empty;
         _lastStill.TryGetMetadata(out var stillRegion, out string stillDevice);
         bool transparent = _lastStill.WindowCapture;
-        var video = _lastSequence;
-        var scroll = _scrollResume;
-        return Task.Run(() =>
+        var video = products.Video == null ? null : BakedFrameList.Retain(products.Video);
+        _savedStill = await BackgroundWork.Run(() =>
         {
+            using var lease = video?.Frames as IDisposable;
             Directory.CreateDirectory(SettingsService.Dir);
             var previous = ReadSession();
             var session = new ResidentSession();
+            string target = Path.Combine(SettingsService.Dir, SessionFile), temporary = target + ".tmp";
             string? newStill = null;
             FrameSpoolList? retained = video?.Frames as FrameSpoolList;
             try
             {
-                if (frame != null)
+                bool reuseStill = savedStill != null && File.Exists(savedStill.Path)
+                    && (!savedStill.HasHdr || File.Exists(savedStill.Path + ".hdr"));
+                if (frame != null && !reuseStill)
                 {
                     newStill = Path.Combine(SettingsService.Dir, "resident-still-" + Guid.NewGuid().ToString("N") + ".fcf");
                     using var file = new FileStream(newStill, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
@@ -126,7 +145,7 @@ public sealed partial class CaptureController
                     session.Still = new StillSession { Path = newStill, Region = stillRegion, Device = stillDevice,
                         WindowCapture = transparent, HasHdr = frame.Hdr != null };
                 }
-                else if (!empty) session.Still = previous.Still;
+                else if (!products.Empty) session.Still = savedStill ?? previous.Still;
                 if (video != null && video.Frames.Count > 0)
                 {
                     if (retained == null)
@@ -139,28 +158,32 @@ public sealed partial class CaptureController
                         Index = retained.ExportIndex(), Region = video.Region,
                         MonitorBounds = video.MonitorBounds, Device = video.MonitorDevice, Fps = video.Fps, Dropped = video.DroppedFrames };
                 }
-                if (scroll is { } value) session.Scroll = new StillSession { Path = value.Png, Region = value.Region, Device = value.Device };
-                string target = Path.Combine(SettingsService.Dir, SessionFile), temporary = target + ".tmp";
+                if (products.Scroll is { } value) session.Scroll = new StillSession { Path = value.Png, Region = value.Region, Device = value.Device };
                 File.WriteAllText(temporary, JsonSerializer.Serialize(session, SessionJson));
                 File.Move(temporary, target, overwrite: true);
                 retained?.RetainFile();
-                if (retained != null && !ReferenceEquals(retained, video?.Frames)) retained.Dispose();
                 DeleteReplaced(previous.Still?.Path, session.Still?.Path, SettingsService.Dir, "resident-still-");
                 if (previous.Still is { HasHdr: true } previousStill)
                     DeleteReplaced(previousStill.Path + ".hdr", session.Still?.Path + ".hdr", SettingsService.Dir, "resident-still-");
                 DeleteReplaced(previous.Video?.Path, session.Video?.Path, Path.Combine(Path.GetTempPath(), "NekoCapture"), "spool-");
+                return session.Still;
             }
             catch
             {
+                try { File.Delete(temporary); } catch { }
                 if (newStill != null)
                 {
                     DeleteReplaced(newStill, null, SettingsService.Dir, "resident-still-");
                     DeleteReplaced(newStill + ".hdr", null, SettingsService.Dir, "resident-still-");
                 }
-                if (retained != null && !ReferenceEquals(retained, video?.Frames)) retained.Dispose();
                 throw;
             }
+            finally
+            {
+                if (retained != null && !ReferenceEquals(retained, video?.Frames)) retained.Dispose();
+            }
         });
+        _savedProducts = products;
     }
 
     /// <summary>读常驻会话：文件不存在时返回空会话；读取或反序列化失败返回 null，让调用方区分「没有会话」和「读失败」。</summary>

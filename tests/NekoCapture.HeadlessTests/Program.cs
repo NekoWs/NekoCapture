@@ -30,6 +30,8 @@ static partial class Program
         {
             ("trigger-hold", TestHold),
             ("hotkey-boost", TestHotkeyBoost),
+            ("trace-writes", TestTraceWrites),
+            ("resident-idle", TestResidentIdle),
             ("recording-route", TestRecordingRoute),
             ("behavior-presets", TestPresets),
             ("tray-clicks", TestTrayClicks),

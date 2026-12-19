@@ -94,12 +94,7 @@ public sealed partial class CaptureController : IDisposable
             if (on) ShowOutlineIfStored(); else HideOutline();
         };
         Theme.Changed += EnsurePickerShellCurrent;
-        _nextTrim = Environment.TickCount64 + 15000;
-        // 低频检查空闲工作集，避免频繁唤醒界面线程。
-        _trimTimer = new System.Windows.Threading.DispatcherTimer(
-            System.Windows.Threading.DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(15) };
-        _trimTimer.Tick += (_, _) => TrimWorkingSetIfIdle();
-        _trimTimer.Start();
+        ConfigureIdleTrim();
     }
 
     bool _outlineOn;   // 上次已应用的「常显轮廓」开关态（Changed 边沿检测用）
@@ -185,7 +180,7 @@ public sealed partial class CaptureController : IDisposable
         HideOutline();
         long tGrab = Environment.TickCount64;
         bool boost = HotkeyPriority.Active && _settings.Current.HotkeyBoost;
-        var device = boost && _settings.Current.FreezeOnSelect ? _pickerDevice ??= new() : null;
+        var device = _settings.Current is { HotkeyBoost: true, FreezeOnSelect: true } ? _pickerDevice ??= new() : null;
         // 取帧和位图转换都放到后台，避免整屏像素处理阻塞界面线程。
         var grab = _settings.Current.FreezeOnSelect
             ? Task.Factory.StartNew(() =>
@@ -216,6 +211,8 @@ public sealed partial class CaptureController : IDisposable
                 var picker = _picker;
                 _picker = null;
                 State = Phase.Idle;
+                if (_ownsProducts && !_disposed && _settings.Current is { HotkeyBoost: true, FreezeOnSelect: true })
+                    device?.Warm(monitor);
                 if (region != null)
                 {
                     context.Selected = true;

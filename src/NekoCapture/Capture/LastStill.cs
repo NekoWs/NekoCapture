@@ -47,6 +47,9 @@ public sealed class LastStill
     /// <summary>已物化的帧；惰性恢复尚未读取时为 null。</summary>
     internal CapturedFrame? LoadedFrame => _frame;
 
+    /// <summary>替换或清空产物时递增，惰性加载同一帧不改变代次。</summary>
+    internal int Generation => _generation;
+
     /// <summary>读取截图位置，不物化像素。</summary>
     /// <param name="region">缓存截图范围。</param>
     /// <param name="device">显示器设备名。</param>

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace NekoCapture.Core;
 
 /// <summary>一个可绑定快捷键、可供其他行为调用的入口。</summary>
@@ -11,6 +9,15 @@ public sealed class BehaviorFlow
     public string Name { get; set; } = "";
     /// <summary>入口内按序执行的节点标识。</summary>
     public List<string> Steps { get; set; } = new();
+
+    /// <summary>复制入口及独立的动作顺序。</summary>
+    /// <returns>运行时入口。</returns>
+    internal BehaviorFlow Snapshot()
+    {
+        var copy = (BehaviorFlow)MemberwiseClone();
+        if (Steps != null) copy.Steps = new(Steps);
+        return copy;
+    }
 }
 
 /// <summary>行为图中的动作及其事件出口。节点可被多个列表引用。</summary>
@@ -35,6 +42,18 @@ public sealed class BehaviorNode
     /// <summary>允许触发调整的参数；空值采用目录默认项及已配置的覆盖。</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ExposedParameters { get; set; }
+
+    /// <summary>复制节点及所有可编辑的列表，保留供校验的空分支。</summary>
+    /// <returns>可独立应用触发参数的运行节点。</returns>
+    internal BehaviorNode Snapshot()
+    {
+        var copy = (BehaviorNode)MemberwiseClone();
+        if (Branches != null)
+            copy.Branches = Branches.ToDictionary(pair => pair.Key,
+                pair => pair.Value == null ? null! : new List<string>(pair.Value));
+        if (ExposedParameters != null) copy.ExposedParameters = new(ExposedParameters);
+        return copy;
+    }
 }
 
 /// <summary>共享节点、有序动作列表和入口组成的行为图。</summary>
@@ -73,7 +92,11 @@ public sealed class BehaviorGraph
 
     /// <summary>制作运行快照，设置编辑不改变已启动的行为。</summary>
     /// <returns>独立的数据副本。</returns>
-    public BehaviorGraph Snapshot() => JsonSerializer.Deserialize<BehaviorGraph>(JsonSerializer.Serialize(this))!;
+    public BehaviorGraph Snapshot() => new()
+    {
+        Flows = Flows?.ConvertAll(flow => flow?.Snapshot()!)!,
+        Nodes = Nodes?.ConvertAll(node => node?.Snapshot()!)!
+    };
 
     /// <summary>校验引用、动作、事件出口、重名标识与自动执行回路。</summary>
     /// <param name="entryId">只校验一个入口时提供标识；空值校验全部入口。</param>

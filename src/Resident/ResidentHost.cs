@@ -6,7 +6,7 @@ using GestureCore;
 
 namespace NekoCapture.Resident;
 
-/// <summary>原生消息线程只处理输入；独立协调线程负责文件、进程和界面命令。</summary>
+/// <summary>原生消息线程只处理输入；协调线程负责进程和界面命令，独立读取线程负责输入快照。</summary>
 internal sealed partial class ResidentHost : IDisposable, IChainInvoker
 {
     private readonly GestureEngine _engine;
@@ -24,7 +24,6 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
     private Process? _worker;
     private volatile bool _stopping, _paused;
     private bool _workerReady, _syncRequested, _tickActive;
-    private long _manifestTicks = -1;
     private long _workerStarted;
     private ResidentManifest _manifest = new();
     private ResidentManifest? _inputSnapshot;
@@ -64,6 +63,8 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
         _change = FindFirstChangeNotification(ResidentProtocol.DirectoryPath, false, 17);
         if (_change == new IntPtr(-1)) throw new System.ComponentModel.Win32Exception();
         _coordinator = new Thread(Coordinate) { IsBackground = true, Name = "Resident work" };
+        _inputReader = new Thread(ReadInputs) { IsBackground = true, Name = "Resident input reader" };
+        _inputReader.Start();
         _coordinator.Start();
         QueueWork(["--reload-inputs"]);
     }
@@ -143,9 +144,10 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
                     string command = args.FirstOrDefault() ?? "";
                     switch (command)
                     {
-                        case "--reload-inputs": ReloadInputs(); break;
+                        case "--reload-inputs": RequestInputRead(); StartWorker(); break;
+                        case "--inputs-read": ApplyReadResult(); break;
                         case "--update-icon": UpdateIcon(); break;
-                        case "--reload-tray": ReloadIcons(); UpdateIcon(); break;
+                        case "--reload-tray": RequestInputRead(true); UpdateIcon(); break;
                         case "--retry-ui": StartWorker(); FlushPending(); break;
                         case "--resident-error": Log(new InvalidOperationException(args.ElementAtOrDefault(1))); break;
                         case "--resident-retire": PostMessage(_window, 0x0010, IntPtr.Zero, IntPtr.Zero); break;
@@ -174,25 +176,6 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
                 catch (Exception error) { Log(error); }
             }
         }
-    }
-
-    private void ReloadInputs()
-    {
-        long stamp = File.Exists(ResidentProtocol.ManifestPath) ? File.GetLastWriteTimeUtc(ResidentProtocol.ManifestPath).Ticks : 0;
-        string settings = Path.Combine(ResidentProtocol.DirectoryPath, "settings.json");
-        if (stamp != _manifestTicks)
-        {
-            if (stamp != 0)
-            {
-                var manifest = ResidentProtocol.ReadManifest();
-                if (manifest != null) { _manifest = manifest; ReloadIcons(); _manifests.Enqueue(manifest); PostMessage(_window, 0x8002, IntPtr.Zero, IntPtr.Zero); }
-            }
-            _manifestTicks = stamp; UpdateIcon();
-        }
-        bool stale = stamp == 0 || (File.Exists(settings) && File.GetLastWriteTimeUtc(settings).Ticks != _manifest.SourceTicks);
-        if (stale && !_syncRequested) { _syncRequested = true; _pending.Enqueue(["--resident-sync"]); StartWorker(); FlushPending(); }
-        if (!stale) _syncRequested = false;
-        StartWorker();
     }
 
     private void StartWorker()
@@ -332,12 +315,16 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
     /// <inheritdoc/>
     public void Dispose()
     {
-        _stopping = true; _workReady.Set(); bool joined = _coordinator.Join(1000);
+        _stopping = true; StopInputReader(); _workReady.Set(); bool joined = _coordinator.Join(1000);
+        if (joined && _inputReader.Join(0)) _inputReadReady.Dispose();
         if (_keyboard != IntPtr.Zero) UnhookWindowsHookEx(_keyboard);
         if (_mouse != IntPtr.Zero) UnhookWindowsHookEx(_mouse);
         RemoveIcon();
-        if (_icon != IntPtr.Zero) DestroyIcon(_icon);
-        if (_pausedIcon != IntPtr.Zero) DestroyIcon(_pausedIcon);
+        if (joined)
+        {
+            if (_icon != IntPtr.Zero) DestroyIcon(_icon);
+            if (_pausedIcon != IntPtr.Zero) DestroyIcon(_pausedIcon);
+        }
         if (_change != IntPtr.Zero && _change != new IntPtr(-1)) FindCloseChangeNotification(_change);
         if (_window != IntPtr.Zero) DestroyWindow(_window);
         _worker?.Dispose(); if (joined) _workReady.Dispose();

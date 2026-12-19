@@ -1,13 +1,39 @@
+using System.Text;
+using System.Threading.Channels;
+
 namespace NekoCapture.Core;
 
 /// <summary>
-/// 轻量文件跟踪日志（开发期常开）。落点是程序目录向上五级，主程序落在 src\，
-/// SelfTest 落在 tools\，都在工作区里好找；写失败（目录只读、文件被占）静默忽略，绝不影响功能。
+/// 诊断日志优先使用指定路径，开发构建默认写入工作区。后台按序追加，写入失败或队列已满时允许丢弃。
 /// </summary>
 public static class Trace
 {
     /// <summary>跟踪日志落点；程序不是从仓库里的构建输出运行时为 null，那时一个字都不写。</summary>
     static readonly string? Path = ResolveFromEnv() ?? Resolve();
+    static readonly LogWriter? Writer = CreateWriter();
+
+    static LogWriter? CreateWriter()
+    {
+        if (Path is not { } file) return null;
+        var writer = new LogWriter(batch => AppendBatch(file, batch));
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try { writer.Complete(TimeSpan.FromMilliseconds(250)); }
+            catch { }
+        };
+        return writer;
+    }
+
+    static void AppendBatch(string file, string batch)
+    {
+        try { System.IO.File.AppendAllText(file, batch); }
+        catch (System.IO.IOException error) when ((error.HResult & 0xffff) is 32 or 33)
+        {
+            // 另一个进程可能也在追加，短暂等待一次后重试仍由后台任务完成。
+            Thread.Sleep(10);
+            System.IO.File.AppendAllText(file, batch);
+        }
+    }
 
     /// <summary>环境变量 <c>NC_TRACE_FILE</c> 给出的日志路径（诊断用）；没设或目录为空时为 null。</summary>
     /// <returns>可写的日志路径，或 null。</returns>
@@ -40,12 +66,54 @@ public static class Trace
     /// <param name="msg">日志正文；时间戳与换行由本方法负责，调用方不必自带。</param>
     public static void Log(string msg)
     {
-        var file = Path;
-        if (file == null) return;
-        try
+        Writer?.Enqueue(msg);
+    }
+
+    /// <summary>在后台按入队顺序批量写日志，积压达到上限时允许丢弃新日志。</summary>
+    internal sealed class LogWriter
+    {
+        const int Capacity = 512;
+        const int BatchSize = 64;
+        readonly Channel<(DateTime Time, string Message)> _queue = Channel.CreateBounded<(DateTime, string)>(
+            new BoundedChannelOptions(Capacity)
+            {
+                FullMode = BoundedChannelFullMode.Wait,
+                SingleReader = true,
+                AllowSynchronousContinuations = false
+            });
+        readonly Task _worker;
+
+        /// <summary>创建一个后台写入任务。</summary>
+        /// <param name="write">追加一批已格式化日志的操作，仅由后台任务调用。</param>
+        internal LogWriter(Action<string> write)
         {
-            System.IO.File.AppendAllText(file, $"[{DateTime.Now:HH:mm:ss.fff}] {msg}\n");
+            _worker = Task.Run(() => DrainAsync(write));
         }
-        catch { }
+
+        /// <summary>记录调用时间并尝试入队，不等待后台文件操作。</summary>
+        /// <param name="message">日志正文。</param>
+        /// <returns>成功入队时为 true，队列已满或关闭时为 false。</returns>
+        internal bool Enqueue(string message) => _queue.Writer.TryWrite((DateTime.Now, message));
+
+        /// <summary>关闭队列并限时等待已有日志写完。</summary>
+        /// <param name="timeout">最多等待的时间。</param>
+        /// <returns>后台任务已结束时为 true。</returns>
+        internal bool Complete(TimeSpan timeout)
+        {
+            _queue.Writer.TryComplete();
+            return _worker.Wait(timeout);
+        }
+
+        async Task DrainAsync(Action<string> write)
+        {
+            while (await _queue.Reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                var batch = new StringBuilder();
+                for (int i = 0; i < BatchSize && _queue.Reader.TryRead(out var item); i++)
+                    batch.Append($"[{item.Time:HH:mm:ss.fff}] ").Append(item.Message).Append('\n');
+                try { write(batch.ToString()); }
+                catch { }
+            }
+        }
     }
 }

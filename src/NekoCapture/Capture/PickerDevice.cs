@@ -6,19 +6,22 @@ namespace NekoCapture.Capture;
 /// <summary>为选区保留一套显示器捕获项和 D3D11 设备。取帧期间独占，不缓存会话、纹理或画面。</summary>
 internal sealed class PickerDevice : IDisposable
 {
-    private sealed record Target(MonitorInfo Monitor, IntPtr Handle, GraphicsCaptureItem Item, IntPtr Device);
+    private sealed record Target(MonitorInfo Monitor, IntPtr Handle, GraphicsCaptureItem Item, DesktopSnapshot.SnapshotDevice Device);
 
     private readonly object _gate = new();
     private Target? _ready;
-    private bool _disposed, _used, _warming;
+    private bool _disposed, _warming;
+
+    /// <summary>仅用于整屏定格的空白像素。</summary>
+    internal PickerBuffers Buffers { get; } = new();
 
     private static Target Create(MonitorInfo monitor, IntPtr handle)
     {
         var item = WgcNative.CreateItemForMonitor(handle);
-        return new(monitor, handle, item, WgcNative.CreateDirect3DDeviceForDisplay(handle, out _));
+        return new(monitor, handle, item, new DesktopSnapshot.SnapshotDevice(handle));
     }
 
-    /// <summary>在后台准备 HDR 捕获项与设备。空闲整理时替换用过的设备，释放驱动暂存区。</summary>
+    /// <summary>在后台准备空白像素、HDR 捕获项与设备，不启动捕获会话。</summary>
     /// <param name="monitor">下次选区预计使用的显示器。</param>
     internal void Warm(MonitorInfo monitor)
     {
@@ -32,10 +35,12 @@ internal sealed class PickerDevice : IDisposable
             try
             {
                 var handle = monitor.ResolveHMonitor();
-                bool hdr = DisplayHdr.GetSdrWhiteScale(monitor.DeviceName) != null;
+                float? white = DisplayHdr.GetSdrWhiteScale(monitor.DeviceName);
+                Buffers.Prepare(monitor.Bounds.W, monitor.Bounds.H, white.HasValue);
+                if (white.HasValue) DesktopSnapshot.PrepareOpaqueTable(1f / white.Value);
                 lock (_gate)
-                    if (_disposed || (hdr && !_used && _ready?.Monitor == monitor && _ready.Handle == handle)) return;
-                Store(hdr ? Create(monitor, handle) : null, used: false);
+                    if (_disposed || (white.HasValue && _ready?.Monitor == monitor && _ready.Handle == handle)) return;
+                Store(white.HasValue ? Create(monitor, handle) : null);
             }
             catch (Exception error) { Core.Trace.Log("picker device warmup: " + error.Message); }
             finally { lock (_gate) _warming = false; }
@@ -74,29 +79,28 @@ internal sealed class PickerDevice : IDisposable
             try
             {
                 frame = DesktopSnapshot.ReadScRgbFrame(target.Item, target.Device, white, preserveAlpha: false,
-                    expected: monitor.Bounds);
+                    expected: monitor.Bounds, buffers: Buffers);
             }
             catch
             {
-                Marshal.Release(target.Device);
+                target.Device.Dispose();
                 throw;
             }
-            Store(target, used: true);
+            Store(target);
             return frame;
         }
     }
 
-    private void Store(Target? target, bool used)
+    private void Store(Target? target)
     {
         lock (_gate)
         {
             if (!_disposed)
             {
-                _used = used;
                 (_ready, target) = (target, _ready);
             }
         }
-        if (target != null) Marshal.Release(target.Device);
+        target?.Device.Dispose();
     }
 
     /// <inheritdoc/>
@@ -109,6 +113,6 @@ internal sealed class PickerDevice : IDisposable
             target = _ready;
             _ready = null;
         }
-        if (target != null) Marshal.Release(target.Device);
+        target?.Device.Dispose();
     }
 }

@@ -9,8 +9,11 @@ internal static partial class DesktopSnapshot
     private const int ScRgbParallelPixels = 1 << 20;
     private static OpaqueScRgbTable? _lastOpaqueScRgbTable;
 
-    private static void ReadOpaqueScRgb(IntPtr data, int stride, int width, int height, float exposure,
-        short[] rgba, byte[] bgra)
+    /// <summary>为预期的 HDR 显示器准备转换表，取帧时仍核对实际曝光。</summary>
+    /// <param name="exposure">当前参考白的倒数。</param>
+    internal static void PrepareOpaqueTable(float exposure) => GetOpaqueTable(exposure);
+
+    private static OpaqueScRgbTable GetOpaqueTable(float exposure)
     {
         var table = Volatile.Read(ref _lastOpaqueScRgbTable);
         if (table == null || table.Exposure != exposure)
@@ -19,6 +22,13 @@ internal static partial class DesktopSnapshot
             Volatile.Write(ref _lastOpaqueScRgbTable, table);
         }
 
+        return table;
+    }
+
+    private static void ReadOpaqueScRgb(IntPtr data, int stride, int width, int height, float exposure,
+        short[] rgba, byte[] bgra)
+    {
+        var table = GetOpaqueTable(exposure);
         int rowLength = width * 4;
         bool boost = Core.HotkeyPriority.Active;
         void ReadRows(int begin, int end)
