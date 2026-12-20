@@ -13,7 +13,7 @@ internal static class ClipboardWorker
 {
     private const int ClipboardCannotOpen = unchecked((int)0x800401D0);
 
-    /// <summary>在 STA 启动线程读取单次请求并写回结果。</summary>
+    /// <summary>在 STA 启动线程逐次处理请求并写回结果。</summary>
     /// <param name="parentId">启动本进程的主体进程标识。</param>
     /// <returns>协议完成时为零，负载或系统调用异常时为一。</returns>
     internal static int Run(int parentId)
@@ -27,34 +27,22 @@ internal static class ClipboardWorker
             parent.Exited += (_, _) => Environment.Exit(1);
             parent.EnableRaisingEvents = true;
             if (parent.HasExited) return 1;
+            using var reclaim = new System.Threading.Timer(_ =>
+            {
+                if (GC.GetTotalMemory(false) >= 16L << 20)
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+            });
             output.Write(ClipboardWire.Ok);
             output.Flush();
-            stage = "request";
-            if (input.ReadInt32() != ClipboardWire.Magic) throw new InvalidDataException("Invalid clipboard request");
-            byte operation = input.ReadByte();
-            if (operation == ClipboardWire.ReadImage)
+            while (true)
             {
-                stage = "read image";
-                var frame = BgraImage.FromSource(Clipboard.GetImage());
-                output.Write(ClipboardWire.Ok);
-                output.Write(frame != null);
-                if (frame != null) ClipboardWire.WriteFrame(output, frame);
+                stage = "request";
+                if (!ClipboardWire.TryReadRequest(input)) return 0;
+                reclaim.Change(Timeout.Infinite, Timeout.Infinite);
+                RunRequest(input, output, parent, value => stage = value);
+                // 大图、PNG 与 GIF 的临时对象在一段安静期后回收，连续复制时不给每次请求增加 GC。
+                if (GC.GetTotalMemory(false) >= 16L << 20) reclaim.Change(15000, Timeout.Infinite);
             }
-            else
-            {
-                stage = "prepare data";
-                var publish = Prepare(operation, input);
-                output.Write(ClipboardWire.Ok);
-                output.Flush();
-                stage = "await commit";
-                if (input.ReadByte() != ClipboardWire.Commit) throw new InvalidDataException("Invalid clipboard commit");
-                if (parent.HasExited) return 1;
-
-                publish(value => stage = value);
-                output.Write(ClipboardWire.Ok);
-            }
-            output.Flush();
-            return 0;
         }
         catch (Exception error)
         {
@@ -71,6 +59,52 @@ internal static class ClipboardWorker
         }
     }
 
+    static void RunRequest(BinaryReader input, BinaryWriter output, Process parent, Action<string> stage)
+    {
+        byte operation = input.ReadByte();
+        if (operation == ClipboardWire.ReadImage)
+        {
+            stage("read image");
+            var frame = BgraImage.FromSource(Clipboard.GetImage());
+            output.Write(ClipboardWire.Ok);
+            output.Write(frame != null);
+            if (frame != null) ClipboardWire.WriteFrame(output, frame);
+        }
+        else
+        {
+            stage("prepare data");
+            if (operation == ClipboardWire.Image)
+            {
+                bool alpha = input.ReadBoolean();
+                var (dib, png) = alpha
+                    ? ClipboardImage.Prepare(ClipboardWire.ReadFrame(input), true)
+                    : (ClipboardImage.ReadDib(input), null);
+                using (dib)
+                {
+                    AwaitCommit(input, output, parent, stage);
+                    ClipboardImage.Publish(dib, png, stage);
+                }
+            }
+            else
+            {
+                var publish = Prepare(operation, input);
+                AwaitCommit(input, output, parent, stage);
+                publish(stage);
+            }
+            output.Write(ClipboardWire.Ok);
+        }
+        output.Flush();
+    }
+
+    static void AwaitCommit(BinaryReader input, BinaryWriter output, Process parent, Action<string> stage)
+    {
+        output.Write(ClipboardWire.Ok);
+        output.Flush();
+        stage("await commit");
+        if (input.ReadByte() != ClipboardWire.Commit) throw new InvalidDataException("Invalid clipboard commit");
+        if (parent.HasExited) throw new InvalidOperationException("Clipboard parent exited");
+    }
+
     /// <summary>剪贴板暂时无法打开时再尝试一次当前操作。</summary>
     /// <param name="action">只执行同一个剪贴板访问阶段的操作。</param>
     internal static void RetryBusy(Action action)
@@ -85,13 +119,17 @@ internal static class ClipboardWorker
 
     static Action<Action<string>> Prepare(byte operation, BinaryReader input)
     {
-        if (operation == ClipboardWire.Image)
+        if (operation == ClipboardWire.Probe)
         {
-            bool alpha = input.ReadBoolean();
-            var (dib, png) = ClipboardImage.Encode(ClipboardWire.ReadFrame(input), alpha);
-            return stage => ClipboardImage.Publish(dib, png, stage);
+            // 提前初始化像素管道和 DIB 分配路径，释放测试句柄后仅确认握手。
+            using var buffer = new MemoryStream();
+            using var writer = new BinaryWriter(buffer);
+            ClipboardWire.WriteFrame(writer, new CapturedFrame { W = 1, H = 1, Bgra = [0, 0, 0, 255] });
+            buffer.Position = 0;
+            using var reader = new BinaryReader(buffer);
+            using var dib = ClipboardImage.ReadDib(reader);
+            return _ => { };
         }
-
         var data = PrepareOleData(operation, input);
         return stage =>
         {

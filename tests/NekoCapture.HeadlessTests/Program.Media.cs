@@ -292,6 +292,8 @@ static partial class Program
             TestClipboardWorkerWithoutCommit(ClipboardWire.RecordingFile, writer => writer.Write(path));
         }
         TestClipboardBusyRetry();
+        TestClipboardDibPipe();
+        TestClipboardBrokerReuse();
         TestClipboardWorkerWithoutCommit(ClipboardWire.Text, writer => writer.Write("Synthetic clipboard request"));
         TestClipboardWorkerWithoutCommit(ClipboardWire.Image, writer =>
         {
@@ -314,6 +316,94 @@ static partial class Program
         var (plainDib, plainPng) = ClipboardImage.Encode(pixels, includePng: false);
         Require(plainPng == null && plainDib.AsSpan(40).SequenceEqual(new byte[] { 0, 0, 0, 0, 10, 20, 30, 255 }),
             "Plain clipboard bitmaps must keep the original pixels in bottom-up order.");
+        var rows = new CapturedFrame { W = 2, H = 3, Bgra = Enumerable.Range(0, 24).Select(i => (byte)i).ToArray() };
+        var (rowDib, rowPng) = ClipboardImage.Encode(rows, includePng: false);
+        Require(rowPng == null && rowDib.AsSpan(40).SequenceEqual(rows.Bgra.AsSpan(16, 8).ToArray()
+            .Concat(rows.Bgra.AsSpan(8, 8).ToArray()).Concat(rows.Bgra.AsSpan(0, 8).ToArray()).ToArray()),
+            "Native DIB memory must preserve each complete row while reversing the row order.");
+
+        bytes.SetLength(0);
+        bytes.Position = 0;
+        writer.Write(int.MaxValue);
+        writer.Write(int.MaxValue);
+        writer.Write(0d);
+        writer.Write(4);
+        bytes.Position = 0;
+        try
+        {
+            ClipboardWire.ReadFrame(reader);
+            throw new InvalidOperationException("Malformed clipboard dimensions must be rejected.");
+        }
+        catch (InvalidDataException) { }
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "GlobalLock")]
+    static extern IntPtr LockClipboardBlock(ClipboardImage.ClipboardMemory memory);
+
+    [DllImport("kernel32.dll", EntryPoint = "GlobalUnlock")]
+    static extern bool UnlockClipboardBlock(ClipboardImage.ClipboardMemory memory);
+
+    static void TestClipboardDibPipe()
+    {
+        var frame = Frame(457, 349, 0, 255);
+        new Random(931).NextBytes(frame.Bgra);
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        ClipboardWire.WriteFrame(writer, frame);
+        writer.Write(0x12345678);
+        stream.Position = 0;
+        using var reader = new BinaryReader(stream);
+        using var memory = ClipboardImage.ReadDib(reader);
+        var bytes = new byte[40 + frame.Bgra.Length];
+        var pointer = LockClipboardBlock(memory);
+        Require(pointer != IntPtr.Zero, "无法读取预提交的 DIB。");
+        try { Marshal.Copy(pointer, bytes, 0, bytes.Length); }
+        finally { UnlockClipboardBlock(memory); }
+        Require(bytes.SequenceEqual(ClipboardImage.Encode(frame, false).Dib) && reader.ReadInt32() == 0x12345678,
+            "跨块读取的倒序 DIB 应逐字节一致，不能多读后续协议数据。");
+        stream.SetLength(stream.Length - 5);
+        stream.Position = 0;
+        try
+        {
+            using var incomplete = ClipboardImage.ReadDib(reader);
+            throw new InvalidOperationException("缺少像素时不能提交 DIB。");
+        }
+        catch (EndOfStreamException) { }
+    }
+
+    static void TestClipboardBrokerReuse()
+    {
+        ClipboardBroker.WarmUp();
+        var sequence = Task.Run(async () =>
+        {
+            using var cancellation = new CancellationTokenSource();
+            Require(await ClipboardBroker.WriteAsync(ClipboardWire.Probe, _ => { }, cancellation.Token),
+                "Preheated worker must acknowledge the first request.");
+            int? workerId = ClipboardBroker.WorkerId;
+            Require(workerId.HasValue && await ClipboardBroker.WriteAsync(ClipboardWire.Probe, _ => { }, cancellation.Token)
+                && ClipboardBroker.WorkerId == workerId,
+                "The same worker must continue accepting requests.");
+            var batch = Enumerable.Range(0, 12).Select(_ =>
+                ClipboardBroker.WriteAsync(ClipboardWire.Probe, _ => { }, CancellationToken.None));
+            Require((await Task.WhenAll(batch)).All(success => success) && ClipboardBroker.WorkerId == workerId,
+                "并行请求应串行通过同一个已就绪的进程，不能串用确认消息。");
+            using (var worker = Process.GetProcessById(workerId!.Value))
+            {
+                worker.Kill();
+                await worker.WaitForExitAsync();
+            }
+            Require(await ClipboardBroker.WriteAsync(ClipboardWire.Probe, _ => { }, cancellation.Token)
+                    && ClipboardBroker.WorkerId != workerId,
+                "空闲进程退出后，下次请求应自动重新启动。");
+            Require(!await ClipboardBroker.WriteAsync(ClipboardWire.Text, _ => cancellation.Cancel(), cancellation.Token),
+                "A cancelled write must fail without authorization.");
+            Require(ClipboardBroker.WorkerId == null, "Cancellation must discard the prepared worker.");
+            Require(!await ClipboardBroker.WriteAsync(byte.MaxValue, _ => { }, CancellationToken.None),
+                "An invalid operation must fail before authorization.");
+            Require(await ClipboardBroker.WriteAsync(ClipboardWire.Probe, _ => { }, CancellationToken.None),
+                "A new worker must recover after cancellation and protocol failure.");
+        });
+        sequence.WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
     }
 
     static void TestClipboardBusyRetry()

@@ -7,7 +7,7 @@ using Trace = NekoCapture.Core.Trace;
 
 namespace NekoCapture.Encoding;
 
-/// <summary>串行调度短生命周期的 STA 剪贴板进程，超时终止进程以阻止迟到写入。</summary>
+/// <summary>串行调度可复用的 STA 剪贴板进程，超时终止进程以阻止迟到写入。</summary>
 internal static class ClipboardBroker
 {
     static readonly SemaphoreSlim Queue = new(1, 1);
@@ -16,13 +16,53 @@ internal static class ClipboardBroker
     static readonly TimeSpan PreparationTimeout = TimeSpan.FromSeconds(20);
     static readonly CancellationTokenSource Shutdown = new();
     static readonly object LogLock = new();
+    static readonly object WorkerLock = new();
+    static Process? _worker;
+    static bool _ready;
     static Process? _uncleanWorker;
+
+    /// <summary>当前已启动的工作进程标识，供诊断及协议复用验证。</summary>
+    internal static int? WorkerId
+    {
+        get
+        {
+            lock (WorkerLock) return _worker?.Id;
+        }
+    }
+
+    /// <summary>空队列才预热。握手走正常读写路径，既不传递截图也不访问系统剪贴板。</summary>
+    internal static void WarmUp()
+    {
+        _ = Task.Run(async () =>
+        {
+            if (Shutdown.IsCancellationRequested || !Queue.Wait(0)) return;
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Shutdown.Token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(2));
+                await RunWorkerAsync(ClipboardWire.Probe, _ => { }, deadline.Token).ConfigureAwait(false);
+            }
+            catch (Exception error) { Trace.Log($"clipboard warmup cleanup: {error.GetType().Name}"); }
+            finally { Queue.Release(); }
+        });
+    }
+
+    /// <summary>取消队列和当前请求并终止工作进程。</summary>
+    internal static void Stop()
+    {
+        Shutdown.Cancel();
+        lock (WorkerLock)
+        {
+            try { if (_worker is { HasExited: false } worker) worker.Kill(); }
+            catch (Exception error) { Trace.Log($"clipboard shutdown: {error.GetType().Name}"); }
+        }
+    }
 
     static ClipboardBroker()
     {
         if (System.Windows.Application.Current is { } application)
         {
-            void Subscribe() => application.Exit += (_, _) => Shutdown.Cancel();
+            void Subscribe() => application.Exit += (_, _) => Stop();
             if (application.Dispatcher.CheckAccess()) Subscribe();
             else application.Dispatcher.BeginInvoke(new Action(Subscribe));
         }
@@ -35,7 +75,10 @@ internal static class ClipboardBroker
     /// <returns>数据是否完整写入并持久化到系统剪贴板。</returns>
     internal static async Task<bool> WriteAsync(byte operation, Action<BinaryWriter> write, CancellationToken cancellation)
     {
+        long started = Stopwatch.GetTimestamp();
         var result = await ExchangeAsync(operation, write, cancellation).ConfigureAwait(false);
+        if (result.Success)
+            Trace.Log($"clipboard operation={operation} completed dt={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F1}ms");
         return result.Success;
     }
 
@@ -63,12 +106,6 @@ internal static class ClipboardBroker
             }
             try
             {
-                if (_uncleanWorker is { } worker)
-                {
-                    if (!worker.HasExited) return (false, null);
-                    worker.Dispose();
-                    _uncleanWorker = null;
-                }
                 return await Task.Run(() => RunWorkerAsync(operation, write, token), token).ConfigureAwait(false);
             }
             finally { Queue.Release(); }
@@ -84,24 +121,17 @@ internal static class ClipboardBroker
     static async Task<(bool Success, CapturedFrame? Frame)> RunWorkerAsync(byte operation,
         Action<BinaryWriter> write, CancellationToken cancellation)
     {
-        string executable = Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe");
-        var start = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true,
-        };
-        start.ArgumentList.Add(ClipboardWire.Argument);
-        start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var process = Process.Start(start) ?? throw new InvalidOperationException("Clipboard worker did not start");
+        Process? process = null;
         string stage = "startup";
         string? failure = null;
         bool cancelled = false;
         bool completed = false;
         try
         {
+            process = await GetWorkerAsync(cancellation).ConfigureAwait(false);
             var writer = new BinaryWriter(process.StandardInput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
-            var reader = new BinaryReader(process.StandardOutput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
-            await RunStage(() => ReadCheckpoint(reader), StartupTimeout, cancellation).ConfigureAwait(false);
+            using var reader = new BinaryReader(process.StandardOutput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
+
             stage = operation == ClipboardWire.ReadImage ? "read image" : "prepare data";
             CapturedFrame? frame = null;
             await RunStage(() =>
@@ -140,36 +170,82 @@ internal static class ClipboardBroker
         catch (Exception error)
         {
             string reason = error is InvalidDataException ? error.Message : $"{error.GetType().Name} (0x{error.HResult:X8})";
-            string exit = process.HasExited ? $", worker exit={process.ExitCode}" : "";
+            string exit = process is { HasExited: true } ? $", worker exit={process.ExitCode}" : "";
             failure = $"{stage}: {reason}{exit}";
             return (false, null);
         }
         finally
         {
-            try
-            {
-                if (completed && !process.HasExited)
-                {
-                    try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
-                    catch (TimeoutException) { }
-                }
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-                }
-            }
-            catch (Exception error)
-            {
-                if (!process.HasExited) _uncleanWorker = process;
-                string cleanup = $"worker cleanup: {error.GetType().Name} (0x{error.HResult:X8})";
-                failure = failure is null ? cleanup : $"{failure}, {cleanup}";
-            }
-            try { process.StandardInput.Close(); } catch { }
-            try { process.StandardOutput.Close(); } catch { }
-            if (!ReferenceEquals(_uncleanWorker, process)) process.Dispose();
-            if (failure != null) LogFailure(operation, failure);
+            if (!completed) await CleanupWorkerAsync().ConfigureAwait(false);
+            if (failure != null && operation == ClipboardWire.Probe) Trace.Log($"clipboard warmup: {failure}");
+            else if (failure != null) LogFailure(operation, failure);
             else if (cancelled) Trace.Log($"clipboard operation={operation}: {stage} cancelled");
+        }
+    }
+
+    static async Task<Process> GetWorkerAsync(CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (_uncleanWorker is { } unclean)
+        {
+            if (!unclean.HasExited) throw new InvalidOperationException("Previous clipboard worker is still running");
+            unclean.Dispose();
+            _uncleanWorker = null;
+        }
+        if (_worker is { HasExited: false } active && _ready) return active;
+        await CleanupWorkerAsync().ConfigureAwait(false);
+        if (_uncleanWorker != null) throw new InvalidOperationException("Previous clipboard worker is still running");
+        string executable = Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe");
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+        };
+        start.ArgumentList.Add(ClipboardWire.Argument);
+        start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var process = Process.Start(start) ?? throw new InvalidOperationException("Clipboard worker did not start");
+        lock (WorkerLock)
+        {
+            _worker = process;
+            cancellation.ThrowIfCancellationRequested();
+        }
+        using var reader = new BinaryReader(process.StandardOutput.BaseStream, System.Text.Encoding.UTF8, leaveOpen: true);
+        await RunStage(() => ReadCheckpoint(reader), StartupTimeout, cancellation).ConfigureAwait(false);
+        _ready = true;
+        return process;
+    }
+
+    static async Task CleanupWorkerAsync()
+    {
+        Process? process;
+        lock (WorkerLock)
+        {
+            process = _worker;
+            _ready = false;
+        }
+        if (process == null) return;
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill();
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error)
+        {
+            if (!process.HasExited) _uncleanWorker = process;
+            Trace.Log($"clipboard worker cleanup: {error.GetType().Name}");
+        }
+        finally
+        {
+            lock (WorkerLock)
+            {
+                _worker = null;
+                try { process.StandardInput.Close(); } catch { }
+                try { process.StandardOutput.Close(); } catch { }
+                if (!ReferenceEquals(_uncleanWorker, process)) process.Dispose();
+            }
         }
     }
 

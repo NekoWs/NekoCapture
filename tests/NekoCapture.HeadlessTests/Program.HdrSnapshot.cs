@@ -55,6 +55,12 @@ static partial class Program
 
     static void CheckPickerBuffers()
     {
+        Require(PickerWarmth.CanRefresh(1500UL << 20, 83, false)
+            && !PickerWarmth.CanRefresh(1500UL << 20, 83, true)
+            && !PickerWarmth.CanRefresh(900UL << 20, 40, false)
+            && !PickerWarmth.CanRefresh(5000UL << 20, 94, false)
+            && PickerWarmth.CanRefresh(3000UL << 20, 70, true),
+            "内存紧张时应暂停预热，恢复时需要额外余量。");
         var buffers = new PickerBuffers();
         buffers.Prepare(320, 200, hdr: false);
         Require(buffers.Take(200, 320, hdr: false) == null, "旋转屏幕后不能沿用预热尺寸。");
@@ -64,13 +70,23 @@ static partial class Program
         var sdr = buffers.Take(320, 200, hdr: false);
         Require(sdr is { Hdr: null, Bgra.Length: 256000 } && sdr.Bgra.All(b => b == 0), "预热应只创建空白像素。");
         buffers.Prepare(320, 200, hdr: true);
+        buffers.RefreshPages();
         var frames = new CapturedFrame?[8];
         Parallel.For(0, frames.Length, i => frames[i] = buffers.Take(320, 200, hdr: true));
         var frame = frames.Single(f => f != null)!;
         Require(frame.Hdr?.Rgba.Length == frame.Bgra.Length, "仅一个请求能领取同尺寸的 HDR 与 BGRA 缓冲。");
         frame.Bgra[0] = 42;
+        frame.Bgra[3] = 255;
         frame.Hdr!.Rgba[0] = 77;
+        var source = BgraImage.ToPickerSource(frame);
+        var pixel = new byte[4];
+        source.CopyPixels(new System.Windows.Int32Rect(0, 0, 1, 1), pixel, 4, 0);
+        Require(source.IsFrozen && source.Format == System.Windows.Media.PixelFormats.Pbgra32
+            && pixel.SequenceEqual(new byte[] { 42, 0, 0, 255 })
+            && BgraImage.ToPickerSource(sdr!).Format == System.Windows.Media.PixelFormats.Bgra32,
+            "只有不透明 HDR 桌面走预乘格式，原色与 GDI 像素格式保持不变。");
         buffers.Prepare(320, 200, hdr: true);
+        buffers.RefreshPages();
         var next = buffers.Take(320, 200, hdr: true)!;
         Require(frame.Bgra[0] == 42 && frame.Hdr.Rgba[0] == 77 && next.Bgra[0] == 0 && next.Hdr?.Rgba[0] == 0,
             "准备下一次选区不得改写已交付的像素。");

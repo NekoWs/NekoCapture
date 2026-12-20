@@ -18,7 +18,7 @@ public sealed partial class CaptureController
 
     /// <summary>当前无捕获、编辑或待完成的行为，允许常驻宿主收起界面进程。</summary>
     internal bool CanSuspend => !_disposed && State == Phase.Idle && !_scrollStarting && !_scrollFinishing
-        && _scrollBar == null && _delayWindow == null && !_delayFiring && (_chainTask == null || _chainTask.IsCompleted)
+        && _scrollBar == null && _delayWindow == null && !_delayFiring && _chainTask is not { IsCompleted: false }
         && (_nextCapture?.CanSuspend ?? true);
 
     /// <summary>空闲时保留录制租约。关闭加速后按已发布的元数据释放静图，无需重读会话文件。</summary>

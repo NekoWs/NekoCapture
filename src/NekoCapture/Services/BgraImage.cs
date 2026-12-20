@@ -8,6 +8,17 @@ namespace NekoCapture.Services;
 /// <summary>BGRA 帧与 WPF BitmapSource 互转 + PNG 编码。</summary>
 public static partial class BgraImage
 {
+    /// <summary>HDR 整屏定格的 alpha 恒为 255，直接使用 WPF 的预乘格式，省去合成前再转一次整屏。</summary>
+    /// <param name="frame">不透明的 HDR 桌面快照或 GDI 桌面帧。</param>
+    /// <returns>可跨线程用于选区背景的冻结位图。</returns>
+    internal static BitmapSource ToPickerSource(CapturedFrame frame)
+    {
+        if (frame.Hdr == null) return ToSource(frame);
+        var source = BitmapSource.Create(frame.W, frame.H, 96, 96, PixelFormats.Pbgra32, null, frame.Bgra, frame.W * 4);
+        source.Freeze();
+        return source;
+    }
+
     /// <summary>
     /// BGRA 帧 → WPF <see cref="BitmapSource"/>：Bgra32、96×96 DPI、行距 <c>W*4</c>（无 padding），返回已 Freeze 的对象。
     /// </summary>

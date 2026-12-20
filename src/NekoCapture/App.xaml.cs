@@ -321,9 +321,9 @@ public partial class App : Application
             }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
 
-        // 第一次选区冷启动要初始化 WPF 全屏合成、字体与大图纹理，实测多付一百多毫秒。
-        // 所有启动命令都处理完、界面空闲后再预热：正常按热键时只付抓屏与复用窗口，
-        // 首次与后续都能控制在 100ms 内；带会打开窗口的启动参数时跳过，避免拖慢它们。
+        // 有窗口请求时先完成首屏。后台握手不读取或改写剪贴板。
+        _ = Dispatcher.BeginInvoke(Encoding.ClipboardBroker.WarmUp,
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         if (!e.Args.Any(a => LaunchWindows.Contains(a, StringComparer.OrdinalIgnoreCase)))
             _ = Dispatcher.BeginInvoke(() => Services.AppHost.Current.Controller.WarmPicker(),
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);

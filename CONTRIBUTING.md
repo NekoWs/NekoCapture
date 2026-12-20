@@ -29,7 +29,7 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 | 进程启动、原生常驻和命令转发 | [App.xaml.cs](src/NekoCapture/App.xaml.cs)、[ResidentBridge.cs](src/NekoCapture/Services/ResidentBridge.cs)、[ResidentHost.cs](src/Resident/ResidentHost.cs) |
 | 组合键与触发时序 | [GestureEngine.cs](src/GestureCore/GestureEngine.cs)、[GestureService.cs](src/NekoCapture/Services/GestureService.cs)、[TriggerExecution.cs](src/NekoCapture/Services/TriggerExecution.cs) |
 | 动作目录、事件、预设与参数覆盖 | [GestureActions.cs](src/NekoCapture/Core/GestureActions.cs)、[BehaviorRunner.cs](src/NekoCapture/Core/BehaviorRunner.cs)、[BehaviorPresets.cs](src/NekoCapture/Core/BehaviorPresets.cs)、[BehaviorParameters.cs](src/NekoCapture/Core/BehaviorParameters.cs) |
-| 会话选择、选区预热和录制 | [CaptureController.Sessions.cs](src/NekoCapture/Capture/CaptureController.Sessions.cs)、[CaptureController.Warmup.cs](src/NekoCapture/Capture/CaptureController.Warmup.cs)、[CaptureController.Recording.cs](src/NekoCapture/Capture/CaptureController.Recording.cs) |
+| 会话选择、选区预热和录制 | [CaptureController.Sessions.cs](src/NekoCapture/Capture/CaptureController.Sessions.cs)、[CaptureController.Warmup.cs](src/NekoCapture/Capture/CaptureController.Warmup.cs)、[PickerWarmth.cs](src/NekoCapture/Capture/PickerWarmth.cs)、[CaptureController.Recording.cs](src/NekoCapture/Capture/CaptureController.Recording.cs) |
 | 控件吸附和边框裁切 | [RegionPickerWindow.Input.cs](src/NekoCapture/Overlays/RegionPickerWindow.Input.cs)、[CaptureController.Chain.cs](src/NekoCapture/Capture/CaptureController.Chain.cs)、[ControlBorderCrop.cs](src/NekoCapture/Capture/ControlBorderCrop.cs) |
 | 帧仓、合成和导出 | [FrameSpool.cs](src/NekoCapture/Capture/FrameSpool.cs)、[BakedFrameList.cs](src/NekoCapture/Capture/BakedFrameList.cs)、[EditorWindow.Encode.cs](src/NekoCapture/Overlays/EditorWindow.Encode.cs)、[编码模块](src/NekoCapture/Encoding) |
 | 设置页、文案、主题与控件 | [设置目录](src/NekoCapture/Overlays/SettingsWindow.Navigation.Catalog.cs)、[双语文案](src/NekoCapture/Core/Strings)、[Theme.cs](src/NekoCapture/Core/Theme.cs)、[Fluent.Ui.cs](src/NekoCapture/Core/Fluent.Ui.cs) |
@@ -41,7 +41,9 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 
 - `BehaviorRunner` 等待动作和事件子列表完成后继续同级列表。只选区会保存范围，选区模式决定整条截图或录制分支。停止、保存、复制等动作按实际结果选择出口。
 - 并行录制各自拥有后端与面板。再次触发同一入口或松开配对的长按组合键时，定位所属会话。通用停止入口选择最近启动的活动会话。编辑器与导出各自持有帧租约。
-- 启动预热准备隐藏选区窗和布局。快捷键加速开启时保留工作集，在后台准备一份空白定格缓冲和可复用的 HDR 设备。只有真实选区请求才创建捕获会话、取帧和显示窗口。输入钩子只匹配和投递，常驻配置读取与快捷键转发分别执行。
+- 启动时准备隐藏选区窗和布局。开启快捷键加速后，后台准备一份空白定格缓冲和可复用的 HDR 设备。空闲且内存充足时检查缓冲和程序映像的驻留情况，工作集由系统调度。只有真实选区请求才创建捕获会话、取帧和显示窗口。输入钩子只匹配和投递，常驻配置读取与快捷键转发分别执行。
+- 选区窗可在取帧时重置隐藏布局，取得本次画面后再开始交互。仅当下一步从本次定格帧直接裁切完整选区时，跳过遮罩退出等待。
+- 剪贴板读写串行复用独立 STA 进程。预热只用合成像素，不访问系统剪贴板。普通截图分块写入 CF_DIB，窗口截图保留透明 PNG 和白底位图。每次发布都要单独授权，失败后丢弃工作进程，禁止自动重放写入。
 - 空闲时仅保存有变化的最近产物。写入使用独立录制租约，成功后按保存时的代次登记。加速开启时保留最近截图，关闭后按已保存的路径惰性加载。诊断日志由有界队列后台写入。
 - 配置结构、行为图和帧仓各自有版本。改结构时沿 `AppSettings`、`ConfigUpgrade` 或对应的读写端核对兼容性。设置默认位于 `%APPDATA%\NekoCapture\settings.json`，测试使用 `NC_SETTINGS_DIR` 指向隔离目录。
 - 业务控件使用 `Fluent.Ui` 或现有公共工厂。键位录入集中在「触发」，文案集中在 `Core/Strings`，调用方通过 `K.<界面>.<名字>` 取词。设置与编辑器的 SVG 图标集中在 [图标源](assets/interface-icons.svg)，用 `Fluent.Vector` 接入主题。其他界面的 Segoe Fluent Icons PUA 字形用 GlyphProbe 核对。动效由 `Fluent.Motion` 定义。
@@ -57,7 +59,8 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 | 控件吸附、裁切与透明 PNG | `control-border-crop`、`control-matte`、`control-contours`、`pin-interactions` |
 | 原图选字、贴图、截图提示与录制面板 | `ocr-result`、`ocr-selection`、`ocr-overlay-layout`、`editor-ocr`、`pin-interactions`、`capture-feedback` |
 | 选区、标注、裁剪与时间轴 | `picker-border-drag`、`picker-drag-release`、`editor-gestures`、`editor-crop`、`editor-timeline` |
-| 剪贴板格式、离屏排版与选区预热 | `clipboard-wire`、`settings-search`、`settings-page-motion`、`update-card-layout`、`guide-layout`、`picker-startup`、`picker-hdr-snapshot` |
+| 剪贴板协议、进程复用与故障恢复 | `clipboard-wire` |
+| 离屏排版 | `settings-search`、`settings-page-motion`、`update-card-layout`、`guide-layout` |
 | 宣传页 | `python scripts/check-site.py` |
 | 真实屏幕采集、剪贴板、焦点、混合 DPI、安装和 UAC | 实机验收，记录实际覆盖的范围；离屏结果只证明相应的布局或逻辑 |
 

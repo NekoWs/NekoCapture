@@ -233,8 +233,24 @@ static partial class Program
                 "Prewarming must keep the native and WPF picker hidden.");
             Require(!HotkeyManager.PickerActive && !picker.IsMouseCaptured && picker.FrozenFrame == null,
                 "Prewarming must not start a capture session or take input.");
+            picker.PrepareReopen(new RectI(1, 2, 100, 80), true, true);
+            Require(!picker.IsVisible && !Win32.IsWindowVisible(hwnd) && !HotkeyManager.PickerActive
+                && !picker.IsMouseCaptured && picker.FrozenFrame == null && picker.RecordMode,
+                "并行重置隐藏选区时不能抢先接管输入、显示窗口或抓屏。");
             var frame = Frame(320, 200, 0);
             var source = BgraImage.ToSource(frame);
+            var capture = new RunContext { Frozen = frame, FrozenOrigin = new RectI(-320, 0, 320, 200),
+                Region = new RectI(-200, 10, 200, 190) };
+            Require(CaptureController.CanCropImmediately(capture, true) && !CaptureController.CanCropImmediately(capture, false),
+                "只有直接裁切定格帧的下一步可以省去遮罩退出等待。");
+            capture.Window = new IntPtr(1);
+            Require(!CaptureController.CanCropImmediately(capture, true), "窗口捕获仍需等遮罩隐藏。");
+            capture.Window = IntPtr.Zero;
+            capture.RecordMode = true;
+            Require(!CaptureController.CanCropImmediately(capture, true), "录制分支必须等待遮罩隐藏。");
+            capture.RecordMode = false;
+            capture.Region = new RectI(-200, 10, 201, 190);
+            Require(!CaptureController.CanCropImmediately(capture, true), "越界回退不能跳过等待。");
             Require(!picker.CanReuse(null) && picker.CanReuse(source),
                 "An opaque picker needs a valid frozen frame before it can be shown.");
             picker.SetFrame(frame, source);

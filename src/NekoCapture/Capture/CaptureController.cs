@@ -26,8 +26,7 @@ public sealed partial class CaptureController : IDisposable
     private Selection? _pendingSel;
     /// <summary>录制状态由选区旁的面板显示。</summary>
     private bool _panelRecording;
-    /// <summary>选区完成后到真正抓取/起录之间的留白(ms)。选区窗已 WDA_EXCLUDEFROMCAPTURE，抓取本就拍不到它；
-    /// 这里只留极短一拍让选区窗 Close 走完（防 WDA 万一失效时把选区界面截进画面）。再长就是纯等，用户能感觉到截图变慢。</summary>
+    /// <summary>选区完成后，可能重新读取屏幕的动作预留的遮罩退出时间，单位为毫秒。</summary>
     private const int PickerExitMs = 40;
     // 保留最近一次静态截图帧，供托盘「编辑上次截图」在托盘找回编辑器
     private readonly LastStill _lastStill = new();
@@ -178,6 +177,7 @@ public sealed partial class CaptureController : IDisposable
         State = Phase.SelectingScope;
         CaptureToast.DismissCurrent();
         HideOutline();
+        _pickerWarmth?.NoteRequest();
         long tGrab = Environment.TickCount64;
         bool boost = HotkeyPriority.Active && _settings.Current.HotkeyBoost;
         var device = _settings.Current is { HotkeyBoost: true, FreezeOnSelect: true } ? _pickerDevice ??= new() : null;
@@ -188,10 +188,16 @@ public sealed partial class CaptureController : IDisposable
                     using var priority = new HotkeyPriority(boost);
                     var frame = DesktopSnapshot.Grab(monitor, device);
                     System.Windows.Media.Imaging.BitmapSource? image = null;
-                    if (frame != null) try { image = BgraImage.ToSource(frame); } catch { }
+                    if (frame != null) try { image = BgraImage.ToPickerSource(frame); } catch { }
                     return (frame, image);
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
             : Task.FromResult<(CapturedFrame? Frame, System.Windows.Media.Imaging.BitmapSource? Image)>((null, null));
+        (RegionPickerWindow? Shell, RectI? Region) prepared = default;
+        if (!grab.IsCompleted && _pickerShell is { IsVisible: false } shell && _pickerShellKey == PickerShellKey(monitor))
+        {
+            prepared = (shell, _settings.Current.ShowLastRegion ? StoredRegion()?.Bounds : null);
+            shell.PrepareReopen(prepared.Region, initialRecordMode, showModeSwitch);
+        }
         var (frozen, source) = await grab;
         using var showPriority = new HotkeyPriority(boost && _settings.Current.HotkeyBoost);
         Trace.Log($"picker frozen dt={Environment.TickCount64 - tGrab}ms");
@@ -202,7 +208,7 @@ public sealed partial class CaptureController : IDisposable
             return;
         }
         long tBuild = Environment.TickCount64;
-        _picker = AcquirePicker(monitor, frozen, source, initialRecordMode, showModeSwitch);
+        _picker = AcquirePicker(monitor, frozen, source, initialRecordMode, showModeSwitch, prepared);
         var selectionCompletion = _selectionCompletion;
         _picker.Result += async (region, hwnd) =>
         {
@@ -249,6 +255,8 @@ public sealed partial class CaptureController : IDisposable
         long tShow = Environment.TickCount64;
         _picker.Show();
         Trace.Log($"picker shown dt={Environment.TickCount64 - tShow}ms");
+        // 选区已显示时再唤醒剪贴板进程，利用拖选时间恢复后台服务。
+        Encoding.ClipboardBroker.WarmUp();
     }
     #endregion
 
@@ -415,6 +423,7 @@ public sealed partial class CaptureController : IDisposable
         ScrollCancel();
         DelayCancel();
         _trimTimer?.Stop(); _trimTimer = null;
+        _pickerWarmth?.Dispose(); _pickerWarmth = null;
         _pickerDevice?.Dispose(); _pickerDevice = null;
         _outline?.HideSilently(); _outline?.Close(); _outline = null;
         if (_picker != null) { _picker.Close(); _picker = null; }

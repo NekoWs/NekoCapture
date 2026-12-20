@@ -83,7 +83,9 @@ public sealed partial class CaptureController
                     int target = SelectionCapture.TargetIndex(sequence, position);
                     switchTargets[origin] = target;
                     bool initialRecord = target >= 0 && SelectionCapture.IsRecording(sequence[target]);
-                    result = await RunChainStepAsync(name, context, initialRecord);
+                    bool cropNext = target < 0 || (target == position + 1
+                        && SelectionCapture.Resolve(sequence[target], false) == GestureActions.GrabStill);
+                    result = await RunChainStepAsync(name, context, initialRecord, frozenStillNext: cropNext);
                     if (result && target < 0)
                     {
                         context.FromSwitch = true;
@@ -123,6 +125,18 @@ public sealed partial class CaptureController
 
     static TaskCompletionSource<bool> Completion() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>仅在下个动作可直接裁切本次定格帧时省去等遮罩退出的时间。</summary>
+    /// <param name="context">持有选区与本次定格帧的运行上下文。</param>
+    /// <param name="frozenStillNext">截图出口的下一步是否为区域截图。</param>
+    /// <returns>选区完全位于已捕获的帧内且无需另取窗口或屏幕像素时为真。</returns>
+    internal static bool CanCropImmediately(RunContext context, bool frozenStillNext)
+    {
+        if (!frozenStillNext || context.RecordMode || context.Window != IntPtr.Zero
+            || context.Frozen is not { } frame || context.Region is not { W: > 0, H: > 0 } region) return false;
+        long x = (long)region.X - context.FrozenOrigin.X, y = (long)region.Y - context.FrozenOrigin.Y;
+        return x >= 0 && y >= 0 && x + region.W <= frame.W && y + region.H <= frame.H;
+    }
+
     static Task WaitPickerExitAsync()
     {
         var completion = Completion();
@@ -134,7 +148,7 @@ public sealed partial class CaptureController
     }
 
     async Task<bool> RunChainStepAsync(string name, RunContext context, bool initialRecordMode, bool showModeSwitch = true,
-        Func<Task>? recordingStarted = null)
+        Func<Task>? recordingStarted = null, bool frozenStillNext = false)
     {
         if (_disposed || (context.Cancelled && GestureActions.InfoOf(name).Class != VerbClass.Terminal)) return false;
         var values = (context.Region != null ? RunValue.Region : RunValue.None)
@@ -171,7 +185,7 @@ public sealed partial class CaptureController
                 _selectionCompletion = Completion();
                 await OpenChainPickerAsync(context, initialRecordMode, showModeSwitch);
                 bool selected = await _selectionCompletion.Task;
-                if (selected) await WaitPickerExitAsync();
+                if (selected && !CanCropImmediately(context, frozenStillNext)) await WaitPickerExitAsync();
                 return selected;
 
             case GestureActions.GrabStill:

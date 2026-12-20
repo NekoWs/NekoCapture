@@ -37,6 +37,24 @@ internal sealed class PickerBuffers
         return Matches(pixels, width, height, hdr) ? pixels : null;
     }
 
+    /// <summary>只读访问空白缓冲的每个内存页。领取方不加锁也不必等待后台刷新结束。</summary>
+    internal void RefreshPages()
+    {
+        var pixels = Volatile.Read(ref _spare);
+        if (pixels == null) return;
+        int step = Environment.SystemPageSize;
+        var bgra = pixels.Bgra;
+        for (int i = 0; i < bgra.Length; i += step)
+        {
+            if (Volatile.Read(ref _spare) != pixels || Volatile.Read(ref bgra[i]) != 0) return;
+        }
+        if (pixels.Hdr?.Rgba is not { } rgba) return;
+        for (int i = 0; i < rgba.Length; i += step / sizeof(short))
+        {
+            if (Volatile.Read(ref _spare) != pixels || Volatile.Read(ref rgba[i]) != 0) return;
+        }
+    }
+
     private static bool Matches(CapturedFrame? frame, int width, int height, bool hdr)
         => frame != null && frame.W == width && frame.H == height && (frame.Hdr != null) == hdr;
 }

@@ -50,22 +50,14 @@ public sealed partial class RegionPickerWindow
         ReclaimAfterClose(bigBytes);
     }
 
-    /// <summary>
-    /// 把已存在的窗口调整为下一次选区打开的状态：换定格帧、重画遮罩、清空上次拖框与吸附结果。
-    /// 窗口必须已经准备好视觉树，调用后由调用方 <see cref="Window.Show"/>。
-    /// </summary>
+    /// <summary>在后台取帧期间重置隐藏窗口的视觉树，不启用输入或窗口预抓。</summary>
     /// <param name="existing">上次选区；null = 干净屏。</param>
-    /// <param name="frozen">本次开框瞬间的定格帧；null = 实时模式或抓取失败。</param>
-    /// <param name="source">定格帧的 WPF 位图；可在后台线程预先转换。</param>
     /// <param name="recordMode">初始是否为录制模式。</param>
     /// <param name="showModeSwitch">是否显示截图与录制模式按钮。</param>
-    internal void Reopen(RectI? existing, CapturedFrame? frozen,
-        System.Windows.Media.Imaging.BitmapSource? source, bool recordMode, bool showModeSwitch)
+    internal void PrepareReopen(RectI? existing, bool recordMode, bool showModeSwitch)
     {
         Result = null;
-        _warmup = false;
         Opacity = 1;
-        _finished = false;
         _dragging = false;
         _grab = GrabKind.None;
         _sel = null;
@@ -83,7 +75,6 @@ public sealed partial class RegionPickerWindow
         _pointerDip = new Point(double.NaN, double.NaN);
         CancelProbe();
         _existing = existing;
-        SetFrame(frozen, source);
 
         if (_spotPath != null) _spotPath.Data = BuildMask(new Rect(0, 0, Width, Height), null);
         if (_holeFill != null) _holeFill.Data = null;
@@ -116,16 +107,26 @@ public sealed partial class RegionPickerWindow
         _canvas.Opacity = 1;
         _hint.Opacity = 1;
         _prev.Opacity = 1;
+        RecordMode = recordMode;
+        ShowModeSwitch(showModeSwitch);
+        PaintModeSwitch();
+        UpdateRecordingHint();
+        Cursor = Cursors.Cross;
+    }
+
+    /// <summary>确认复用后挂接本次快照并启动交互。调用方随后显示窗口。</summary>
+    /// <param name="frozen">定格帧，实时模式或取帧失败时为空。</param>
+    /// <param name="source">可供界面线程直接使用的位图。</param>
+    internal void Reopen(CapturedFrame? frozen, BitmapSource? source)
+    {
+        _warmup = false;
+        _finished = false;
+        SetFrame(frozen, source);
         if (_freezeBg != null)
         {
             _freezeBg.BeginAnimation(OpacityProperty, null);
             _freezeBg.Opacity = _opaqueFreeze || _snap != null ? 1 : 0;
         }
-        SetRecordMode(recordMode);
-        ShowModeSwitch(showModeSwitch);
-        PaintModeSwitch();
-        UpdateRecordingHint();
-        Cursor = Cursors.Cross;
         StartSession();
         if (_freeze && _snap == null) StartFreezeSnapshot();
         if (_freeze && _windowCapture && _pregrabMax > 0) DeferWindowPregrab();

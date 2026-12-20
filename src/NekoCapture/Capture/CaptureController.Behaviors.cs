@@ -109,7 +109,7 @@ public sealed partial class CaptureController
         {
             return await BehaviorRunner.RunAsync(graph, entryId, async (node, emit) =>
             {
-                string port = await RunBehaviorNodeAsync(node, context, emit);
+                string port = await RunBehaviorNodeAsync(graph, node, context, emit);
                 context.LastEvent = port;
                 return port;
             }, () => _disposed);
@@ -124,7 +124,7 @@ public sealed partial class CaptureController
         }
     }
 
-    async Task<string> RunBehaviorNodeAsync(BehaviorNode node, RunContext context, Func<string, Task<bool>> emit)
+    async Task<string> RunBehaviorNodeAsync(BehaviorGraph graph, BehaviorNode node, RunContext context, Func<string, Task<bool>> emit)
     {
         if (_disposed) return BehaviorPorts.Cancel;
         string action = node.Action;
@@ -138,8 +138,10 @@ public sealed partial class CaptureController
         if (action is GestureActions.Select or GestureActions.SelectOnly)
         {
             bool record = node.RecordMode;
+            bool cropNext = action == GestureActions.Select && node.Branches.TryGetValue(BehaviorPorts.Still, out var steps)
+                && steps.Count != 0 && graph.Node(steps[0])?.Action == GestureActions.GrabStill;
             ok = await RunChainStepAsync(GestureActions.Select, context, record,
-                action == GestureActions.Select && node.ShowModeSwitch);
+                action == GestureActions.Select && node.ShowModeSwitch, frozenStillNext: cropNext);
             bool cancelled = context.Cancelled;
             context.Cancelled = false;
             if (!ok) return cancelled ? BehaviorPorts.Cancel : BehaviorPorts.Failed;
