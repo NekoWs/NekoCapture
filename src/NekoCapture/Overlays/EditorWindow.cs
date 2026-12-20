@@ -153,7 +153,7 @@ public sealed partial class EditorWindow : Window
             if (_workspaceMenu != null) _workspaceMenu.IsOpen = false;
             if (_colorPop != null) _colorPop.IsOpen = false;
             if (_widthPop != null) _widthPop.IsOpen = false;
-            _view.Source = null; _bmpCache.Clear(); _bmpFifo.Clear(); _mosaicCache.Clear(); _mosaicComposite = null; _mosaicCacheBytes = 0;
+            _view.Source = null; _bmpCache.Clear(); _bmpFifo.Clear(); _mosaicComposite = null;
             _curFrame = null; _curFrameIndex = -1; _commitCts?.Cancel();
             if (_userClosed) return;
             _userClosed = true;

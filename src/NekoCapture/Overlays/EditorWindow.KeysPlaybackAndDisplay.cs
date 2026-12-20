@@ -40,7 +40,7 @@ public sealed partial class EditorWindow : Window
             if (key == Key.Escape) { CloseStep(); e.Handled = true; }
             return;
         }
-        if (_textInput == null && Keyboard.FocusedElement is System.Windows.Controls.Button or System.Windows.Controls.Border
+        if (_textInput == null && Keyboard.FocusedElement is System.Windows.Controls.Button or System.Windows.Controls.Border or System.Windows.Controls.CheckBox
             && mods == ModifierKeys.None && key is Key.Enter or Key.Space) return;
         DispatchKey(mods, key, e);
     }
@@ -93,6 +93,9 @@ public sealed partial class EditorWindow : Window
     /// <returns>命令成立并已执行返回真；条件不成立返回假，同一个键位上的下一条命令接着试。</returns>
     bool Run(string id, KeyEventArgs? e)
     {
+        // 拖动中画布显示的是预览位置。松手前禁止用旧范围复制或导出。
+        if (id != "close" && (_pending?.Kind == Drawing.AnnKind.Mosaic ||
+            _moveAnn?.Kind == Drawing.AnnKind.Mosaic || _resizeAnn?.Kind == Drawing.AnnKind.Mosaic)) return true;
         if (_encoding && id is not ("close" or "help" or "zoom-in" or "zoom-out" or "zoom-fit" or "zoom-one")) return true;
         if (!MultiFrame && id is "play-toggle" or "frame-prev" or "frame-next" or "sec-prev" or "sec-next"
             or "speed-up" or "speed-down" or "speed-reset" or "save-recording" or "trim-a" or "trim-b" or "trim-clear") return false;
@@ -233,9 +236,10 @@ public sealed partial class EditorWindow : Window
 
     void Show(int index)
     {
+        int previous = _index;
         _index = Math.Clamp(index, 0, _seq.Frames.Count - 1);
         _view.Source = Bmp(_index);
-        UpdateMosaicBrushes(); // 马赛克=区域滤镜：内容随帧走，不是静止贴图
+        if (previous != _index) RefreshMosaics();
         UpdateEditorStatus();
         RefreshToolOptions();
         if (_playing) UpdatePlaybackInterval();

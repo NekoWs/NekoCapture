@@ -60,6 +60,7 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 | 原图选字、贴图、截图提示与录制面板 | `ocr-result`、`ocr-selection`、`ocr-overlay-layout`、`editor-ocr`、`pin-interactions`、`capture-feedback` |
 | 选区、标注、裁剪与时间轴 | `picker-border-drag`、`picker-drag-release`、`editor-gestures`、`editor-crop`、`editor-timeline` |
 | 剪贴板协议、进程复用与故障恢复 | `clipboard-wire` |
+| 马赛克覆盖范围、显示与导出 | `mosaic-privacy`、`editor-gestures`、`editor-crop`、`image-output` |
 | 离屏排版 | `settings-search`、`settings-page-motion`、`update-card-layout`、`guide-layout` |
 | 宣传页 | `python scripts/check-site.py` |
 | 真实屏幕采集、剪贴板、焦点、混合 DPI、安装和 UAC | 实机验收，记录实际覆盖的范围；离屏结果只证明相应的布局或逻辑 |

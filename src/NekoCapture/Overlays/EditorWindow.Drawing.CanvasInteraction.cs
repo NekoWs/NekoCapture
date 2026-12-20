@@ -111,11 +111,12 @@ public sealed partial class EditorWindow
                 ((Polyline)_preview).Points.Add(_pressPos);
                 break;
             case Tool.Mosaic:
-                _pending = null;
-                _preview = new Rectangle
+                _pending = MakeAnn(AnnKind.Mosaic, Colors.Black, thick, new[] { n, n });
+                _preview = new Grid
                 {
-                    Stroke = new SolidColorBrush(Acc), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 },
-                    Fill = MosaicBrush(GetMosaicRect(_index, CurWidth, (int)_pressPos.X, (int)_pressPos.Y, 2, 2, cache: false), new Rect(0, 0, 1, 1), new Rect(0, 0, 1, 1)),
+                    Width = 0, Height = 0, ClipToBounds = true,
+                    Children = { new Rectangle { Stroke = new SolidColorBrush(Acc), StrokeThickness = 1.5,
+                        StrokeDashArray = new DoubleCollection { 4, 3 } } },
                 };
                 break;
         }
@@ -148,8 +149,15 @@ public sealed partial class EditorWindow
         }
         if (_moveDrag && _sel != null)
         {
-            // 拖移=整体平移元素与选择框（提交前不动数据；松手才 Replace，一次拖=一步撤销）
             var mp = e.GetPosition(_canvas);
+            // 移动区域或其前序标注时，后续马赛克必须从当前预览位置取色。
+            if (_moveAnn != null && (_moveAnn.Kind == AnnKind.Mosaic ||
+                _anns.Items.Any(a => a.Kind == AnnKind.Mosaic && !a.HideMosaicSource)))
+            {
+                _movePreview = MoveAnnotation(_moveAnn, mp - _moveStart, _imgRect);
+                RedrawAnns();
+                return;
+            }
             double dx = mp.X - _movePress.X, dy = mp.Y - _movePress.Y;
             _movePress = mp;
             // Line/Arrow/Freehand/Highlight 元素用绝对内部坐标、未设 Canvas.Left/Top → GetLeft 返回 NaN，
@@ -188,19 +196,10 @@ public sealed partial class EditorWindow
             case Tool.Freehand or Tool.Highlight when _preview is Polyline pl:
                 if (_pending != null && AppendStrokePoint(_pending, n)) pl.Points.Add(p);
                 break;
-            case Tool.Mosaic when _preview is Rectangle mr:
+            case Tool.Mosaic when _preview is Grid mr && _pending is { } mosaic:
             {
-                var n0 = Norm(_pressPos); var n1 = n; var frame = Cur();
-                int rx = (int)Math.Round(Math.Clamp(Math.Min(n0.X, n1.X), 0, 1) * frame.W);
-                int ry = (int)Math.Round(Math.Clamp(Math.Min(n0.Y, n1.Y), 0, 1) * frame.H);
-                int rw = (int)Math.Round(Math.Clamp(Math.Max(n0.X, n1.X), 0, 1) * frame.W) - rx;
-                int rh = (int)Math.Round(Math.Clamp(Math.Max(n0.Y, n1.Y), 0, 1) * frame.H) - ry;
-                if (rw <= 0 || rh <= 0) { mr.Width = mr.Height = 0; break; }
-                double w = rw * _imgRect.Width / frame.W, h = rh * _imgRect.Height / frame.H;
-                mr.Fill = MosaicBrush(GetMosaicRect(_index, CurWidth, rx, ry, rw, rh, cache: false), new Rect(0, 0, 1, 1), new Rect(0, 0, w, h));
-                mr.Width = w; mr.Height = h;
-                Canvas.SetLeft(mr, _imgRect.X + rx * _imgRect.Width / frame.W);
-                Canvas.SetTop(mr, _imgRect.Y + ry * _imgRect.Height / frame.H);
+                mosaic.Points[1] = ((float)n.X, (float)n.Y);
+                PlaceMosaic(mr, mosaic, MosaicInput(mosaic), _imgRect);
                 break;
             }
         }
@@ -254,13 +253,10 @@ public sealed partial class EditorWindow
             _canvas.ReleaseMouseCapture();
             var mp = e.GetPosition(_canvas);
             double dx = mp.X - _moveStart.X, dy = mp.Y - _moveStart.Y;
-            var moved = _moveAnn; _moveAnn = null;
+            var moved = _moveAnn; _moveAnn = _movePreview = null;
             if (moved != null && Math.Abs(dx) + Math.Abs(dy) >= 3)
             {
-                var m = new Annotation { Kind = moved.Kind, Color = moved.Color, Thickness = moved.Thickness, Text = moved.Text };
-                foreach (var pt in moved.Points)
-                    m.Points.Add(((float)(pt.X + dx / Math.Max(1, _imgRect.Width)),
-                                  (float)(pt.Y + dy / Math.Max(1, _imgRect.Height))));
+                var m = MoveAnnotation(moved, mp - _moveStart, _imgRect);
                 if (_anns.Replace(moved, m)) { _order.AnnAdded(); RefreshUndo(); }
                 _sel = m;
                 Core.Trace.Log($"editor ann move kind={moved.Kind} d=({dx:F0},{dy:F0})");
@@ -273,9 +269,12 @@ public sealed partial class EditorWindow
         _dragging = false;
         _canvas.ReleaseMouseCapture();
         var p = Constrain(e.GetPosition(_canvas));
-        if (_tool == Tool.Mosaic)
+        if (_pending is { Kind: AnnKind.Mosaic } mosaic)
         {
-            ApplyMosaic(_pressPos, p);
+            var end = Norm(p);
+            mosaic.Points[1] = ((float)end.X, (float)end.Y);
+            var frame = Cur();
+            if (!MosaicMask.From(mosaic, frame.W, frame.H).Bounds.IsEmpty) CommitAnn(mosaic);
         }
         else if (_pending != null)
         {
@@ -317,7 +316,7 @@ public sealed partial class EditorWindow
         bool redraw = _moveDrag || _resizeDrag;
         if (!redraw && !_dragging && _cropPress == null) return false;
         _dragging = _moveDrag = _resizeDrag = false;
-        _moveAnn = _resizeAnn = _resizePreview = null;
+        _moveAnn = _movePreview = _resizeAnn = _resizePreview = null;
         EndCropDrag();
         if (_canvas.IsMouseCaptured) _canvas.ReleaseMouseCapture();
         _pending = null;
@@ -332,7 +331,7 @@ public sealed partial class EditorWindow
     Annotation? _sel;
     readonly List<Shape> _selectionChrome = new(5);
     bool _moveDrag;
-    Annotation? _moveAnn;
+    Annotation? _moveAnn, _movePreview;
     Point _moveStart, _movePress;
     // 缩放手柄：选中框四角拖拽改大小。归一化点集对所有标注类型通用缩放。
     bool _resizeDrag;
@@ -412,7 +411,22 @@ public sealed partial class EditorWindow
         => _resizeAnn is { } source ? ResizeAnnotation(source, _resizeCorner, Norm(sp) - Norm(_resizePress)) : null;
 
     Annotation DisplayedAnnotation(Annotation source)
-        => ReferenceEquals(source, _resizeAnn) ? _resizePreview ?? source : source;
+        => ReferenceEquals(source, _resizeAnn) ? _resizePreview ?? source
+            : ReferenceEquals(source, _moveAnn) ? _movePreview ?? source : source;
+
+    /// <summary>拖动预览和松手提交共享同一次位移换算，保留马赛克的图案盐和模式。</summary>
+    /// <param name="source">开始拖动时的标注。</param>
+    /// <param name="delta">从按下到当前位置的画布位移。</param>
+    /// <param name="image">原始整帧在画布上的显示范围。</param>
+    /// <returns>位置更新后的独立副本。</returns>
+    internal static Annotation MoveAnnotation(Annotation source, Vector delta, Rect image)
+    {
+        var moved = source.CopyAppearance();
+        double dx = delta.X / Math.Max(1, image.Width), dy = delta.Y / Math.Max(1, image.Height);
+        foreach (var pt in source.Points)
+            moved.Points.Add(((float)(pt.X + dx), (float)(pt.Y + dy)));
+        return moved;
+    }
 
     /// <summary>按手柄位移生成缩放副本，对角保持固定。</summary>
     /// <param name="source">按下时的原标注。</param>

@@ -126,11 +126,8 @@ public sealed partial class EditorWindow : Window
         using var activity = BackgroundWork.Hold();
         var (a, b) = TrimRange;
         int count = b - a + 1;
-        // UI 线程快照（后台只读）：弹窗预览与成片读同一批帧，抽样口径一致
-        IReadOnlyList<CapturedFrame> subset = BakedFrameList.RetainRange(_seq.Frames, a, count);
-        var anns = new List<Drawing.Annotation>(_anns.Items);
-        var cropSnap = _crop.Current; bool cropOn = _crop.IsCropped;
-
+        // 弹窗预览和成片共用冻结的遮挡范围及裁剪框，仅在读取抽样帧时合成。
+        var subset = OutputSnapshot(a, b).Frames;
         using var reader = subset as IDisposable;
         _encoding = true;
         SetExportProgress(Loc.T(K.Editor.BuildingFilmStrip));
@@ -140,7 +137,7 @@ public sealed partial class EditorWindow : Window
             var dlg = new FilmStripDialog(this, count, _settings.Current.AgentStripFrames, (k, token) =>
             {
                 var preview = AgentStrip.SampleIndices(count, k, 1);
-                return AgentStrip.RenderMapped(i => subset[preview[i]], preview,
+                return AgentStrip.RenderMapped(i => BakedFrameList.Read(subset, preview[i], token), preview,
                     FilmStripDialog.PreviewCell, decimate: true, cancellation: token);
             });
             bool confirmed = dlg.ShowDialog() == true;
@@ -154,7 +151,7 @@ public sealed partial class EditorWindow : Window
             ClearOutputFeedback(copy: true);
             SetExportProgress(Loc.T(K.Editor.BuildingFilmStrip));
             var img = await BackgroundWork.Run(() => AgentStrip.RenderMapped(
-                i => BakeForStrip(new[] { subset[picks[i]] }, anns, cropSnap, cropOn)[0], picks,
+                i => BakedFrameList.Read(subset, picks[i], cancellation.Token), picks,
                 cancellation: cancellation.Token), cancellation.Token);
             if (_userClosed) return;
             bool copied = await ClipboardService.SetImageAsync(img, cancellation.Token);
@@ -170,25 +167,6 @@ public sealed partial class EditorWindow : Window
             if (!_userClosed) ShowSnack(Loc.T(K.Editor.FilmStripFailed));
         }
         finally { _commitCts = null; _encoding = false; if (!_userClosed) SetWorkspaceBusy(false); }
-    }
-
-    /// <summary>按时间轴裁剪与标注烘焙给定帧，与导出同口径；只烘焙要上格的那几帧，长录制也秒级。</summary>
-    /// <param name="fs">抽样出来的帧，UI 线程快照，后台只读。</param>
-    /// <param name="anns">使用全帧坐标的有序标注。</param>
-    /// <param name="crop">裁剪框（归一化），仅在 <paramref name="cropOn"/> 为真时生效。</param>
-    /// <param name="cropOn">是否开了裁剪。</param>
-    /// <returns>烘焙完成的帧，与 <paramref name="fs"/> 一一对应，可直接交给 <see cref="AgentStrip.Render"/>.</returns>
-    static IReadOnlyList<CapturedFrame> BakeForStrip(
-        IReadOnlyList<CapturedFrame> fs, List<Drawing.Annotation> anns, CropState.Norm crop, bool cropOn)
-    {
-        IReadOnlyList<CapturedFrame> frames = Drawing.Bake.Apply(fs, anns);
-        if (cropOn && frames.Count > 0)
-        {
-            int fw = frames[0].W, fh = frames[0].H;
-            var (cx, cy, cw, ch) = CropState.ToPixelOf(crop, fw, fh);
-            frames = Drawing.Bake.Crop(frames, cx, cy, cw, ch);
-        }
-        return frames;
     }
 
     async void SaveFrame()

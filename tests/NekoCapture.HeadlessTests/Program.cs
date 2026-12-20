@@ -49,6 +49,7 @@ static partial class Program
             ("editor-crop", TestEditorCrop),
             ("editor-ocr", TestEditorOcr),
             ("editor-gestures", TestEditorGestures),
+            ("mosaic-privacy", TestMosaicPrivacy),
             ("capture-feedback", TestCaptureFeedback),
             ("pin-interactions", TestPinInteractions),
             ("recording-fps", TestFps),

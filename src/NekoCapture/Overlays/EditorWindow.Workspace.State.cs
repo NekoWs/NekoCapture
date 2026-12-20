@@ -88,6 +88,9 @@ public sealed partial class EditorWindow
         }
         SetOptionVisibility(_colorOptions, style && !mosaic);
         SetOptionVisibility(_strokeOptions, style && !text);
+        if (_mosaicPrivacy != null && mosaic)
+            _mosaicPrivacy.IsChecked = _sel?.HideMosaicSource ?? _hideMosaicSource;
+        SetOptionVisibility(_mosaicPrivacy, mosaic);
         SetOptionVisibility(_fontGroup, text);
         SetOptionVisibility(_resetCropButton, _crop.IsCropped);
         SetOptionVisibility(_deleteSelectionButton, _sel != null);

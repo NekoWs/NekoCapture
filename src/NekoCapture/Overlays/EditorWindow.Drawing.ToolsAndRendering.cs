@@ -120,100 +120,87 @@ public sealed partial class EditorWindow
     }
     #endregion
 
-    #region 马赛克：拖框实时块均值预览，与烘焙共用 MosaicInPlace
+    #region 马赛克与标注提交
 
-    readonly Dictionary<(int, int, float, int, int, int, int), BitmapSource> _mosaicCache = new();
-    readonly List<(Rectangle el, Annotation a)> _mosaicEls = new();
-    private long _mosaicCacheBytes;
-    private Capture.CapturedFrame? _mosaicComposite;
-    private (int Frame, int Prefix) _mosaicCompositeKey;
+    // 拖动时复用前序标注的合成结果，不能越过上一层遮挡重新读取原图。
+    Capture.CapturedFrame? _mosaicComposite;
+    int _mosaicPrefix;
 
-    /// <summary>标注矩形的帧像素矩形（钳进画布）。</summary>
-    (bool Ok, int Rx, int Ry, int Rw, int Rh) MosaicPx(Annotation a)
+    Capture.CapturedFrame MosaicInput(Annotation mark)
     {
-        if (a.Points.Count < 2) return (false, 0, 0, 0, 0);
-        var f = Cur();
-        int rx = (int)Math.Round(Math.Clamp(Math.Min(a.Points[0].X, a.Points[1].X), 0f, 1f) * f.W);
-        int ry = (int)Math.Round(Math.Clamp(Math.Min(a.Points[0].Y, a.Points[1].Y), 0f, 1f) * f.H);
-        int rw = (int)Math.Round(Math.Clamp(Math.Max(a.Points[0].X, a.Points[1].X), 0f, 1f) * f.W) - rx;
-        int rh = (int)Math.Round(Math.Clamp(Math.Max(a.Points[0].Y, a.Points[1].Y), 0f, 1f) * f.H) - ry;
-        rw = Math.Min(rw, f.W - rx); rh = Math.Min(rh, f.H - ry);
-        return (rw > 0 && rh > 0, rx, ry, rw, rh);
+        var frame = Cur();
+        if (mark.HideMosaicSource || _anns.Items.Count == 0) return frame;
+        int count = 0;
+        foreach (var item in _anns.Items)
+        {
+            if (ReferenceEquals(DisplayedAnnotation(item), mark)) break;
+            count++;
+        }
+        if (count == 0) return frame;
+        if (_mosaicComposite == null || _mosaicPrefix != count)
+        {
+            _mosaicComposite = Bake.ApplyFrame(frame, _anns.Items.Take(count).Select(DisplayedAnnotation).ToList());
+            _mosaicPrefix = count;
+        }
+        return _mosaicComposite;
     }
 
-    /// <summary>
-    /// 指定区域的马赛克位图，包含前序标注；只缓存一张前缀合成帧。
-    /// </summary>
-    BitmapSource GetMosaicRect(int frameIndex, float thickness, int rx, int ry, int rw, int rh, bool cache = true, Annotation? before = null)
+    void RefreshMosaics()
     {
-        int prefix = before == null ? _anns.Items.Count
-            : _anns.Items.TakeWhile(a => !ReferenceEquals(DisplayedAnnotation(a), before)).Count();
-        var f = frameIndex == _index ? Cur() : _seq.Frames[frameIndex];
-        if (prefix > 0)
-        {
-            if (_mosaicComposite == null || _mosaicCompositeKey != (frameIndex, prefix))
-            {
-                _mosaicComposite = Bake.ApplyFrame(f, _anns.Items.Take(prefix).Select(DisplayedAnnotation).ToArray());
-                _mosaicCompositeKey = (frameIndex, prefix);
-            }
-            f = _mosaicComposite;
-        }
-        rx = Math.Clamp(rx, 0, Math.Max(0, f.W - 1)); ry = Math.Clamp(ry, 0, Math.Max(0, f.H - 1));
-        rw = Math.Max(1, Math.Min(rw, f.W - rx)); rh = Math.Max(1, Math.Min(rh, f.H - ry));
-        var key = (frameIndex, prefix, thickness, rx, ry, rw, rh);
-        if (cache && _mosaicCache.TryGetValue(key, out var hit)) return hit;
-        var buf = new byte[rw * rh * 4];
-        for (int row = 0; row < rh; row++)
-            Buffer.BlockCopy(f.Bgra, ((ry + row) * f.W + rx) * 4, buf, row * rw * 4, rw * 4);
-        Services.BgraImage.MosaicInPlace(buf, rw, rh, 0, 0, rw, rh,
-            Core.MosaicBlock.Px(thickness, f.W, f.H));
-        var src = BitmapSource.Create(rw, rh, 96, 96, PixelFormats.Bgra32, null, buf, rw * 4);
-        src.Freeze();
-        if (cache)
-        {
-            long bytes = (long)rw * rh * 4;
-            const long budget = 16 * 1024 * 1024;
-            if (bytes <= budget)
-            {
-                if (_mosaicCacheBytes + bytes > budget) { _mosaicCache.Clear(); _mosaicCacheBytes = 0; }
-                _mosaicCache[key] = src; _mosaicCacheBytes += bytes;
-            }
-        }
-        return src;
+        _mosaicComposite = null;
+        foreach (var (element, mark) in _annEls)
+            if (mark.Kind == AnnKind.Mosaic && !mark.HideMosaicSource && element is Grid grid)
+                PlaceMosaic(grid, mark, MosaicInput(mark), _imgRect);
     }
 
-    /// <summary>翻帧/播放时刷新所有马赛克元素的内容（马赛克是区域滤镜，不是静止贴图）。</summary>
-    void UpdateMosaicBrushes()
+    /// <summary>只用每块一个像素的色表渲染预览，末行末列按实际覆盖范围截断。</summary>
+    /// <param name="target">拖动中或已提交的遮罩元素。</param>
+    /// <param name="annotation">本次手势创建的标注。</param>
+    /// <param name="frame">已经合成前序标注的当前帧。</param>
+    /// <param name="image">画布上整帧的显示范围。</param>
+    /// <returns>标注与帧有可见交集时为真。</returns>
+    internal static bool PlaceMosaic(Grid target, Annotation annotation, Capture.CapturedFrame frame, Rect image)
     {
-        if (_mosaicEls.Count == 0) return;
-        foreach (var (el, a) in _mosaicEls)
+        int width = frame.W, height = frame.H;
+        var mask = MosaicMask.From(annotation, width, height);
+        var area = mask.Bounds;
+        if (area.IsEmpty)
         {
-            var (ok, rx, ry, rw, rh) = MosaicPx(a);
-            if (!ok) continue;
-            el.Fill = MosaicBrush(GetMosaicRect(_index, a.Thickness, rx, ry, rw, rh, before: a), new Rect(0, 0, 1, 1),
-                new Rect(0, 0, Math.Max(1, el.Width), Math.Max(1, el.Height)));
+            target.Width = target.Height = 0;
+            return false;
         }
-    }
 
-    static ImageBrush MosaicBrush(BitmapSource src, Rect viewbox, Rect viewport) => new(src)
-    {
-        Viewbox = viewbox, ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-        Viewport = viewport, ViewportUnits = BrushMappingMode.Absolute,
-        Stretch = Stretch.Fill, TileMode = TileMode.None,
-    };
+        int columns = (area.Width - 1) / mask.Block + 1;
+        int rows = (area.Height - 1) / mask.Block + 1;
+        var pixels = mask.Palette(frame.Bgra, width);
 
-    void ApplyMosaic(Point a, Point b)
-    {
-        if (Math.Abs(b.X - a.X) < 8 && Math.Abs(b.Y - a.Y) < 8) return; // 误点不成一笔
-        var n0 = Norm(a); var n1 = Norm(b);
-        var ann = MakeAnn(AnnKind.Mosaic, Color.FromArgb(255, 0, 0, 0), CurWidth, new[] { n0, n1 });
-        CommitAnn(ann);
-        Core.Trace.Log("editor mosaic ann");
+        var source = BitmapSource.Create(columns, rows, 96, 96, PixelFormats.Bgra32, null, pixels, columns * 4);
+        source.Freeze();
+        var brush = new ImageBrush(source)
+        {
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, (double)area.Width / mask.Block, (double)area.Height / mask.Block),
+            Stretch = Stretch.Fill,
+        };
+        brush.Freeze();
+        // 拖动虚线作为子元素叠在完整背景上，避免描边挤压填充后在非整数缩放下漏出边缘。
+        target.Background = brush;
+        RenderOptions.SetBitmapScalingMode(target, BitmapScalingMode.NearestNeighbor);
+        RenderOptions.SetEdgeMode(target, EdgeMode.Aliased);
+        target.Width = area.Width * image.Width / width;
+        target.Height = area.Height * image.Height / height;
+        Canvas.SetLeft(target, image.X + area.X * image.Width / width);
+        Canvas.SetTop(target, image.Y + area.Y * image.Height / height);
+        return true;
     }
 
     Annotation MakeAnn(AnnKind k, Color c, float w, IEnumerable<Point> normPts)
     {
-        var a = new Annotation { Kind = k, Color = System.Drawing.Color.FromArgb(c.A, c.R, c.G, c.B), Thickness = w };
+        var a = new Annotation
+        {
+            Kind = k, Color = System.Drawing.Color.FromArgb(c.A, c.R, c.G, c.B), Thickness = w,
+            HideMosaicSource = k == AnnKind.Mosaic && _hideMosaicSource,
+        };
         foreach (var pt in normPts) a.Points.Add(((float)pt.X, (float)pt.Y));
         return a;
     }
@@ -286,8 +273,7 @@ public sealed partial class EditorWindow
     void RedrawAnns()
     {
         _canvas.Children.Clear();
-        _mosaicCache.Clear(); _mosaicCacheBytes = 0; _mosaicComposite = null;
-        _mosaicEls.Clear();
+        _mosaicComposite = null;
         _annEls.Clear();
         _selectionChrome.Clear();
         foreach (var source in _anns.Items)
@@ -379,15 +365,9 @@ public sealed partial class EditorWindow
                 }
                 case AnnKind.Mosaic when pts.Count >= 2:
                 {
-                    var (ok, rx, ry, rw, rh) = MosaicPx(a);
-                    if (!ok) break;
-                    var vp = new Rect(_imgRect.X + rx * _imgRect.Width / Cur().W, _imgRect.Y + ry * _imgRect.Height / Cur().H,
-                        rw * _imgRect.Width / Cur().W, rh * _imgRect.Height / Cur().H);
-                    // 区域位图铺满元素：Viewbox 全幅，Viewport 是元素本地坐标 (0,0,w,h)，画布定位交给 Canvas.SetLeft/Top
-                    var el = new Rectangle { Fill = MosaicBrush(GetMosaicRect(_index, a.Thickness, rx, ry, rw, rh, before: a), new Rect(0, 0, 1, 1), new Rect(0, 0, vp.Width, vp.Height)), Width = vp.Width, Height = vp.Height };
-                    Canvas.SetLeft(el, vp.X); Canvas.SetTop(el, vp.Y);
+                    var el = new Grid();
+                    if (!PlaceMosaic(el, a, MosaicInput(a), _imgRect)) break;
                     _canvas.Children.Add(el);
-                    _mosaicEls.Add((el, a));
                     _annEls.Add((el, a));
                     break;
                 }

@@ -11,6 +11,8 @@ namespace NekoCapture.Overlays;
 public sealed partial class EditorWindow : Window
 {
     StackPanel? _colorOptions, _strokeOptions;
+    CheckBox? _mosaicPrivacy;
+    bool _hideMosaicSource;
 
     void BuildStyleOptions(WrapPanel bar)
     {
@@ -83,8 +85,28 @@ public sealed partial class EditorWindow : Window
         _fontGroup.Children.Add(fMinus);
         _fontGroup.Children.Add(_fontLabel);
         _fontGroup.Children.Add(fPlus);
+        _mosaicPrivacy = Fluent.Ui(new CheckBox
+        {
+            Content = Loc.T(K.Tools.MosaicPrivacy), ToolTip = Loc.T(K.Tools.MosaicPrivacyHelp),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0),
+            Visibility = Visibility.Collapsed,
+        });
+        _mosaicPrivacy.Click += (_, _) =>
+        {
+            bool hide = _mosaicPrivacy.IsChecked == true;
+            if (_sel is { Kind: Drawing.AnnKind.Mosaic } selected)
+            {
+                var replacement = selected.WithMosaicMode(hide);
+                if (!_anns.Replace(selected, replacement)) return;
+                _order.AnnAdded();
+                RefreshUndo();
+                SetSelection(replacement);
+            }
+            else _hideMosaicSource = hide;
+        };
         bar.Children.Add(_colorOptions);
         bar.Children.Add(_strokeOptions);
+        bar.Children.Add(_mosaicPrivacy);
         bar.Children.Add(_fontGroup);
         RefreshWidths();
     }

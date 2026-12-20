@@ -5,7 +5,7 @@ using System.Drawing.Imaging;
 namespace NekoCapture.Drawing;
 
 /// <summary>
-/// 标注按编辑顺序叠加；Mosaic 对前序合成的像素作区域处理。
+/// 标注按编辑顺序叠加，马赛克完全替换区域内的前序内容。
 /// </summary>
 public enum AnnKind { Dot, Line, Rect, Ellipse, Arrow, Freehand, Highlight, Text, Mosaic, Number }
 
@@ -14,7 +14,16 @@ public enum AnnKind { Dot, Line, Rect, Ellipse, Arrow, Freehand, Highlight, Text
 /// </summary>
 public sealed class Annotation
 {
+    /// <summary>标注使用的绘图工具。</summary>
     public AnnKind Kind { get; init; }
+
+    /// <summary>每笔独立的图案盐，移动、改样式和输出快照沿用同一份。</summary>
+    internal Guid MosaicSalt { get; private init; } = Guid.NewGuid();
+
+    /// <summary>完全遮挡时不采样底图。每笔独立保存模式，选中后可以切换。</summary>
+    internal bool HideMosaicSource { get; init; }
+
+    /// <summary>普通绘图工具的前景色。</summary>
     public Color Color { get; init; } = Color.FromArgb(255, 0xE7, 0x48, 0x4C);
     /// <summary>粗细（相对 1080p 的像素数）。</summary>
     public float Thickness { get; init; } = 4f;
@@ -33,15 +42,34 @@ public sealed class Annotation
     /// <param name="thickness">新粗细，按 1080p 像素数计；null = 保持原值。</param>
     /// <returns>新实例，Points 逐项复制；本实例不被修改，调用方可留原实例当撤销依据。</returns>
     public Annotation WithStyle(Color? color, float? thickness)
+        => CopyWithPoints(color, thickness, HideMosaicSource);
+
+    /// <summary>切换马赛克是否完全遮挡，保留图案盐与选区。</summary>
+    /// <param name="hideSource">是否只生成与原图无关的图案。</param>
+    /// <returns>可独立撤销的标注副本。</returns>
+    internal Annotation WithMosaicMode(bool hideSource) => CopyWithPoints(null, null, hideSource);
+
+    private Annotation CopyWithPoints(Color? color, float? thickness, bool hideSource)
     {
-        var e = new Annotation { Kind = Kind, Color = color ?? Color, Thickness = thickness ?? Thickness, Text = Text };
-        foreach (var p in Points) e.Points.Add(p);
+        var e = CopyAppearance(color, thickness, hideSource);
+        e.Points.AddRange(Points);
         return e;
     }
 
+    /// <summary>保留内容、样式和马赛克盐，供移动和裁剪直接写入换算后的点。</summary>
+    /// <param name="color">指定新颜色，空值沿用原色。</param>
+    /// <param name="thickness">指定新粗细，空值沿用原值。</param>
+    /// <param name="hideSource">指定马赛克模式，空值沿用原模式。</param>
+    /// <returns>尚未填入坐标的副本。</returns>
+    internal Annotation CopyAppearance(Color? color = null, float? thickness = null, bool? hideSource = null) => new()
+    {
+        Kind = Kind, Color = color ?? Color, Thickness = thickness ?? Thickness, Text = Text, MosaicSalt = MosaicSalt,
+        HideMosaicSource = hideSource ?? HideMosaicSource,
+    };
+
     /// <summary>
     /// 把本条标注画到给定画布上：归一化坐标乘 w/h 还原成像素，粗细按 min(w,h)/1080 缩放，
-    /// 因此预览小图与烘焙大图上的线条比例一致。点数不够的类型静默不画，不抛异常。
+    /// 独立画布无法读取底图，马赛克使用完全遮挡。需要保留局部色调时由 Bake 合成帧。
     /// </summary>
     /// <param name="g">目标画布。<b>本方法会改写它的 SmoothingMode / TextRenderingHint 且不还原</b>，
     /// 调用方须自行隔离画布状态。</param>
@@ -49,6 +77,11 @@ public sealed class Annotation
     /// <param name="h">目标位图高（像素），归一化 Y 乘它，并参与粗细缩放。</param>
     public void Render(Graphics g, int w, int h)
     {
+        if (Kind == AnnKind.Mosaic)
+        {
+            MosaicMask.From(this, w, h).Render(g);
+            return;
+        }
         float scale = Math.Min(w, h) / 1080f;
         float pen = Math.Max(1.5f, Thickness * scale);
         using var brush = new SolidBrush(Color);
@@ -168,7 +201,7 @@ public static class Bake
     /// 把一组标注烧进每一帧，返回全新帧列表。标注对所有帧一视同仁——帧间不做位移跟踪。
     /// </summary>
     /// <param name="frames">源帧序列，本身不被修改。</param>
-    /// <param name="anns">按编辑顺序排列的标注；Mosaic 处理前序已合成的内容。</param>
+    /// <param name="anns">按编辑顺序排列的标注，马赛克会覆盖前序内容。</param>
     /// <returns>与 frames 等长的新列表。有标注时每项都是新分配的帧缓冲，TimeMs 沿用源帧；
     /// <b>anns 为空时返回的是原帧实例组成的新列表</b>，此时调用方不得就地改像素。</returns>
     public static List<Capture.CapturedFrame> Apply(IReadOnlyList<Capture.CapturedFrame> frames, IReadOnlyList<Annotation> anns)
@@ -203,13 +236,7 @@ public static class Bake
                         continue;
                     }
                     graphics?.Dispose(); graphics = null;
-                    if (a.Points.Count < 2) continue;
-                    int mx = (int)Math.Round(Math.Min(a.Points[0].X, a.Points[1].X) * f.W);
-                    int my = (int)Math.Round(Math.Min(a.Points[0].Y, a.Points[1].Y) * f.H);
-                    int mw = (int)Math.Round(Math.Max(a.Points[0].X, a.Points[1].X) * f.W) - mx;
-                    int mh = (int)Math.Round(Math.Max(a.Points[0].Y, a.Points[1].Y) * f.H) - my;
-                    Services.BgraImage.MosaicInPlace(copy, f.W, f.H, mx, my, mw, mh,
-                        Core.MosaicBlock.Px(a.Thickness, f.W, f.H));
+                    MosaicMask.From(a, f.W, f.H).Fill(copy, f.W);
                 }
             }
             finally { graphics?.Dispose(); }

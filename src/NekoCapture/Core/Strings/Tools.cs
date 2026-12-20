@@ -17,7 +17,9 @@ public static partial class K
         public static readonly Str HighlightTip = new("tools.highlightTip", "荧光笔", "Highlighter");
         public static readonly Str LineHelp = new("tools.lineHelp", "拖出直线；按住 Shift 拖=吸附到 0/45/90°；再按 L 或点同一图标退出绘制", "Drag out a line; hold Shift to snap to 0/45/90°; press L again or click the same icon to leave drawing");
         public static readonly Str LineTip = new("tools.lineTip", "直线", "Line");
-        public static readonly Str MosaicHelp = new("tools.mosaicHelp", "拖框实时块状化，松手应用；线宽挡位 = 块粒度，细 6 / 中 12 / 粗 20 px @1080p", "Drag a box to pixelate live, release to apply; the width step sets the block size, Thin 6 / Medium 12 / Bold 20 px @1080p");
+        public static readonly Str MosaicHelp = new("tools.mosaicHelp", "拖框打码，线宽控制方块大小。默认保留局部色调，敏感内容请勾选完全遮挡。", "Drag to pixelate. Stroke width sets the block size. Local colors are preserved by default. Use Full masking for sensitive content.");
+        public static readonly Str MosaicPrivacy = new("tools.mosaicPrivacy", "完全遮挡", "Full masking");
+        public static readonly Str MosaicPrivacyHelp = new("tools.mosaicPrivacyHelp", "用不取自原图的色块完全覆盖框内像素。录制中遮挡位置固定，原图和历史记录保持不变。", "Replace the selected pixels with blocks independent of the image. The mask stays fixed across frames. Originals and history remain unchanged.");
         public static readonly Str MosaicTip = new("tools.mosaicTip", "马赛克", "Mosaic");
         public static readonly Str NumberHelp = new("tools.numberHelp", "点击放置递增编号圆标 1、2、3…，做步骤和教程标注；颜色随调色板、大小随线宽挡位；删除后编号自动回退不重号", "Click to place numbered badges 1, 2, 3… for steps and tutorials; the color comes from the palette and the size from the width step; deleting one renumbers the rest");
         public static readonly Str NumberTip = new("tools.numberTip", "序号", "Number");

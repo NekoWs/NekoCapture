@@ -51,7 +51,7 @@ public sealed partial class EditorWindow
 
     // 进行中的一笔
     Annotation? _pending;
-    Shape? _preview;
+    FrameworkElement? _preview;
     Point _pressPos;
     bool _dragging;
 

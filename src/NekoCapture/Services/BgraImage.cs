@@ -161,10 +161,7 @@ public static partial class BgraImage
         return new CapturedFrame { Bgra = dst, Hdr = hdr != null ? new HdrImage(hdr) : null, W = cw, H = ch, TimeMs = 0 };
     }
 
-    /// <summary>
-    /// 马赛克：区域内逐 block 均值填充，就地修改。坐标越界自动钳进画布；纯字节运算，
-    /// 编辑器预览与烘焙共用同一函数 → 所见即所得（SelfTest 有用例）。
-    /// </summary>
+    /// <summary>以局部均色生成马赛克，使用独立的盐打乱部分邻块并微调颜色，完全覆盖透明通道。</summary>
     /// <param name="bgra">画布本体，就地改写（行主序 BGRA，行距 <c>w*4</c>，长度须为 <c>w*h*4</c>）。</param>
     /// <param name="w">画布宽，像素。</param>
     /// <param name="h">画布高，像素。</param>
@@ -172,33 +169,16 @@ public static partial class BgraImage
     /// <param name="y">马赛克区左上角 Y，画布像素坐标；负值钳到 0。</param>
     /// <param name="rw">马赛克区宽，超出画布部分被裁掉；钳后为 0 则整帧不变。</param>
     /// <param name="rh">马赛克区高，同上。</param>
-    /// <param name="block">块边长，像素；小于 1 按 1 处理（等价于不模糊）。边缘不足一块的按实际剩余像素求均值。</param>
+    /// <param name="block">色块边长，至少四个像素，边缘不足一块时仍全部覆盖。</param>
     public static void MosaicInPlace(byte[] bgra, int w, int h, int x, int y, int rw, int rh, int block)
     {
-        if (block < 1) block = 1;
         int right = (int)Math.Clamp((long)x + Math.Max(0, rw), 0, w);
         int bottom = (int)Math.Clamp((long)y + Math.Max(0, rh), 0, h);
-        x = Math.Clamp(x, 0, Math.Max(0, w)); y = Math.Clamp(y, 0, Math.Max(0, h));
-        rw = Math.Max(0, right - x); rh = Math.Max(0, bottom - y);
-        for (int by = y; by < y + rh; by += block)
-        for (int bx = x; bx < x + rw; bx += block)
-        {
-            int bw2 = Math.Min(block, x + rw - bx), bh2 = Math.Min(block, y + rh - by);
-            long sr = 0, sg = 0, sb = 0, sa = 0; int n = 0;
-            for (int py = by; py < by + bh2; py++)
-            for (int px = bx; px < bx + bw2; px++)
-            {
-                int i = (py * w + px) * 4;
-                sb += bgra[i]; sg += bgra[i + 1]; sr += bgra[i + 2]; sa += bgra[i + 3]; n++;
-            }
-            byte b = (byte)(sb / n), g = (byte)(sg / n), r = (byte)(sr / n), a = (byte)(sa / n);
-            for (int py = by; py < by + bh2; py++)
-            for (int px = bx; px < bx + bw2; px++)
-            {
-                int i = (py * w + px) * 4;
-                bgra[i] = b; bgra[i + 1] = g; bgra[i + 2] = r; bgra[i + 3] = a;
-            }
-        }
+        x = Math.Max(0, x);
+        y = Math.Max(0, y);
+        if (x >= right || y >= bottom) return;
+        var bounds = System.Drawing.Rectangle.FromLTRB(x, y, right, bottom);
+        new Drawing.MosaicMask(bounds, Math.Max(4, block), Guid.NewGuid()).Fill(bgra, w);
     }
 
     /// <summary>视觉暂留合成：多帧加权叠加（累积值逐帧衰减后按 max 融合，故后帧更亮）。</summary>
