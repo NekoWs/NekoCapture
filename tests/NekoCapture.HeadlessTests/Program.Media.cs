@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
 using NekoCapture.Core;
 using NekoCapture.Encoding;
+using NekoCapture.Native;
 using NekoCapture.Services;
 
 namespace NekoCapture.HeadlessTests;
@@ -389,6 +390,7 @@ static partial class Program
                 "并行请求应串行通过同一个已就绪的进程，不能串用确认消息。");
             using (var worker = Process.GetProcessById(workerId!.Value))
             {
+                AssertClipboardWindowsResponsive(worker.Id);
                 worker.Kill();
                 await worker.WaitForExitAsync();
             }
@@ -428,6 +430,26 @@ static partial class Program
         }
     }
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr SendClipboardWindowMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam,
+        uint flags, uint timeout, out IntPtr result);
+
+    static void AssertClipboardWindowsResponsive(int workerId)
+    {
+        const uint wmNull = 0, abortIfHung = 2;
+        var windows = new List<IntPtr>();
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            Win32.GetWindowThreadProcessId(hwnd, out uint owner);
+            if (owner == workerId) windows.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        Require(windows.Count > 0, "未找到剪贴板进程的辅助窗口，无法验证消息循环。");
+        foreach (var hwnd in windows)
+            Require(SendClipboardWindowMessage(hwnd, wmNull, IntPtr.Zero, IntPtr.Zero, abortIfHung, 1500, out _) != IntPtr.Zero,
+                "剪贴板进程等待管道数据时，辅助窗口仍须响应系统消息。");
+    }
+
     static void TestClipboardWorkerWithoutCommit(byte operation, Action<BinaryWriter> write)
     {
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe"))
@@ -443,14 +465,19 @@ static partial class Program
         var exchange = Task.Run(() =>
         {
             using var reader = new BinaryReader(worker.StandardOutput.BaseStream);
-            Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must acknowledge startup.");
-            var writer = new BinaryWriter(worker.StandardInput.BaseStream);
-            writer.Write(ClipboardWire.Magic);
-            writer.Write(operation);
-            write(writer);
-            writer.Flush();
-            Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must prepare data before authorization.");
-            worker.StandardInput.Close();
+            using (var writer = new BinaryWriter(worker.StandardInput.BaseStream))
+            {
+                Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must acknowledge startup.");
+                AssertClipboardWindowsResponsive(worker.Id);
+                writer.Write(ClipboardWire.Magic);
+                writer.Write(operation);
+                writer.Flush();
+                AssertClipboardWindowsResponsive(worker.Id);
+                write(writer);
+                writer.Flush();
+                Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must prepare data before authorization.");
+                AssertClipboardWindowsResponsive(worker.Id);
+            }
             Require(reader.ReadByte() == ClipboardWire.Error && reader.ReadString() == "await commit",
                 "Closing the request without authorization must fail before clipboard access.");
             Require(reader.ReadInt32() == new EndOfStreamException().HResult

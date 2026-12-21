@@ -2,6 +2,7 @@ using System.IO;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Threading;
 using NekoCapture.Capture;
 using NekoCapture.Core;
 using NekoCapture.Services;
@@ -13,10 +14,15 @@ internal static class ClipboardWorker
 {
     private const int ClipboardCannotOpen = unchecked((int)0x800401D0);
 
-    /// <summary>在 STA 启动线程逐次处理请求并写回结果。</summary>
+    /// <summary>独立线程串行收发管道数据，让 STA 在线程空闲和等待提交时仍能分派窗口及输入法消息。</summary>
     /// <param name="parentId">启动本进程的主体进程标识。</param>
+    /// <param name="dispatcher">负责 WPF 对象和系统剪贴板操作的 STA 调度器。</param>
     /// <returns>协议完成时为零，负载或系统调用异常时为一。</returns>
-    internal static int Run(int parentId)
+    internal static Task<int> RunAsync(int parentId, Dispatcher dispatcher) =>
+        Task.Factory.StartNew(() => Run(parentId, dispatcher), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    static int Run(int parentId, Dispatcher dispatcher)
     {
         using var input = new BinaryReader(Console.OpenStandardInput());
         using var output = new BinaryWriter(Console.OpenStandardOutput());
@@ -39,7 +45,7 @@ internal static class ClipboardWorker
                 stage = "request";
                 if (!ClipboardWire.TryReadRequest(input)) return 0;
                 reclaim.Change(Timeout.Infinite, Timeout.Infinite);
-                RunRequest(input, output, parent, value => stage = value);
+                RunRequest(input, output, parent, dispatcher, value => stage = value);
                 // 大图、PNG 与 GIF 的临时对象在一段安静期后回收，连续复制时不给每次请求增加 GC。
                 if (GC.GetTotalMemory(false) >= 16L << 20) reclaim.Change(15000, Timeout.Infinite);
             }
@@ -59,13 +65,13 @@ internal static class ClipboardWorker
         }
     }
 
-    static void RunRequest(BinaryReader input, BinaryWriter output, Process parent, Action<string> stage)
+    static void RunRequest(BinaryReader input, BinaryWriter output, Process parent, Dispatcher dispatcher, Action<string> stage)
     {
         byte operation = input.ReadByte();
         if (operation == ClipboardWire.ReadImage)
         {
             stage("read image");
-            var frame = BgraImage.FromSource(Clipboard.GetImage());
+            var frame = dispatcher.Invoke(() => BgraImage.FromSource(Clipboard.GetImage()));
             output.Write(ClipboardWire.Ok);
             output.Write(frame != null);
             if (frame != null) ClipboardWire.WriteFrame(output, frame);
@@ -75,21 +81,21 @@ internal static class ClipboardWorker
             stage("prepare data");
             if (operation == ClipboardWire.Image)
             {
-                bool alpha = input.ReadBoolean();
-                var (dib, png) = alpha
-                    ? ClipboardImage.Prepare(ClipboardWire.ReadFrame(input), true)
+                var frame = input.ReadBoolean() ? ClipboardWire.ReadFrame(input) : null;
+                var (dib, png) = frame != null
+                    ? dispatcher.Invoke(() => ClipboardImage.Prepare(frame, true))
                     : (ClipboardImage.ReadDib(input), null);
                 using (dib)
                 {
                     AwaitCommit(input, output, parent, stage);
-                    ClipboardImage.Publish(dib, png, stage);
+                    dispatcher.Invoke(() => ClipboardImage.Publish(dib, png, stage));
                 }
             }
             else
             {
-                var publish = Prepare(operation, input);
+                var publish = Prepare(operation, input, dispatcher);
                 AwaitCommit(input, output, parent, stage);
-                publish(stage);
+                dispatcher.Invoke(() => publish(stage));
             }
             output.Write(ClipboardWire.Ok);
         }
@@ -117,7 +123,7 @@ internal static class ClipboardWorker
         }
     }
 
-    static Action<Action<string>> Prepare(byte operation, BinaryReader input)
+    static Action<Action<string>> Prepare(byte operation, BinaryReader input, Dispatcher dispatcher)
     {
         if (operation == ClipboardWire.Probe)
         {
@@ -130,7 +136,7 @@ internal static class ClipboardWorker
             using var dib = ClipboardImage.ReadDib(reader);
             return _ => { };
         }
-        var data = PrepareOleData(operation, input);
+        var data = PrepareOleData(operation, input, dispatcher);
         return stage =>
         {
             stage("set clipboard");
@@ -147,19 +153,23 @@ internal static class ClipboardWorker
         };
     }
 
-    static DataObject PrepareOleData(byte operation, BinaryReader input)
+    static DataObject PrepareOleData(byte operation, BinaryReader input, Dispatcher dispatcher)
     {
         if (operation == ClipboardWire.Text)
         {
-            var data = new DataObject();
-            data.SetData(DataFormats.UnicodeText, input.ReadString(), autoConvert: false);
-            return data;
+            string text = input.ReadString();
+            return dispatcher.Invoke(() =>
+            {
+                var data = new DataObject();
+                data.SetData(DataFormats.UnicodeText, text, autoConvert: false);
+                return data;
+            });
         }
         if (operation == ClipboardWire.RecordingFile)
         {
             string path = input.ReadString();
             if (!File.Exists(path)) throw new FileNotFoundException("Missing clipboard recording", path);
-            return ClipboardService.BuildFileDataObject(path);
+            return dispatcher.Invoke(() => ClipboardService.BuildFileDataObject(path));
         }
         if (operation == ClipboardWire.Capture)
         {
@@ -173,7 +183,7 @@ internal static class ClipboardWorker
             File.WriteAllBytes(path, bytes);
             var bounds = new RectI(0, 0, frame.W, frame.H);
             var sequence = new CapturedSequence { Frames = new[] { frame }, Region = bounds, MonitorBounds = bounds };
-            return ClipboardService.BuildDataObject(sequence, bytes, 0, path);
+            return dispatcher.Invoke(() => ClipboardService.BuildDataObject(sequence, bytes, 0, path));
         }
         throw new InvalidDataException("Unknown clipboard operation");
     }

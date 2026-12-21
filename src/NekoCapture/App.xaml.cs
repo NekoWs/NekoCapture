@@ -46,7 +46,7 @@ public partial class App : Application
         base.OnStartup(e);
         if (e.Args.Length == 2 && e.Args[0] == Encoding.ClipboardWire.Argument && int.TryParse(e.Args[1], out int clipboardParent))
         {
-            Shutdown(Encoding.ClipboardWorker.Run(clipboardParent));
+            Shutdown(await Encoding.ClipboardWorker.RunAsync(clipboardParent, Dispatcher));
             return;
         }
         if (Services.StartupService.TryHandleConfiguration(e.Args, out int configExitCode)) { Shutdown(configExitCode); return; }
