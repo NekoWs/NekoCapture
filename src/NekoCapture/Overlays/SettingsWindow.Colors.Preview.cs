@@ -21,20 +21,22 @@ public sealed partial class SettingsWindow
         window.CornerRadius = new CornerRadius(12); stage.Children.Add(window);
         _palettePaint.Add(() => window.Background = new SolidColorBrush(Theme.Opaque(PaletteColor("WindowBg"))));
 
-        var (chrome, close) = Fluent.VectorTitleBar("crop", Loc.T(K.Palette.SampleWindow), Loc.T(K.Common.Close));
+        var (chrome, close) = Fluent.VectorTitleBar("crop", Loc.T(K.Palette.SampleWindow), Loc.T(K.Common.Close),
+            out var titleIcon, out var titleLabel);
         main.Children.Add(chrome); RegisterPalettePart(chrome, "ChromeBg");
-        var title = (Grid)chrome.Child;
-        RegisterPalettePart((FrameworkElement)title.Children[0], "Accent");
-        RegisterPalettePart((FrameworkElement)title.Children[1], "Text");
+        titleIcon.IsHitTestVisible = true;
+        RegisterPalettePart(titleIcon, "Accent");
+        RegisterPalettePart(titleLabel, "Text");
         RegisterPalettePart(close, "Text");
         _palettePaint.Add(() =>
         {
             chrome.Background = PaletteBrush("ChromeBg");
-            ((SvgIcon)title.Children[0]).Foreground = PaletteBrush("Accent");
-            ((TextBlock)title.Children[1]).Foreground = close.Foreground = PaletteBrush("Text");
+            titleIcon.Foreground = PaletteBrush("Accent");
+            titleLabel.Foreground = close.Foreground = PaletteBrush("Text");
         });
 
-        var workspace = new Grid(); workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
+        var workspace = new Grid();
+        workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 132 });
         workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
         workspace.ColumnDefinitions.Add(new ColumnDefinition()); Grid.SetRow(workspace, 1); main.Children.Add(workspace);
         var navList = new StackPanel();

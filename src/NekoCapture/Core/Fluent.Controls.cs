@@ -139,7 +139,7 @@ public static partial class Fluent
     public static (Border bar, Button close) TitleBar(string glyph, string title, string closeTip)
     {
         var icon = new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = 15, Foreground = Theme.AccentBrush };
-        return BuildTitleBar(icon, title, IconButton("\uE711", closeTip, 32, 14));
+        return BuildTitleBar(icon, title, IconButton("\uE711", closeTip, 32, 14), out _);
     }
 
     /// <summary>创建带 SVG 标题图标和关闭按钮的窗口标题栏。</summary>
@@ -148,9 +148,24 @@ public static partial class Fluent
     /// <param name="closeTip">关闭按钮说明。</param>
     /// <returns>标题栏与关闭按钮。</returns>
     internal static (Border bar, Button close) VectorTitleBar(string icon, string title, string closeTip) =>
-        BuildTitleBar(Vector(icon, 16, Theme.AccentBrush), title, VectorButton("close", closeTip, 32, 15));
+        VectorTitleBar(icon, title, closeTip, out _, out _);
 
-    private static (Border bar, Button close) BuildTitleBar(FrameworkElement icon, string title, Button close)
+    /// <summary>创建标题栏并提供可单独着色的图标和文字，供配色预览使用。</summary>
+    /// <param name="icon">标题图标的 SVG 标识。</param>
+    /// <param name="title">窗口标题。</param>
+    /// <param name="closeTip">关闭按钮说明。</param>
+    /// <param name="titleIcon">标题图标控件。</param>
+    /// <param name="titleLabel">与入场动画共享的标题文字控件。</param>
+    /// <returns>标题栏与关闭按钮。</returns>
+    internal static (Border bar, Button close) VectorTitleBar(string icon, string title, string closeTip,
+        out SvgIcon titleIcon, out TextBlock titleLabel)
+    {
+        titleIcon = Vector(icon, 16, Theme.AccentBrush);
+        return BuildTitleBar(titleIcon, title, VectorButton("close", closeTip, 32, 15), out titleLabel);
+    }
+
+    private static (Border bar, Button close) BuildTitleBar(FrameworkElement icon, string title, Button close,
+        out TextBlock titleLabel)
     {
         var bar = new Border
         {
@@ -166,12 +181,12 @@ public static partial class Fluent
         icon.VerticalAlignment = VerticalAlignment.Center;
         icon.Margin = new Thickness(0, 0, 9, 0);
         grid.Children.Add(icon);
-        var title1 = new TextBlock
+        titleLabel = new TextBlock
         {
             Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold,
             Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center,
         };
-        var titleHost = RollingTitle.WithEntrance(title1);
+        var titleHost = RollingTitle.WithEntrance(titleLabel);
         titleHost.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(titleHost, 1);
         grid.Children.Add(titleHost);

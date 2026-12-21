@@ -145,6 +145,56 @@ static partial class Program
         finally { settings.Close(); }
     }
 
+    static void TestSettingsCustomColors()
+    {
+        var settings = SettingsService.Shared ?? new SettingsService();
+        string language = Loc.IsEnglish ? Loc.PrefEn : Loc.PrefZh;
+        try
+        {
+            foreach (bool dark in new[] { false, true })
+            {
+                Loc.Apply(dark ? Loc.PrefEn : Loc.PrefZh);
+                Theme.Apply(dark ? "dark" : "light", settings.Current.Accent);
+                var window = new SettingsWindow(settings, animateEntrance: false);
+                try
+                {
+                    window.Build(dark ? "palette" : "theme");
+                    var root = (FrameworkElement)window.Content;
+                    RenderIcons(root, 820, 660);
+                    Button Tab(Str name) => VisualChildren(root).OfType<Button>().Single(button =>
+                        Equals(button.Tag, "settings-tab") && AutomationProperties.GetName(button) == Loc.T(name));
+                    var entry = dark ? VisualChildren(root).OfType<Button>().Single(button =>
+                        !Equals(button.Tag, "settings-tab") && AutomationProperties.GetName(button) == Loc.T(K.SettingsNavigation.Colors))
+                        : Tab(K.SettingsNavigation.Colors);
+                    Click(entry);
+                    var image = RenderIcons(root, 820, 660);
+                    BgraImage.SavePng(BgraImage.FromSource(image)!, Path.Combine(_output, $"settings-colors-{(dark ? "dark" : "light")}.png"));
+                    var page = VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, "colors"));
+                    var title = VisualChildren(page).OfType<TextBlock>().Single(text => text.Text == Loc.T(K.Palette.SampleWindow));
+                    var icon = VisualChildren(page).OfType<SvgIcon>().Single(item => Equals(item.Tag, "palette-part:Accent"));
+                    Require(page.Visibility == Visibility.Visible && title.ActualWidth > 0 && Equals(title.Tag, "palette-part:Text"),
+                        "Custom colors must open with an editable sample title.");
+                    Require(icon.IsHitTestVisible && (icon.Foreground as SolidColorBrush)?.Color == Theme.Accent,
+                        "The sample title icon must expose the accent color for editing.");
+                    var preview = Color.FromRgb(23, 116, 193);
+                    Theme.SetCustom("Text", dark, preview);
+                    Require((title.Foreground as SolidColorBrush)?.Color == preview,
+                        "The sample title must repaint when the text color changes.");
+                    Click(Tab(K.Common.Palette));
+                    Click(Tab(K.SettingsNavigation.Colors));
+                    Require(page.Visibility == Visibility.Visible && (title.Foreground as SolidColorBrush)?.Color == preview,
+                        "Returning to custom colors must keep the preview available.");
+                }
+                finally { window.Close(); }
+            }
+        }
+        finally
+        {
+            Loc.Apply(language);
+            settings.Current.ApplyPalette();
+        }
+    }
+
     static void TestSettingsDisclosure()
     {
         var disclosure = Fluent.Revealable(new Border { Height = 40 });

@@ -39,6 +39,7 @@ static partial class Program
             ("settings-storage", TestSettingsStorage),
             ("settings-disclosure", TestSettingsDisclosure),
             ("settings-search", TestSettingsSearch),
+            ("settings-custom-colors", TestSettingsCustomColors),
             ("settings-page-motion", TestSettingsPageMotion),
             ("color-format-motion", TestColorFormatMotion),
             ("chain-drag-layout", TestChainDragLayout),
