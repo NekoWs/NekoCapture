@@ -24,6 +24,10 @@ public static partial class K
         public static readonly Str OpenHistoryLabel = new("actions.openHistoryLabel", "捕获历史", "Capture History");
         public static readonly Str NotifyToastDesc = new("actions.notifyToastDesc", "显示本链静图浮窗，独立使用时显示上次截图", "Show this chain's still image as a toast; when used alone, show the last still");
         public static readonly Str NotifyToastLabel = new("actions.notifyToastLabel", "提示", "Notify");
+        /// <summary>直接复制全文动作的名称。</summary>
+        public static readonly Str OcrCopyAllLabel = new("actions.ocrCopyAllLabel", "识别并复制全文", "Recognize and Copy All Text");
+        /// <summary>直接复制全文动作的说明。</summary>
+        public static readonly Str OcrCopyAllDesc = new("actions.ocrCopyAllDesc", "识别本次截图或选区，跳过预览并复制全文", "Recognize text in this screenshot or selection and copy all text without preview.");
         public static readonly Str OcrSelectionDesc = new("actions.ocrSelectionDesc", "识别当前范围的文字，预览或直接复制", "Recognize text in the region; preview or copy it.");
         public static readonly Str PinSelectionDesc = new("actions.pinSelectionDesc", "把当前范围钉在屏幕上", "Pins the current region on screen");
         public static readonly Str RecordStartDesc = new("actions.recordStartDesc", "录制当前区域，分别配置开始、取消与停止后的动作", "Record the region; configure actions after starting, cancelling, and stopping.");

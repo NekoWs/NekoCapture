@@ -11,11 +11,14 @@ namespace NekoCapture.Overlays;
 /// <summary>编辑器和桌面共用的原图选字、上方工具栏与可收起的全文区。</summary>
 internal sealed class OcrSelection
 {
-    readonly string _text;
+    string _text;
     readonly Func<string, Task<bool>> _copyText;
     readonly Action _exit;
     readonly TextBlock _status;
-    readonly Button _copy, _copyAll, _toggle;
+    readonly Button _selectAll, _copy, _copyAll, _toggle;
+    readonly ProgressBar _progress;
+    Button? _feedback;
+    bool _pending;
     readonly TextBox _fullText;
     bool _syncing;
     int _revision;
@@ -33,7 +36,7 @@ internal sealed class OcrSelection
     internal event Action? TextPaneChanged;
 
     /// <summary>创建独立的选区和复制反馈状态。</summary>
-    /// <param name="document">当前帧的识别结果。</param>
+    /// <param name="document">当前帧的识别结果。等待识别时只提供原图或尺寸。</param>
     /// <param name="exit">退出当前选字层。</param>
     /// <param name="sourceSize">复用宿主画面时的帧像素尺寸。</param>
     /// <param name="zoom">桌面预览的缩放操作组。</param>
@@ -42,6 +45,7 @@ internal sealed class OcrSelection
         FrameworkElement? zoom = null, Func<string, Task<bool>>? copyText = null)
     {
         _text = document.Text;
+        _pending = document.Status == OcrStatus.Empty;
         _exit = exit;
         _copyText = copyText ?? (text => ClipboardService.SetTextAsync(text));
         View = new OcrImageView(document, sourceSize);
@@ -76,26 +80,31 @@ internal sealed class OcrSelection
         View.SelectionChanged += () => { SyncText(); RefreshSelection(); };
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        var icon = Fluent.Vector("recognize-text", 17, Theme.AccentBrush);
+        var icon = Fluent.Vector("recognize-text", 20, Theme.AccentBrush);
         icon.Margin = new Thickness(9, 0, 7, 0);
         row.Children.Add(icon);
         _status = new TextBlock
         {
-            Width = Loc.IsEnglish ? 142 : 90, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Theme.TextDimBrush, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, FontSize = 13, FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        row.Children.Add(_status);
-        var selectAll = AddButton(K.Common.SelectAll);
-        selectAll.Click += (_, _) => View.SelectAll();
+        _progress = Fluent.Ui(new ProgressBar
+        {
+            Height = 3, Margin = new Thickness(0, 0, 14, 3), VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+        });
+        row.Children.Add(new Grid { Width = Loc.IsEnglish ? 158 : 104, Children = { _status, _progress } });
+        _selectAll = AddButton(K.Common.SelectAll);
+        _selectAll.Click += (_, _) => View.SelectAll();
         _copy = AddButton(K.Capture.CopySelection);
-        _copy.Click += async (_, _) => await Copy(View.SelectedText);
+        _copy.Click += async (_, _) => await Copy(View.SelectedText, _copy);
         _copyAll = AddButton(K.Capture.CopyAll);
-        _copyAll.Click += async (_, _) => await Copy(_text);
+        _copyAll.Click += async (_, _) => await Copy(_text, _copyAll);
         _toggle = AddButton(K.OcrResult.ToggleText);
         _toggle.Click += (_, _) => ToggleText();
         if (zoom != null) row.Children.Add(zoom);
         row.Children.Add(new Border { Background = Theme.StrokeBrush, Width = 1, Height = 18, Margin = new Thickness(5, 0, 5, 0) });
-        var close = Fluent.VectorButton("close", Loc.T(K.OcrResult.Exit), 32);
+        var close = Fluent.VectorButton("close", Loc.T(K.OcrResult.Exit), 36, 17);
         close.Focusable = true;
         close.Click += (_, _) => _exit();
         row.Children.Add(close);
@@ -106,23 +115,52 @@ internal sealed class OcrSelection
             Child = new Border
             {
                 Background = Theme.PanelBgSolidBrush, BorderBrush = Theme.StrokeBrush, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Child = row,
+                CornerRadius = new CornerRadius(12), Padding = new Thickness(5, 2, 5, 2), Child = row,
             },
         };
         AutomationProperties.SetAutomationId(Toolbar, "ocr-toolbar");
-        InstallMenus();
-        RefreshSelection();
+        if (!_pending) InstallMenus();
+        RefreshState();
 
         Button AddButton(Str name)
         {
             var button = Fluent.Ui(new Button
             {
-                Content = Loc.T(name), Height = 32, Padding = new Thickness(11, 0, 11, 0), FontSize = 13,
-                Margin = new Thickness(2), BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+                Content = Loc.T(name), Height = 36, Padding = new Thickness(13, 0, 13, 0), FontSize = 14,
+                Margin = new Thickness(2), BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent,
+                Background = Theme.PanelBgSolidBrush,
             });
+            AutomationProperties.SetName(button, Loc.T(name));
+            var style = new Style(typeof(Button));
+            style.Triggers.Add(new Trigger { Property = Button.IsPressedProperty, Value = true,
+                Setters = { new Setter(UIElement.OpacityProperty, 0.64) } });
+            style.Triggers.Add(new Trigger { Property = UIElement.IsEnabledProperty, Value = false,
+                Setters = { new Setter(UIElement.OpacityProperty, 0.4) } });
+            button.Style = style;
             row.Children.Add(button);
             return button;
         }
+    }
+
+    /// <summary>同一帧完成识别，原位启用选字和复制。</summary>
+    /// <param name="document">带有文字位置的识别结果。</param>
+    internal void Complete(OcrOutcome document)
+    {
+        if (!_pending) return;
+        _pending = false;
+        _text = document.Text;
+        View.SetDocument(document);
+        InstallMenus();
+        RefreshState();
+    }
+
+    void RefreshState()
+    {
+        _progress.IsIndeterminate = _pending;
+        _progress.Visibility = _pending ? Visibility.Visible : Visibility.Collapsed;
+        _selectAll.IsEnabled = _toggle.IsEnabled = _copyAll.IsEnabled = !_pending;
+        RefreshToggle();
+        RefreshSelection(repaint: true);
     }
 
     void ToggleText()
@@ -143,15 +181,15 @@ internal sealed class OcrSelection
     {
         bool show = TextPane.Visibility == Visibility.Visible;
         _toggle.Foreground = show ? new SolidColorBrush(Fluent.AccentTextOn(Theme.WindowBgSolid)) : Theme.TextBrush;
-        _toggle.Background = show ? Theme.WindowBgSolidBrush : Brushes.Transparent;
+        _toggle.Background = show ? Theme.WindowBgSolidBrush : Theme.PanelBgSolidBrush;
+        _toggle.BorderBrush = show ? Theme.AccentBrush : Brushes.Transparent;
     }
 
     /// <summary>随宿主主题调整强调色对比度，并重绘选字层。</summary>
     internal void RefreshTheme()
     {
         RefreshToggle();
-        MarkCopyAction(_copy, _copy.IsEnabled);
-        MarkCopyAction(_copyAll, !_copy.IsEnabled);
+        RefreshSelection(repaint: true);
         View.InvalidateVisual();
     }
 
@@ -170,35 +208,54 @@ internal sealed class OcrSelection
         finally { _syncing = false; }
     }
 
-    void RefreshSelection()
+    void RefreshSelection(bool repaint = false)
     {
         _revision++;
+        if (_feedback != null)
+        {
+            _feedback.Content = AutomationProperties.GetName(_feedback);
+            _feedback = null;
+            repaint = true;
+        }
         bool selected = View.SelectedLength > 0;
-        if (_copy.IsEnabled != selected)
+        if (repaint || _copy.IsEnabled != selected)
         {
             _copy.IsEnabled = selected;
-            _copy.Opacity = selected ? 1 : 0.45;
             MarkCopyAction(_copy, selected);
-            MarkCopyAction(_copyAll, !selected);
+            MarkCopyAction(_copyAll, !selected && !_pending);
         }
-        _status.Text = selected ? Loc.F(K.Capture.SelectedCharacters, View.SelectedLength) : Loc.T(K.OcrResult.DragToSelect);
-        _status.ToolTip = selected ? _status.Text : Loc.T(K.Capture.SelectTextOnImage);
+        _selectAll.BorderBrush = selected && View.SelectedLength == _text.Length ? Theme.AccentBrush : Brushes.Transparent;
+        _status.Foreground = _pending || selected ? Theme.TextBrush : Theme.TextDimBrush;
+        _status.Text = _pending ? Loc.T(K.OcrResult.Recognizing)
+            : selected ? Loc.F(K.Capture.SelectedCharacters, View.SelectedLength) : Loc.T(K.OcrResult.DragToSelect);
+        _status.ToolTip = selected || _pending ? _status.Text : Loc.T(K.Capture.SelectTextOnImage);
     }
 
     static void MarkCopyAction(Button button, bool primary)
     {
-        button.Background = primary ? Theme.AccentBrush : Brushes.Transparent;
+        button.Background = primary ? Theme.AccentBrush : Theme.PanelBgSolidBrush;
         button.Foreground = primary ? new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent)) : Theme.TextBrush;
     }
 
-    async Task Copy(string text)
+    async Task Copy(string text, Button button)
     {
-        if (text.Length == 0) return;
-        int revision = ++_revision;
+        if (_pending || text.Length == 0) return;
+        RefreshSelection();
+        int revision = _revision;
         bool copied = await _copyText(text);
         if (revision != _revision) return;
-        _status.Text = Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable);
-        _status.ToolTip = _status.Text;
+        _feedback = button;
+        button.Background = copied ? Theme.SuccessBrush : Theme.DangerBrush;
+        button.Foreground = new SolidColorBrush(Fluent.OnAccentColor(copied ? Theme.Success : Theme.Danger));
+        var icon = Fluent.Vector(copied ? "check" : "close", 20);
+        button.Content = new Grid { Children = {
+            new TextBlock { Text = AutomationProperties.GetName(button), Visibility = Visibility.Hidden }, icon,
+        } };
+        if (Toolbar.IsVisible && SystemParameters.ClientAreaAnimation)
+            icon.BeginAnimation(UIElement.OpacityProperty, Fluent.NavigationMotion(0, 1, Fluent.Motion.QuickMs));
+        _status.Foreground = copied ? Theme.SuccessBrush : Theme.DangerBrush;
+        _status.Text = Loc.T(copied ? K.Common.Copied : K.OcrResult.CopyFailed);
+        _status.ToolTip = copied ? _status.Text : Loc.T(K.Common.ClipboardUnavailable);
         if (!Toolbar.IsVisible) return;
         await Task.Delay(Fluent.Motion.OutputFeedbackHoldMs);
         if (revision == _revision && Toolbar.IsVisible) RefreshSelection();
@@ -210,7 +267,7 @@ internal sealed class OcrSelection
     /// <returns>是否已消费按键。</returns>
     internal bool HandleKey(ModifierKeys mods, Key key)
     {
-        if (mods == ModifierKeys.Control && key == Key.C) _ = Copy(View.SelectedText);
+        if (mods == ModifierKeys.Control && key == Key.C) _ = Copy(View.SelectedText, _copy);
         else if (mods == ModifierKeys.Control && key == Key.A) View.SelectAll();
         else if (mods == ModifierKeys.Shift && key is Key.Left or Key.Right && !_fullText.IsKeyboardFocusWithin)
             View.ExtendSelection(key == Key.Right);
@@ -230,9 +287,9 @@ internal sealed class OcrSelection
     {
         var menu = Fluent.Ui(new ContextMenu());
         var copy = new MenuItem { Header = Loc.T(K.Capture.CopySelection) };
-        copy.Click += async (_, _) => await Copy(View.SelectedText);
+        copy.Click += async (_, _) => await Copy(View.SelectedText, _copy);
         var all = new MenuItem { Header = Loc.T(K.Capture.CopyAll) };
-        all.Click += async (_, _) => await Copy(_text);
+        all.Click += async (_, _) => await Copy(_text, _copyAll);
         var select = new MenuItem { Header = Loc.T(K.Common.SelectAll) };
         select.Click += (_, _) => View.SelectAll();
         menu.Items.Add(copy); menu.Items.Add(all); menu.Items.Add(new Separator()); menu.Items.Add(select);
@@ -244,7 +301,7 @@ internal sealed class OcrSelection
         {
             if (e.Command != ApplicationCommands.Copy) return;
             e.Handled = true;
-            await Copy(_fullText.SelectedText);
+            await Copy(_fullText.SelectedText, _copy);
         });
         CommandManager.AddPreviewCanExecuteHandler(TextPane, (_, e) =>
         {

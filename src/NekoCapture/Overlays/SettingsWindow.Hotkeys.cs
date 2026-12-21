@@ -44,6 +44,12 @@ public sealed partial class SettingsWindow : Window
         add.Margin = new Thickness(12, 0, 0, 0);
         DockPanel.SetDock(add, Dock.Right);
         bar.Children.Add(add);
+        var addOcr = TriggerAddButton(K.Hotkeys.OcrCopyShortcut, "settings-add-ocr-copy", AddOcrCopyHotkey);
+        addOcr.IsEnabled = _settings.Current.Gestures.CanAddOcrCopyShortcut;
+        addOcr.ToolTip = Loc.T(K.Actions.OcrCopyAllDesc);
+        addOcr.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(addOcr, Dock.Right);
+        bar.Children.Add(addOcr);
         var title = WorkflowHeading(Loc.T(K.SettingsNavigation.KeyboardTriggers));
         title.VerticalAlignment = VerticalAlignment.Center;
         bar.Children.Add(title);
@@ -83,6 +89,19 @@ public sealed partial class SettingsWindow : Window
             Trigger = "Chord",
         };
         _settings.Mutate(s => s.Gestures.Bindings.Add(b));
+        ShowAddedHotkey(b);
+    }
+
+    void AddOcrCopyHotkey()
+    {
+        if (!_settings.Current.Gestures.CanAddOcrCopyShortcut) return;
+        GestureBindingDto? binding = null;
+        _settings.Mutate(s => binding = s.Gestures.AddOcrCopyShortcut());
+        if (binding != null) ShowAddedHotkey(binding);
+    }
+
+    void ShowAddedHotkey(GestureBindingDto b)
+    {
         AppHost.Current.InstallHotkeys();
         if (_hotList != null)
         {

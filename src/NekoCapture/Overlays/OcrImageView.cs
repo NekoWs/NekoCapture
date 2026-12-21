@@ -9,9 +9,9 @@ namespace NekoCapture.Overlays;
 /// <summary>在原图文字和空白处定位插入点，并按阅读顺序选字。</summary>
 internal sealed class OcrImageView : FrameworkElement
 {
-    readonly OcrOutcome _document;
-    readonly RotateTransform[] _rotations;
-    readonly TextLine[] _lines;
+    OcrOutcome _document;
+    RotateTransform[] _rotations = [];
+    TextLine[] _lines = [];
     readonly record struct TextLine(Cell[] Cells, Matrix ToLocal, Rect Bounds, bool Vertical, TextRun[] Runs);
     readonly record struct TextRun(int First, int Last, Rect Bounds, bool Vertical);
     readonly record struct Cell(int Start, int Length, Rect Bounds, int Line, int Word, bool Vertical)
@@ -33,9 +33,21 @@ internal sealed class OcrImageView : FrameworkElement
     internal OcrImageView(OcrOutcome document, Size? sourceSize = null)
     {
         _sourceSize = sourceSize ?? new Size(document.Image!.PixelWidth, document.Image.PixelHeight);
-        _document = document; Focusable = true; Cursor = Cursors.IBeam;
+        Focusable = true;
         Fluent.ApplyKeyboardFocus(this);
         HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Center;
+        SetDocument(document);
+        SetDisplaySize(_sourceSize);
+    }
+
+    /// <summary>在原有缩放和滚动位置装入当前帧的文字坐标。</summary>
+    /// <param name="document">同一帧的识别结果；缺省位图沿用已显示的原图。</param>
+    internal void SetDocument(OcrOutcome document)
+    {
+        _document = document with { Image = document.Image ?? _document.Image };
+        _anchor = _caret = 0;
+        _characterStarts = null;
+        Cursor = document.Status == OcrStatus.Success ? Cursors.IBeam : Cursors.AppStarting;
         _rotations = new RotateTransform[document.Lines.Count];
         _lines = new TextLine[document.Lines.Count];
         int offset = 0;
@@ -75,7 +87,7 @@ internal sealed class OcrImageView : FrameworkElement
             _lines[li] = new(cells.ToArray(), inverse, lineBounds, cells.Any(cell => cell.Vertical), BuildRuns(cells));
             offset += line.Text.Length + 1;
         }
-        SetDisplaySize(_sourceSize);
+        InvalidateVisual();
     }
 
     // 合并同一行内相邻的字框，保留表格列间的空隙。拖选只需重算首尾两段。

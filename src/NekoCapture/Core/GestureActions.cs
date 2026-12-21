@@ -55,6 +55,8 @@ public static class GestureActions
     public const string EditResult = "edit.result";
     public const string EditLastVideo = "edit.lastvideo";
     public const string OcrSelection = "ocr.selection";
+    /// <summary>识别本次截图或选区并直接复制全文。</summary>
+    public const string OcrCopyAll = "ocr.copyAll";
     /// <summary>读取剪贴板图片作为本次产物。</summary>
     public const string ReadClipboardImage = "clipboard.readImage";
     public const string PinSelection = "pin.selection";
@@ -90,6 +92,7 @@ public static class GestureActions
         new(ScrollCapture, K.Common.ScrollingCapture, K.Actions.ScrollCaptureDesc),
         new(DelayedCapture, K.Common.DelayedCapture, K.Actions.DelayedCaptureDesc),
         new(OcrSelection, K.Common.RecognizeText, K.Actions.OcrSelectionDesc),
+        new(OcrCopyAll, K.Actions.OcrCopyAllLabel, K.Actions.OcrCopyAllDesc),
         new(ReadClipboardImage, K.Triggers.ClipboardImage, K.Triggers.PinClipboardHint),
         new(PinSelection, K.Common.Pin, K.Actions.PinSelectionDesc),
         new(EditResult, K.Hotkeys.EditResult, K.Hotkeys.EditResultDesc),

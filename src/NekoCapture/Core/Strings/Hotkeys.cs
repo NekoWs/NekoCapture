@@ -54,6 +54,8 @@ public static partial class K
         public static readonly Str ValueVideo = new("hotkeys.valueVideo", "视频", "Video");
         public static readonly Str ValueRecording = new("hotkeys.valueRecording", "录制中", "Recording");
         public static readonly Str ValueNone = new("hotkeys.valueNone", "无", "None");
+        /// <summary>选区识别并复制的快捷键名称。</summary>
+        public static readonly Str OcrCopyShortcut = new("hotkeys.ocrCopyShortcut", "选区识别并复制", "Copy text from region");
         public static readonly Str AddAHotkey = new("hotkeys.addAHotkey", "添加触发", "Add trigger");
         /// <summary>没有按键触发时显示的空状态。</summary>
         public static readonly Str NoKeyboardTriggers = new("hotkeys.noKeyboardTriggers", "还没有按键触发", "No keyboard triggers yet");

@@ -139,7 +139,8 @@ public sealed partial class CaptureController
         {
             bool record = node.RecordMode;
             bool cropNext = action == GestureActions.Select && node.Branches.TryGetValue(BehaviorPorts.Still, out var steps)
-                && steps.Count != 0 && graph.Node(steps[0])?.Action == GestureActions.GrabStill;
+                && steps.Count != 0 && graph.Node(steps[0])?.Action is
+                    GestureActions.GrabStill or GestureActions.OcrSelection or GestureActions.OcrCopyAll;
             ok = await RunChainStepAsync(GestureActions.Select, context, record,
                 action == GestureActions.Select && node.ShowModeSwitch, frozenStillNext: cropNext);
             bool cancelled = context.Cancelled;

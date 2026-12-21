@@ -3,15 +3,19 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
 using NekoCapture.Core;
 using NekoCapture.Native;
+using NekoCapture.Services;
 
 namespace NekoCapture.Overlays;
 
 /// <summary>在目标显示器上承载截图或贴图的原位选字层。</summary>
 public sealed class OcrResultWindow : Window
 {
+    // 位图准备在后台执行。同屏新请求在第一次等待前接管预览，迟到的原图不能覆盖它。
+    static readonly Dictionary<RectI, CancellationTokenSource> Pending = new();
     readonly OcrSelection _selection;
     readonly ScrollViewer _scroll;
     readonly Border _outline;
@@ -38,7 +42,59 @@ public sealed class OcrResultWindow : Window
     {
         if (result.Image == null || result.Lines.Count == 0) { ShowMessage(Loc.T(K.Capture.NoTextRecognized)); return; }
         var monitor = Monitors.Nearest(region.X + region.W / 2, region.Y + region.H / 2);
-        if (owner == null) region = new RectI(region.X, region.Y, result.Image.PixelWidth, result.Image.PixelHeight);
+        if (Pending.TryGetValue(monitor.Bounds, out var pending)) pending.Cancel();
+        Open(result, region, owner, monitor);
+    }
+
+    /// <summary>先显示原图，再在同一窗口启用选字。关闭、替换或宿主失效时丢弃结果。</summary>
+    /// <param name="frame">本次识别持有的只读帧。</param>
+    /// <param name="region">原图在虚拟桌面的物理像素范围。</param>
+    /// <param name="current">检查宿主和帧是否仍有效。</param>
+    /// <param name="owner">持有原图的贴图窗口。</param>
+    /// <param name="image">贴图已显示的位图，截图入口在后台生成。</param>
+    /// <returns>已展示的文字或失败状态，取消时返回空值。</returns>
+    internal static async Task<OcrOutcome?> RecognizeAtAsync(CapturedFrame frame, RectI region, Func<bool> current,
+        Window? owner = null, BitmapSource? image = null)
+    {
+        var monitor = Monitors.Nearest(region.X + region.W / 2, region.Y + region.H / 2);
+        using var cancellation = new CancellationTokenSource();
+        if (Pending.TryGetValue(monitor.Bounds, out var previous)) previous.Cancel();
+        Pending[monitor.Bounds] = cancellation;
+        void Cancel(object? sender, EventArgs e) => cancellation.Cancel();
+        OcrResultWindow? window = null;
+        bool completed = false;
+        try
+        {
+            image ??= await BackgroundWork.Run(() => BgraImage.ToSource(frame), cancellation.Token);
+            if (cancellation.IsCancellationRequested || !current()) return null;
+            var recognition = OcrService.RecognizeAsync(frame, false, null, cancellation.Token);
+            window = Open(new OcrOutcome(OcrStatus.Empty, "") { Image = image }, region, owner, monitor);
+            window.Closed += Cancel;
+            if (!window.IsVisible) cancellation.Cancel();
+            var result = await recognition;
+            if (cancellation.IsCancellationRequested || !current()) return null;
+            if (result.Status != OcrStatus.Success) return result;
+            if (result.Lines.Count == 0) return new OcrOutcome(OcrStatus.Empty, "");
+            window._selection.Complete(result);
+            completed = true;
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return null; }
+        finally
+        {
+            if (Pending.GetValueOrDefault(monitor.Bounds) == cancellation) Pending.Remove(monitor.Bounds);
+            if (window != null) window.Closed -= Cancel;
+            if (!completed)
+            {
+                cancellation.Cancel();
+                if (window?.IsVisible == true) window.Close();
+            }
+        }
+    }
+
+    static OcrResultWindow Open(OcrOutcome result, RectI region, Window? owner, MonitorInfo monitor)
+    {
+        if (owner == null) region = new RectI(region.X, region.Y, result.Image!.PixelWidth, result.Image.PixelHeight);
         var window = new OcrResultWindow(result, region, monitor);
         if (owner != null) window.Owner = owner;
         CaptureToast.DismissCurrent();
@@ -49,6 +105,7 @@ public sealed class OcrResultWindow : Window
         window.Show();
         window.Activate();
         window._selection.View.Focus();
+        return window;
     }
 
     /// <summary>以自动消失且不抢焦点的提示反馈识别状态。</summary>
@@ -77,12 +134,12 @@ public sealed class OcrResultWindow : Window
         InputMethod.SetIsInputMethodEnabled(this, false);
         var canvas = new Canvas { Background = new SolidColorBrush(Color.FromArgb(104, 0, 0, 0)), ClipToBounds = true };
         Content = canvas;
-        _minus = Fluent.VectorButton("minus", Loc.T(K.Commands.ZoomOutName), 30);
-        _plus = Fluent.VectorButton("plus", Loc.T(K.Commands.ZoomInName), 30);
+        _minus = Fluent.VectorButton("minus", Loc.T(K.Commands.ZoomOutName), 36, 17);
+        _plus = Fluent.VectorButton("plus", Loc.T(K.Commands.ZoomInName), 36, 17);
         _zoomLabel = Fluent.Ui(new Button
         {
-            Width = 53, Height = 30, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-            FontSize = 12, ToolTip = Loc.T(K.Capture.FitImage), Content = Loc.T(K.Editor.FitView),
+            Width = 58, Height = 36, BorderThickness = new Thickness(0), Background = Theme.PanelBgSolidBrush,
+            FontSize = 13, ToolTip = Loc.T(K.Capture.FitImage), Content = Loc.T(K.Editor.FitView),
         });
         _minus.Click += (_, _) => ZoomTo(_zoom / 1.5);
         _plus.Click += (_, _) => ZoomTo(_zoom * 1.5);

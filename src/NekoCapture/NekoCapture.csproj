@@ -43,16 +43,26 @@
     <!-- 可复用「自定义手势/键位」引擎（netstandard2.0 零 UI 依赖，见 src/GestureCore） -->
     <ProjectReference Include="..\GestureCore\GestureCore.csproj" />
     <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
-    <ProjectReference Include="..\OcrWorker\OcrWorker.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" AdditionalProperties="Platform=x64" />
+    <!-- 本地构建使用可直接启动的工作进程。发布脚本单独编译并装配 NativeAOT 版本。 -->
+    <ProjectReference Include="..\OcrWorker\OcrWorker.csproj" Condition="'$(_IsPublishing)' != 'true'"
+                      ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true"
+                      AdditionalProperties="Platform=x64" />
     <Content Include="..\..\assets\licenses\ocr\*.txt" Link="third-party\ocr\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\assets\licenses\recording\*.txt" Link="third-party\recording\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <Target Name="CopyOcrWorker" AfterTargets="Build">
+  <Target Name="CopyOcrWorker" AfterTargets="Build" Condition="'$(_IsPublishing)' != 'true'">
+    <MSBuild Projects="..\OcrWorker\OcrWorker.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=x64">
+      <Output TaskParameter="TargetOutputs" ItemName="_OcrWorkerTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_OcrWorkerDir>@(_OcrWorkerTarget->'%(RootDir)%(Directory)')</_OcrWorkerDir>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_OcrWorkerDir)NekoCapture.OcrWorker.exe')" Text="OCR worker output is missing: $(_OcrWorkerDir)" />
     <ItemGroup>
-      <OcrWorkerFiles Include="..\OcrWorker\bin\$(Configuration)\net10.0\$(RuntimeIdentifier)\**\*" />
+      <OcrWorkerFiles Include="$(_OcrWorkerDir)*" />
     </ItemGroup>
-    <Copy SourceFiles="@(OcrWorkerFiles)" DestinationFiles="@(OcrWorkerFiles->'$(OutDir)OcrWorker\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(OcrWorkerFiles)" DestinationFolder="$(OutDir)OcrWorker" SkipUnchangedFiles="true" />
   </Target>
 
   <ItemGroup>

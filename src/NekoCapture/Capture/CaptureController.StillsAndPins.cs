@@ -69,52 +69,44 @@ public sealed partial class CaptureController : IDisposable
         finally { _standaloneOcrPending = false; }
     }
 
-    async Task<bool> RecognizeStoredStillAsync(RunContext? context = null)
+    /// <summary>定格帧完整覆盖本次选区时直接裁切，避免识别屏幕随后发生的变化。</summary>
+    /// <param name="context">当前动作链的快照和物理选区。</param>
+    /// <returns>定格帧的选区；需要实时抓取时返回空值。</returns>
+    internal static CapturedFrame? CropOcrRegion(RunContext? context)
+    {
+        if (context is not { Selected: true, Region: { } region } || !CanCropImmediately(context, true)) return null;
+        return BgraImage.Crop(context.Frozen, region.X - context.FrozenOrigin.X,
+            region.Y - context.FrozenOrigin.Y, region.W, region.H);
+    }
+
+    async Task<bool> RecognizeStoredStillAsync(RunContext? context = null, bool copyAll = false)
     {
         if (State != Phase.Idle) return false;
+        bool Current() => !_disposed && !_updateReserved && context?.Cancelled != true;
         if (context != null) context.Text = null;
         try
         {
             var frame = context?.Still;
             var region = frame != null ? context!.StillRegion
                 : context?.Region ?? StoredRegion()?.Bounds ?? FullMonitorAtCursor().Bounds;
-            if (frame == null)
-                frame = await BackgroundWork.Run(() => LiveCapture.Grab(region));
-            if (_disposed || _updateReserved || context?.Cancelled == true || frame == null) return false;
-            bool preview = _settings.Current.OcrShowResult;
-            var outcome = await OcrService.RecognizeAsync(frame, preview);
-            var text = OcrService.Normalize(outcome.Text);
-            if (_disposed || _updateReserved || context?.Cancelled == true) return false;
-            switch (OcrService.Route(outcome.Status, preview))
-            {
-                case OcrRoute.ResultWindow:
-                    OcrResultWindow.ShowAt(outcome, region);
-                    Trace.Log($"ocr-still ok {text.Length}");
-                    break;
-                case OcrRoute.CopyThenConfirm:
-                    bool copied = await Encoding.ClipboardService.SetTextAsync(text);
-                    if (_disposed || _updateReserved || context?.Cancelled == true) return false;
-                    if (!copied) { NoticeToast.Show(Loc.T(K.Common.ClipboardUnavailable)); return false; }
-                    OcrResultWindow.ShowMessage(OcrService.Feedback(OcrStatus.Success, text.Length));
-                    Trace.Log($"ocr-still copied {text.Length}");
-                    break;
-                case OcrRoute.NoEngineHint:
-                    OcrResultWindow.ShowMessage(OcrService.Feedback(outcome.Status, 0));
-                    Trace.Log("ocr-still no-engine");
-                    break;
-                default:
-                    OcrResultWindow.ShowMessage(OcrService.Feedback(OcrStatus.Empty, 0));
-                    Trace.Log("ocr-still empty");
-                    break;
-            }
-            if (outcome.Status != OcrStatus.Success) return false;
+            frame ??= await BackgroundWork.Run(() => CropOcrRegion(context) ?? LiveCapture.Grab(region));
+            if (!Current() || frame == null) return false;
+            bool preview = !copyAll && _settings.Current.OcrShowResult;
+            OcrOutcome? result = preview
+                ? await OcrResultWindow.RecognizeAtAsync(frame, region, Current)
+                : await OcrService.RecognizeAsync(frame, includeImage: false);
+            if (!Current() || result is not { } outcome) return false;
+            var (text, message) = await OcrService.DeliverAsync(outcome, preview, value => Encoding.ClipboardService.SetTextAsync(value));
+            if (!Current()) return false;
+            if (message != null) OcrResultWindow.ShowMessage(message);
+            Trace.Log($"ocr-still {outcome.Status} preview={preview} chars={text?.Length ?? 0}");
             if (context != null) context.Text = text;
-            return true;
+            return text != null;
         }
         catch (Exception ex)
         {
             Trace.Log($"ocr-still failed: {ex.Message}");
-            if (!_disposed && !_updateReserved && context?.Cancelled != true)
+            if (Current())
                 OcrResultWindow.ShowMessage(Loc.T(K.Common.RecognitionFailed));
             return false;
         }

@@ -74,6 +74,23 @@ public static partial class OcrService
         _ => OcrRoute.EmptyHint,
     };
 
+    /// <summary>预览保留全文，直出等待一次剪贴板写入。空结果和失败不交接文字。</summary>
+    /// <param name="outcome">本帧的识别结果。</param>
+    /// <param name="preview">是否已由选字层展示结果。</param>
+    /// <param name="copy">复制规范化后的全文并报告写入结果。</param>
+    /// <returns>可交接给后续动作的文字和宿主需要显示的提示。</returns>
+    internal static async Task<(string? Text, string? Message)> DeliverAsync(OcrOutcome outcome, bool preview,
+        Func<string, Task<bool>> copy)
+    {
+        var route = Route(outcome.Status, preview);
+        if (route is OcrRoute.NoEngineHint or OcrRoute.EmptyHint) return (null, Feedback(outcome.Status, 0));
+        string text = Normalize(outcome.Text);
+        if (string.IsNullOrWhiteSpace(text)) return (null, Feedback(OcrStatus.Empty, 0));
+        if (route == OcrRoute.ResultWindow) return (text, null);
+        if (!await copy(text)) return (null, Loc.T(K.Common.ClipboardUnavailable));
+        return (text, Feedback(OcrStatus.Success, text.Length));
+    }
+
     /// <summary>清理 OCR 文本：统一换行为 \n、每行去行尾空白、连续空行压成一个空行、整体去首尾空白。
     /// 保留行首缩进，供原图选字和剪贴板共用。</summary>
     /// <param name="raw">引擎原始文本，可为 null。</param>
@@ -99,13 +116,23 @@ public static partial class OcrService
     /// <param name="includeImage">是否为选字预览保留原图；直接复制时可关闭。</param>
     /// <param name="engine">引擎设置值；为空时读取当前设置。</param>
     /// <returns>文字、位置和原图；缺少引擎、缺少组件或执行失败时返回对应状态。</returns>
-    public static async Task<OcrOutcome> RecognizeAsync(CapturedFrame frame, bool includeImage = true, string? engine = null)
+    public static Task<OcrOutcome> RecognizeAsync(CapturedFrame frame, bool includeImage = true, string? engine = null) =>
+        RecognizeAsync(frame, includeImage, engine, CancellationToken.None);
+
+    /// <summary>后台识别当前快照，预览退出时可取消排队或正在执行的识别。</summary>
+    /// <param name="frame">任务结束前保持只读的原始帧。</param>
+    /// <param name="includeImage">是否生成冻结的预览位图。</param>
+    /// <param name="engine">指定引擎，为空时使用当前设置。</param>
+    /// <param name="cancellationToken">本次识别的取消信号。</param>
+    /// <returns>识别状态、文字和位置。取消时任务进入取消状态。</returns>
+    internal static async Task<OcrOutcome> RecognizeAsync(CapturedFrame frame, bool includeImage, string? engine,
+        CancellationToken cancellationToken)
     {
         using var activity = Services.BackgroundWork.Hold();
         engine ??= SettingsService.Shared?.Current.OcrEngine ?? SystemEngine;
         var model = Services.OcrModelComponent.For(engine);
-        return await Task.Run(() => model != null ? RecognizeModelAsync(frame, includeImage, model)
-            : RecognizeCoreAsync(frame, includeImage)).ConfigureAwait(false);
+        return await Task.Run(() => model != null ? RecognizeModelAsync(frame, includeImage, model, cancellationToken)
+            : RecognizeCoreAsync(frame, includeImage, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
 }

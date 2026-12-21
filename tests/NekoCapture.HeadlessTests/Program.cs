@@ -63,6 +63,7 @@ static partial class Program
             ("control-contours", CheckControlContours),
             ("clipboard-wire", TestClipboardWire),
             ("ocr-result", TestOcrResult),
+            ("ocr-shortcut", TestOcrShortcut),
             ("ocr-selection", TestOcrSelection),
             ("ocr-overlay-layout", TestOcrOverlayLayout),
             ("ocr-settings", TestOcrSettings),

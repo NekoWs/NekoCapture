@@ -473,6 +473,20 @@ static partial class Program
 
     static void TestOcrResult()
     {
+        var frozen = Frame(128, 64, 0);
+        frozen.Bgra[(12 * frozen.W + 7) * 4] = 149;
+        var region = new RectI(-121, 52, 80, 14);
+        var context = new RunContext { Frozen = frozen, Selected = true, FrozenOrigin = new RectI(-128, 40, 128, 64), Region = region };
+        var crop = CaptureController.CropOcrRegion(context);
+        Require(crop is { W: 80, H: 14 } && crop.Bgra[0] == 149, "OCR must use the selected frozen pixels on a negative-coordinate monitor.");
+        context.Region = new RectI(-121, 52, 122, 14);
+        Require(CaptureController.CropOcrRegion(context) == null, "OCR must not silently truncate an out-of-bounds selection.");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var request = OcrService.RecognizeAsync(frozen, false, OcrService.SmallEngine, cancelled.Token);
+        try { request.GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { }
+        Require(request.IsCanceled, "A cancelled request must not load a model or fall back to an empty result.");
         Require(OcrService.Normalize("示例  \r\n\r\n\r\n  text\r\n") == "示例\n\n  text",
             "OCR normalization must preserve meaningful indentation and remove excess blank lines.");
         Require(OcrService.Route(OcrStatus.Success, true) == OcrRoute.ResultWindow

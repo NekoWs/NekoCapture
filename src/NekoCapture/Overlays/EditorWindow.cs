@@ -146,6 +146,7 @@ public sealed partial class EditorWindow : Window
         Closing += (_, _) => _commitCts?.Cancel();
         Closed += (_, _) =>
         {
+            _ocrCancellation?.Cancel();
             _snackTimer?.Stop();
             _saveFeedback?.Hold.Stop();
             _copyFeedback?.Hold.Stop();

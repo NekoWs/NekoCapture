@@ -519,37 +519,30 @@ public sealed class PinWindow : Window
         if (_ocrBusy) return;
         _ocrBusy = true;
         using var activity = BackgroundWork.Hold();
-        Flash(Core.Loc.T(K.Common.RecognizeText2));
         try
         {
             bool preview = Core.SettingsService.Shared?.Current.OcrShowResult == true;
             var frame = _frame;
-            var outcome = await Core.OcrService.RecognizeAsync(frame, includeImage: false);
-            if (!IsVisible || _closingOut || frame != _frame) return;
-            if (outcome.Status == Core.OcrStatus.Success)
+            bool Current() => IsVisible && !_closingOut && frame == _frame;
+            Core.OcrOutcome? result;
+            if (preview)
             {
-                var text = Core.OcrService.Normalize(outcome.Text);
-                if (preview)
-                {
-                    HideSnack();
-                    var start = _img.PointToScreen(new Point());
-                    var end = _img.PointToScreen(new Point(_img.ActualWidth, _img.ActualHeight));
-                    var bounds = RectI.FromCorners((int)Math.Round(start.X), (int)Math.Round(start.Y),
-                        (int)Math.Round(end.X), (int)Math.Round(end.Y));
-                    OcrResultWindow.ShowAt(outcome with { Image = (System.Windows.Media.Imaging.BitmapSource)_img.Source }, bounds, this);
-                }
-                else
-                {
-                    bool copied = await ClipboardService.SetTextAsync(text);
-                    if (IsVisible) Flash(copied ? Core.OcrService.Feedback(Core.OcrStatus.Success, text.Length) : Core.Loc.T(K.Common.ClipboardUnavailable));
-                }
-                Core.Trace.Log($"pin ocr ok {text.Length} chars");
+                HideSnack();
+                var start = _img.PointToScreen(new Point());
+                var end = _img.PointToScreen(new Point(_img.ActualWidth, _img.ActualHeight));
+                var bounds = RectI.FromCorners((int)Math.Round(start.X), (int)Math.Round(start.Y),
+                    (int)Math.Round(end.X), (int)Math.Round(end.Y));
+                result = await OcrResultWindow.RecognizeAtAsync(frame, bounds, Current, this, (BitmapSource)_img.Source);
             }
             else
             {
-                Flash(Core.OcrService.Feedback(outcome.Status, 0));
-                Core.Trace.Log($"pin ocr {outcome.Status}");
+                Flash(Core.Loc.T(K.OcrResult.Recognizing));
+                result = await Core.OcrService.RecognizeAsync(frame, includeImage: false);
             }
+            if (!Current() || result is not { } outcome) return;
+            var (text, message) = await Core.OcrService.DeliverAsync(outcome, preview, value => ClipboardService.SetTextAsync(value));
+            if (Current() && message != null) Flash(message);
+            Core.Trace.Log($"pin ocr {outcome.Status} chars={text?.Length ?? 0}");
         }
         catch (Exception ex)
         {

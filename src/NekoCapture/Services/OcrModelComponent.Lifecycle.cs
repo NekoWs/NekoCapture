@@ -12,10 +12,11 @@ internal sealed partial class OcrModelComponent
     internal bool InUse => Volatile.Read(ref _inUse) != 0;
 
     /// <summary>在识别期间保留模型，避免安装或卸载改动文件。</summary>
+    /// <param name="cancellationToken">等待安装结束时可取消请求。</param>
     /// <returns>识别结束时释放的租约；模型不可用时为空。</returns>
-    internal async Task<IDisposable?> AcquireRecognitionAsync()
+    internal async Task<IDisposable?> AcquireRecognitionAsync(CancellationToken cancellationToken = default)
     {
-        await _installGate.WaitAsync().ConfigureAwait(false);
+        await _installGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!Available) { _installGate.Release(); return null; }
         Volatile.Write(ref _inUse, 1); Changed?.Invoke();
         return new RecognitionLease(this);
@@ -31,7 +32,11 @@ internal sealed partial class OcrModelComponent
         try
         {
             string directory = InstallDirectory;
-            await Task.Run(() => { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); });
+            await Task.Run(() =>
+            {
+                OcrService.ReleaseIdleWorker(this);
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+            });
             CurrentProgress = new(OcrComponentPhase.Missing, 0, 0);
             return true;
         }

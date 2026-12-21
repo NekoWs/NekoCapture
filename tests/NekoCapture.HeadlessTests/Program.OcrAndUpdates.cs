@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using NekoCapture.Core;
@@ -78,7 +79,8 @@ static partial class Program
     {
         string? copiedText = null;
         bool exit = false, accept = true;
-        var selection = new OcrSelection(document, () => exit = true, copyText: text =>
+        var selection = new OcrSelection(new OcrOutcome(OcrStatus.Empty, "") { Image = document.Image },
+            () => exit = true, copyText: text =>
         {
             copiedText = text;
             return Task.FromResult(accept);
@@ -86,13 +88,29 @@ static partial class Program
         var toolbar = selection.Toolbar;
         toolbar.Measure(new Size(720, 48));
         toolbar.Arrange(new Rect(toolbar.DesiredSize));
-        Button ButtonFor(Str name) => VisualChildren(toolbar).OfType<Button>().Single(b => Equals(b.Content, Loc.T(name)));
+        Button ButtonFor(Str name) => VisualChildren(toolbar).OfType<Button>().Single(b => AutomationProperties.GetName(b) == Loc.T(name));
         void Click(Str name) => ButtonFor(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         bool Status(Str name) => VisualChildren(toolbar).OfType<TextBlock>().Any(t => t.Text == Loc.T(name));
+        var copyAll = ButtonFor(K.Capture.CopyAll);
+        var busy = VisualChildren(toolbar).OfType<ProgressBar>().Single();
+        var view = selection.View;
+        view.SetDisplaySize(new Size(320, 220));
+        selection.HandleKey(ModifierKeys.Control, Key.A);
+        selection.HandleKey(ModifierKeys.Control, Key.C);
+        Require(copiedText == null && busy.IsIndeterminate && !copyAll.IsEnabled && !ButtonFor(K.Common.SelectAll).IsEnabled
+            && !ButtonFor(K.OcrResult.ToggleText).IsEnabled && Status(K.OcrResult.Recognizing) && view.ContextMenu == null,
+            "The busy toolbar must prevent selection and clipboard access until the words are ready.");
+        selection.Complete(document with { Image = null });
+        Require(ReferenceEquals(view, selection.View) && view.Width == 320 && view.Height == 220
+            && !busy.IsIndeterminate && busy.Visibility == Visibility.Collapsed && view.ContextMenu != null
+            && copyAll.IsEnabled && copyAll.Height >= 36 && Status(K.OcrResult.DragToSelect),
+            "Completing recognition must keep the zoomed view and enable the existing toolbar.");
         Require(selection.TextPane.Visibility == Visibility.Collapsed && !ButtonFor(K.Capture.CopySelection).IsEnabled,
             "The initial overlay must leave the whole image available and disable copying an empty selection.");
         Click(K.Capture.CopyAll);
-        Require(copiedText == document.Text && Status(K.Common.Copied), "Copy all must confirm the complete OCR text.");
+        Require(copiedText == document.Text && Status(K.Common.Copied) && copyAll.Background == Theme.SuccessBrush
+            && copyAll.Content is Grid done && done.Children.OfType<SvgIcon>().Single().Icon == "check",
+            "Copy all must confirm the complete OCR text on the triggering button.");
         Click(K.OcrResult.ToggleText);
         var textPane = VisualChildren(selection.TextPane).OfType<TextBox>().Single();
         Require(textPane.Text == document.Text && textPane.IsReadOnly && textPane.TextWrapping == TextWrapping.Wrap
@@ -114,7 +132,9 @@ static partial class Program
         Require(textPane.SelectedText == "XYZ", "A reverse selection on the second line must mirror into the text pane.");
         accept = false;
         Click(K.Capture.CopySelection);
-        Require(copiedText == "XYZ" && Status(K.Common.ClipboardUnavailable) && !Status(K.Common.Copied),
+        Require(copiedText == "XYZ" && Status(K.OcrResult.CopyFailed) && !Status(K.Common.Copied)
+            && ButtonFor(K.Capture.CopySelection).Background == Theme.DangerBrush
+            && Equals(copyAll.Content, Loc.T(K.Capture.CopyAll)),
             "A rejected copy must report the failure without showing a success indicator.");
         accept = true;
         Click(K.Common.SelectAll);

@@ -17,6 +17,28 @@ public sealed partial class GestureConfig
         Bindings.Add(binding); return binding;
     }
 
+    /// <summary>是否可新增选区识别的完整行为。</summary>
+    internal bool CanAddOcrCopyShortcut => Graph.Flows.Count < BehaviorGraph.MaxFlows
+        && Graph.Nodes.Count <= BehaviorGraph.MaxNodes - 2;
+
+    /// <summary>新增选区识别并直接复制的独立行为及待录键的触发。</summary>
+    /// <returns>新触发；行为图空间不足时为空。</returns>
+    internal GestureBindingDto? AddOcrCopyShortcut()
+    {
+        if (!CanAddOcrCopyShortcut) return null;
+        string name = Loc.T(K.Hotkeys.OcrCopyShortcut);
+        var select = Graph.Add(GestureActions.Select);
+        select.ShowModeSwitch = false;
+        select.ExposedParameters = [];
+        select.Branches[BehaviorPorts.Still].Add(Graph.Add(GestureActions.OcrCopyAll).Id);
+        var flow = new BehaviorFlow { Name = name, Steps = [select.Id] };
+        Graph.Flows.Add(flow);
+        var binding = new GestureBindingDto { Id = "user." + Guid.NewGuid().ToString("N"),
+            Name = name, Chord = "", Trigger = "Chord", EntryId = flow.Id };
+        Bindings.Add(binding);
+        return binding;
+    }
+
     /// <summary>当前触发目录版本。</summary>
     internal const int CurrentTriggerRevision = 3;
 

@@ -12,31 +12,33 @@ public sealed partial class EditorWindow
 {
     Border? _ocrBar;
     OcrSelection? _ocrSelection;
+    CancellationTokenSource? _ocrCancellation;
     bool _directOcrBusy;
 
     async void OcrCurrentFrame() =>
-        await RecognizeFrameAsync(frame => OcrService.RecognizeAsync(frame, includeImage: false));
+        await RecognizeFrameAsync((frame, token) => OcrService.RecognizeAsync(frame, false, null, token));
 
     /// <summary>识别包含裁剪和标注的当前帧快照，预览退出后丢弃迟到的结果。</summary>
     /// <param name="recognize">返回帧内文字和原始像素坐标的识别操作。</param>
     /// <returns>识别、预览挂载或直接复制操作的完成任务。</returns>
-    internal async Task RecognizeFrameAsync(Func<CapturedFrame, Task<OcrOutcome>> recognize)
+    internal async Task RecognizeFrameAsync(Func<CapturedFrame, CancellationToken, Task<OcrOutcome>> recognize)
     {
         if (_ocrBar != null) { ExitOcr(); return; }
         if (_directOcrBusy || _encoding || _userClosed || _seq.Frames.Count == 0 || _canvas.IsMouseCaptured || _panning) return;
         using var activity = BackgroundWork.Hold();
         bool preview = _settings.Current.OcrShowResult;
         _directOcrBusy = !preview;
-        Border? request = null;
-        bool Stale() => _userClosed || preview && _ocrBar != request;
+        using var request = new CancellationTokenSource();
+        _ocrCancellation = request;
+        bool Stale() => _userClosed || request.IsCancellationRequested;
         try
         {
             CommitTextInput();
-            if (preview) request = BeginOcr();
-            else ShowSnack(Loc.T(K.Common.RecognizeText2));
+            if (preview) BeginOcr();
+            else ShowSnack(Loc.T(K.OcrResult.Recognizing));
             var frame = await BakeFrameAsync(_index);
             if (Stale()) return;
-            var outcome = await recognize(frame);
+            var outcome = await recognize(frame, request.Token);
             if (Stale()) return;
             if (outcome.Status != OcrStatus.Success || preview && outcome.Lines.Count == 0)
             {
@@ -46,28 +48,18 @@ public sealed partial class EditorWindow
             }
             if (preview)
             {
-                var selection = new OcrSelection(outcome, ExitOcr, new Size(frame.W, frame.H));
-                _ocrSelection = selection;
-                _ocrBar!.Child = selection.Toolbar;
-                selection.TextPane.Width = 284;
-                Grid.SetColumn(selection.TextPane, 2);
-                _editingSurface!.Children.Add(selection.TextPane);
-                selection.View.HorizontalAlignment = HorizontalAlignment.Left;
-                selection.View.VerticalAlignment = VerticalAlignment.Top;
-                _viewGrid.Children.Add(selection.View);
-                PositionOcrSelection();
-                if (IsActive) selection.View.Focus();
+                _ocrSelection!.Complete(outcome);
             }
             else
             {
-                var text = OcrService.Normalize(outcome.Text);
-                bool copied = await ClipboardService.SetTextAsync(text);
+                var (text, message) = await OcrService.DeliverAsync(outcome, false, value => ClipboardService.SetTextAsync(value));
                 if (_userClosed) return;
-                if (copied) ShowOutputSuccess(copy: true, OcrService.Feedback(OcrStatus.Success, text.Length));
-                else ShowSnack(Loc.T(K.Common.ClipboardUnavailable));
+                if (text != null) ShowOutputSuccess(copy: true, message!);
+                else ShowSnack(message!);
             }
             Trace.Log($"ocr ok {outcome.Text.Length} chars");
         }
+        catch (OperationCanceledException) when (Stale()) { }
         catch (Exception ex)
         {
             Trace.Log($"ocr failed: {ex.Message}");
@@ -75,26 +67,32 @@ public sealed partial class EditorWindow
             ExitOcr();
             ShowSnack(Loc.T(K.Common.RecognitionFailed));
         }
-        finally { if (!preview) _directOcrBusy = false; }
+        finally
+        {
+            if (_ocrCancellation == request) _ocrCancellation = null;
+            if (!preview) _directOcrBusy = false;
+        }
     }
 
-    Border BeginOcr()
+    void BeginOcr()
     {
         CaptureToast.DismissCurrent();
         if (_playing) TogglePlay();
-        _ocrBar = new Border
-        {
-            Child = new TextBlock
-            {
-                Text = Loc.T(K.Common.RecognizeText2), Foreground = Theme.TextBrush,
-                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            },
-        };
+        var meta = FrameMetadata.At(_seq.Frames, _index);
+        var (_, _, w, h) = _crop.ToPixel(meta.W, meta.H);
+        var selection = _ocrSelection = new OcrSelection(new(OcrStatus.Empty, ""), ExitOcr, new Size(w, h));
+        _ocrBar = new Border { Child = selection.Toolbar };
         Grid.SetRow(_ocrBar, 1);
         _root!.Children.Add(_ocrBar);
+        selection.TextPane.Width = 284;
+        Grid.SetColumn(selection.TextPane, 2);
+        _editingSurface!.Children.Add(selection.TextPane);
+        selection.View.HorizontalAlignment = HorizontalAlignment.Left;
+        selection.View.VerticalAlignment = VerticalAlignment.Top;
+        _viewGrid.Children.Add(selection.View);
+        PositionOcrSelection();
         SetOcrControls(true);
-        if (IsActive) Focus();
-        return _ocrBar;
+        if (IsActive) selection.View.Focus();
     }
 
     void PositionOcrSelection()
@@ -108,6 +106,7 @@ public sealed partial class EditorWindow
     void ExitOcr()
     {
         if (_ocrBar == null) return;
+        _ocrCancellation?.Cancel();
         if (_ocrSelection is { } selection)
         {
             if (selection.View.IsMouseCaptured) selection.View.ReleaseMouseCapture();

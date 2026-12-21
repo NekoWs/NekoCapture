@@ -121,7 +121,8 @@ public sealed partial class CaptureController
     }
 
     static bool ConsumesStill(string name) => name is GestureActions.CopyLast or GestureActions.EditLastStill
-        or GestureActions.EditResult or GestureActions.PinSelection or GestureActions.OcrSelection or GestureActions.NotifyToast or GestureActions.SavePng;
+        or GestureActions.EditResult or GestureActions.PinSelection or GestureActions.OcrSelection or GestureActions.OcrCopyAll
+        or GestureActions.NotifyToast or GestureActions.SavePng;
 
     static TaskCompletionSource<bool> Completion() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -281,7 +282,8 @@ public sealed partial class CaptureController
                 return await delayCompletion.Task;
 
             case GestureActions.OcrSelection:
-                return await RecognizeStoredStillAsync(context);
+            case GestureActions.OcrCopyAll:
+                return await RecognizeStoredStillAsync(context, name == GestureActions.OcrCopyAll);
             case GestureActions.CopyLast:
                 if (context.Text != null) return await Encoding.ClipboardService.SetTextAsync(context.Text);
                 if (context.Still != null)

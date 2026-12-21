@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -13,64 +14,162 @@ namespace NekoCapture.Core;
 /// <summary>可选模型的隔离进程通信和逐字坐标映射。</summary>
 public static partial class OcrService
 {
-    static async Task<OcrOutcome> RecognizeModelAsync(CapturedFrame frame, bool includeImage, OcrModelComponent model)
+    // 识别门控只允许一个请求占用进程。每次归还都产生独立的空闲记录，过期回调无法取走在用进程。
+    sealed class IdleWorker
     {
-        if (!model.Available) return new(OcrStatus.ComponentMissing, "");
-        await RecognitionGate.WaitAsync().ConfigureAwait(false);
-        try
+        /// <summary>空闲进程已加载的模型。</summary>
+        internal OcrModelComponent Model { get; }
+        /// <summary>可供下一帧复用的进程。</summary>
+        internal Process Process { get; }
+        /// <summary>只属于本次空闲期的回收计时器。</summary>
+        internal Timer Expiry { get; }
+
+        /// <summary>开始等待同一模型的下一次识别。</summary>
+        /// <param name="model">已加载的模型。</param>
+        /// <param name="process">刚完成识别的进程。</param>
+        internal IdleWorker(OcrModelComponent model, Process process)
         {
-            using var modelLease = await model.AcquireRecognitionAsync().ConfigureAwait(false);
-            return modelLease == null ? new(OcrStatus.ComponentMissing, "")
-                : await RunModelWorkerAsync(frame, includeImage, model).ConfigureAwait(false);
+            Model = model;
+            Process = process;
+            Expiry = new Timer(_ => Expire(this), null, TimeSpan.FromSeconds(30), Timeout.InfiniteTimeSpan);
         }
-        finally { RecognitionGate.Release(); }
     }
 
-    static async Task<OcrOutcome> RunModelWorkerAsync(CapturedFrame frame, bool includeImage, OcrModelComponent model)
+    static readonly object WorkerLock = new();
+    static IdleWorker? _idleWorker;
+
+    /// <summary>卸载模型前释放匹配的空闲工作进程，不打断其他模型的请求。</summary>
+    /// <param name="model">即将卸载的模型。</param>
+    internal static void ReleaseIdleWorker(OcrModelComponent model)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-        using var process = new Process { StartInfo = new ProcessStartInfo(OcrModelComponent.WorkerPath)
+        lock (WorkerLock)
+            if (_idleWorker is { } worker && worker.Model == model) Expire(worker);
+    }
+
+    static void Expire(IdleWorker worker)
+    {
+        lock (WorkerLock)
+        {
+            if (_idleWorker != worker) return;
+            _idleWorker = null;
+            worker.Expiry.Dispose();
+            StopWorker(worker.Process);
+        }
+    }
+
+    static void KillWorker(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(); }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+    }
+
+    static void StopWorker(Process process)
+    {
+        using (process)
+        {
+            KillWorker(process);
+            if (!process.WaitForExit(2000)) Trace.Log("OCR worker exit timed out.");
+        }
+    }
+
+    static Process GetWorker(OcrModelComponent model, string directory)
+    {
+        string executable = OcrModelComponent.WorkerPath;
+        lock (WorkerLock)
+        {
+            if (_idleWorker is { } idle)
+            {
+                _idleWorker = null;
+                idle.Expiry.Dispose();
+                var start = idle.Process.StartInfo;
+                if (idle.Model == model && start.FileName == executable && start.ArgumentList[0] == directory && !idle.Process.HasExited)
+                    return idle.Process;
+                StopWorker(idle.Process);
+            }
+        }
+        var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
-            WorkingDirectory = Path.GetDirectoryName(OcrModelComponent.WorkerPath)!,
-        } };
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
+        };
+        info.ArgumentList.Add(directory);
+        var process = Process.Start(info) ?? throw new InvalidOperationException("OCR worker failed to start.");
         try
         {
-            if (frame.W <= 0 || frame.H <= 0 || (long)frame.W * frame.H > OcrWorkerProtocol.MaxPixels
-                || (long)frame.W * frame.H * 4 != frame.Bgra.LongLength) return new(OcrStatus.Failed, "");
-            process.StartInfo.ArgumentList.Add(model.ModelDirectory!);
-            process.StartInfo.Environment["DOTNET_PROCESSOR_COUNT"] = "2";
-            process.Start();
+            process.ErrorDataReceived += (_, e) => { if (e.Data != null) Trace.Log("OCR worker: " + e.Data); };
+            process.BeginErrorReadLine();
             try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-            var header = new byte[12];
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header, OcrWorkerProtocol.Magic);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(4), frame.W);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(8), frame.H);
-            await process.StandardInput.BaseStream.WriteAsync(header, timeout.Token);
-            await process.StandardInput.BaseStream.WriteAsync(frame.Bgra, timeout.Token);
-            process.StandardInput.Close();
-            await process.WaitForExitAsync(timeout.Token);
-            string json = await output, diagnostic = await errors;
-            var result = JsonSerializer.Deserialize(json, OcrWorkerJson.Default.OcrWorkerResult);
-            if (process.ExitCode != 0 || result == null || result.Error.Length > 0)
-                throw new InvalidOperationException(result?.Error + diagnostic);
-            Trace.Log(model.Engine + " " + diagnostic.Trim());
+            return process;
+        }
+        catch { StopWorker(process); throw; }
+    }
+
+    static async Task<OcrOutcome> RecognizeModelAsync(CapturedFrame frame, bool includeImage, OcrModelComponent model,
+        CancellationToken cancellationToken)
+    {
+        if (!model.Available) return new(OcrStatus.ComponentMissing, "");
+        if (frame.W <= 0 || frame.H <= 0 || (long)frame.W * frame.H > OcrWorkerProtocol.MaxPixels
+            || (long)frame.W * frame.H * 4 != frame.Bgra.LongLength) return new(OcrStatus.Failed, "");
+        await RecognitionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var modelLease = await model.AcquireRecognitionAsync(cancellationToken).ConfigureAwait(false);
+            if (modelLease == null || model.ModelDirectory is not { } directory) return new(OcrStatus.ComponentMissing, "");
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = await RunModelWorkerAsync(frame, model, directory, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             var lines = result.Lines.Where(line => line.Confidence >= 0.35 && !string.IsNullOrWhiteSpace(line.Text))
                 .Select(ConvertModelLine).Where(line => line.Words.Count > 0).ToArray();
             string text = string.Join("\n", lines.Select(line => line.Text));
             return new(Classify(text), text) { Lines = lines, Image = includeImage && text.Length > 0 ? BgraImage.ToSource(frame) : null };
         }
-        catch (Exception error) { Trace.Log(model.Engine + " OCR: " + error); return new(OcrStatus.Failed, ""); }
-        finally
+        catch (Exception error)
         {
-            try { if (process.Id != 0 && !process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            cancellationToken.ThrowIfCancellationRequested();
+            Trace.Log(model.Engine + " OCR: " + error);
+            return new(OcrStatus.Failed, "");
         }
+        finally { RecognitionGate.Release(); }
+    }
+
+    static async Task<OcrWorkerResult> RunModelWorkerAsync(CapturedFrame frame, OcrModelComponent model,
+        string directory, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        var token = timeout.Token;
+        var process = GetWorker(model, directory);
+        bool cached = false;
+        try
+        {
+            string json;
+            // 匿名管道写入可能阻塞，取消时同时结束本请求独占的进程。
+            using (token.Register(() => KillWorker(process)))
+            {
+                var header = new byte[12];
+                BinaryPrimitives.WriteInt32LittleEndian(header, OcrWorkerProtocol.Magic);
+                BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(4), frame.W);
+                BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(8), frame.H);
+                await process.StandardInput.BaseStream.WriteAsync(header, token).ConfigureAwait(false);
+                await process.StandardInput.BaseStream.WriteAsync(frame.Bgra, token).ConfigureAwait(false);
+                json = await process.StandardOutput.ReadLineAsync(token).ConfigureAwait(false)
+                    ?? throw new EndOfStreamException("OCR worker exited without a result.");
+            }
+            token.ThrowIfCancellationRequested();
+            var result = JsonSerializer.Deserialize(json, OcrWorkerJson.Default.OcrWorkerResult);
+            if (result == null || result.Error.Length > 0) throw new InvalidDataException(result?.Error);
+            process.Refresh();
+            if (!process.HasExited && process.WorkingSet64 < 768L * 1024 * 1024)
+            {
+                lock (WorkerLock) _idleWorker = new IdleWorker(model, process);
+                cached = true;
+            }
+            return result;
+        }
+        finally { if (!cached) StopWorker(process); }
     }
 
     static OcrLineInfo ConvertModelLine(OcrWorkerLine line)

@@ -9,38 +9,57 @@ public static partial class OcrService
 {
     static bool IsCjk(char value) => value is >= '\u2E80' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF';
 
+    static bool CanReviewEnglish(OcrLine line)
+    {
+        string text = line.Text;
+        return !text.Any(IsCjk) && text.Any(char.IsAsciiLetter);
+    }
+
+    static Rect Bounds(OcrLine line)
+    {
+        var bounds = Rect.Empty;
+        foreach (var word in line.Words)
+        {
+            var box = word.BoundingRect;
+            bounds.Union(new Rect(box.X, box.Y, box.Width, box.Height));
+        }
+        return bounds;
+    }
+
     static IEnumerable<(OcrLine Line, double Angle)> ChooseOcrLines(OcrResult primary, OcrResult? latin)
     {
+        double primaryAngle = primary.TextAngle ?? 0;
+        double latinAngle = latin?.TextAngle ?? 0;
         if (primary.Lines.Count == 0 && latin != null)
-            return latin.Lines.Select(line => (line, latin.TextAngle ?? 0));
+            return latin.Lines.Select(line => (line, latinAngle));
+        var candidates = latin?.Lines.Where(value => value.Text.Any(char.IsAsciiLetter))
+            .Select(value => (Line: value, Bounds: Bounds(value)))
+            .Where(value => !value.Bounds.IsEmpty).ToArray();
         var used = new HashSet<OcrLine>();
         var result = new List<(OcrLine, double)>();
         foreach (var line in primary.Lines)
         {
             OcrLine chosen = line;
-            double angle = primary.TextAngle ?? 0;
-            if (latin != null && !line.Text.Any(IsCjk) && line.Text.Any(char.IsAsciiLetter))
+            double angle = primaryAngle;
+            if (candidates is { Length: > 0 } && CanReviewEnglish(line))
             {
-                Rect Bounds(OcrLine value)
-                {
-                    var bounds = Rect.Empty;
-                    foreach (var word in value.Words) bounds.Union(new Rect(word.BoundingRect.X, word.BoundingRect.Y,
-                        word.BoundingRect.Width, word.BoundingRect.Height));
-                    return bounds;
-                }
                 var bounds = Bounds(line);
-                var candidate = latin.Lines.Select(value => (Line: value, Bounds: Bounds(value)))
-                    .Where(value => value.Line.Text.Any(char.IsAsciiLetter) && !value.Bounds.IsEmpty)
-                    .OrderByDescending(value =>
-                    {
-                        var overlap = Rect.Intersect(value.Bounds, bounds);
-                        return overlap.IsEmpty ? 0 : overlap.Width * overlap.Height / Math.Max(1, bounds.Width * bounds.Height);
-                    }).FirstOrDefault();
-                if (candidate.Line != null)
+                double best = -1, bestArea = 0;
+                OcrLine? bestLine = null;
+                foreach (var candidate in candidates)
                 {
                     var overlap = Rect.Intersect(candidate.Bounds, bounds);
-                    if (!overlap.IsEmpty && overlap.Width * overlap.Height >= bounds.Width * bounds.Height * 0.6)
-                    { chosen = candidate.Line; angle = latin.TextAngle ?? 0; }
+                    double area = overlap.IsEmpty ? 0 : overlap.Width * overlap.Height;
+                    double score = area / Math.Max(1, bounds.Width * bounds.Height);
+                    if (score <= best) continue;
+                    best = score;
+                    bestArea = area;
+                    bestLine = candidate.Line;
+                }
+                if (bestLine != null && bestArea > 0 && bestArea >= bounds.Width * bounds.Height * 0.6)
+                {
+                    chosen = bestLine;
+                    angle = latinAngle;
                 }
             }
             if (used.Add(chosen)) result.Add((chosen, angle));

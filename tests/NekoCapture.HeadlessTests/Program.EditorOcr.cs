@@ -102,10 +102,20 @@ static partial class Program
             Layout();
             var pending = new TaskCompletionSource<OcrOutcome>();
             bool started = false;
-            var first = editor.RecognizeFrameAsync(_ => { started = true; return pending.Task; });
+            CancellationToken firstToken = default;
+            var first = editor.RecognizeFrameAsync((_, token) => { firstToken = token; started = true; return pending.Task; });
             AwaitFrame(() => started || first.IsCompleted);
             Require(started && !actions.Children[0].IsEnabled, "OCR must suspend incompatible editing actions.");
+            Layout();
+            var waiting = Find<Viewbox>().Single(v => AutomationProperties.GetAutomationId(v) == "ocr-toolbar");
+            Require(Find<OcrImageView>().Single().SelectedLength == 0
+                && VisualChildren(waiting).OfType<ProgressBar>().Single().IsIndeterminate
+                && !Find<Button>().Single(b => Equals(b.Content, Loc.T(K.Capture.CopyAll))).IsEnabled,
+                "Show the image and busy toolbar before the first recognition can finish.");
+            if (!video) BgraImage.SavePng(BgraImage.FromSource(RenderIcons(root, width, height))!,
+                Path.Combine(_output, "ocr-editor-pending.png"));
             Escape();
+            Require(firstToken.IsCancellationRequested, "Escape must cancel the pending recognition.");
             Require(actions.Children[0].IsEnabled, "Cancel must restore the previous actions immediately.");
 
             CapturedFrame? baked = null;
@@ -113,7 +123,7 @@ static partial class Program
             {
                 Lines = [new("NekoCapture", [new("NekoCapture", new Rect(34, 33, 226, 36), 0)], 0, default)],
             };
-            var task = editor.RecognizeFrameAsync(async frame =>
+            var task = editor.RecognizeFrameAsync(async (frame, _) =>
             {
                 baked = frame;
                 if (!video)
