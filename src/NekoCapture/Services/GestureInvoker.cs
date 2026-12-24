@@ -19,7 +19,8 @@ sealed class GestureInvoker : GC.IChainInvoker
     public bool InvokeChain(GC.GestureBinding binding)
     {
         if (binding.Actions.Count == 0) return false;
-        Post(() => RunOnUi(_host, binding));
+        long posted = System.Diagnostics.Stopwatch.GetTimestamp();
+        Post(() => Capture.PickerTiming.Dispatch([], posted, () => RunOnUi(_host, binding)));
         return true;
     }
 

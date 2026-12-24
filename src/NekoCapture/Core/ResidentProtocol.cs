@@ -65,6 +65,9 @@ internal partial class ResidentJson : JsonSerializerContext { }
 /// <summary>同目录同用户进程之间的有界窗口消息；消息只受理命令，不传递帧像素。</summary>
 internal static class ResidentProtocol
 {
+    /// <summary>启动时按程序目录中的标记启用独立选区计时，不在输入回调内访问文件。</summary>
+    internal static readonly bool WakeTracing = File.Exists(Path.Combine(AppContext.BaseDirectory, "wake-trace.enabled"));
+
     /// <summary>消息窗口的进程间数据标记。</summary>
     internal const long DataTag = 0x46435253;
     /// <summary>界面进程的常驻协作参数。</summary>

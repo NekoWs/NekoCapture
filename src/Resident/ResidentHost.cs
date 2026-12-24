@@ -12,7 +12,7 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
     private readonly GestureEngine _engine;
     private readonly GestureEngine _syntheticEngine;
     private readonly HashSet<int> _knownKeys = [];
-    private readonly ConcurrentQueue<string[]> _work = new();
+    private readonly ConcurrentQueue<(string[] Args, long Hook, long Lag, long Queued)> _work = new();
     private readonly ConcurrentQueue<ResidentManifest> _manifests = new();
     private readonly Queue<string[]> _pending = new();
     private readonly AutoResetEvent _workReady = new(false);
@@ -25,6 +25,9 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
     private volatile bool _stopping, _paused;
     private bool _workerReady, _syncRequested, _tickActive;
     private long _workerStarted;
+    private readonly bool _traceWake = ResidentProtocol.WakeTracing;
+    private long _hookStart, _inputLag;
+    private int _sendAttempt;
     private ResidentManifest _manifest = new();
     private ResidentManifest? _inputSnapshot;
     private GestureBinding[] _runtimeBindings = [];
@@ -128,7 +131,9 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
     private void QueueWork(string[] arguments)
     {
         if (_stopping) return;
-        _work.Enqueue(arguments);
+        bool timed = _traceWake && arguments.Length == 2 && arguments[0] is "--run-binding" or "--run-trigger";
+        bool input = timed && _hookStart != 0 && arguments[0] == "--run-binding";
+        _work.Enqueue((arguments, input ? _hookStart : 0, input ? _inputLag : -1, timed ? Stopwatch.GetTimestamp() : 0));
         try { _workReady.Set(); } catch (ObjectDisposedException) { }
     }
 
@@ -137,10 +142,17 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
         while (!_stopping)
         {
             _workReady.WaitOne();
-            while (!_stopping && _work.TryDequeue(out var args))
+            while (!_stopping && _work.TryDequeue(out var work))
             {
                 try
                 {
+                    var args = work.Args;
+                    if (work.Queued != 0)
+                    {
+                        long taken = Stopwatch.GetTimestamp();
+                        args = [.. args, "wake1", work.Hook.ToString(), work.Lag.ToString(),
+                            work.Queued.ToString(), taken.ToString(), "", ""];
+                    }
                     string command = args.FirstOrDefault() ?? "";
                     switch (command)
                     {
@@ -206,12 +218,18 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
         while (sink != IntPtr.Zero && _pending.TryPeek(out var args))
         {
             using var priority = new NekoCapture.Core.HotkeyPriority(_manifest.HotkeyBoost && args[0] == "--run-binding");
+            if (_traceWake && args.Length == 9 && args[2] == "wake1" && args[0] is "--run-binding" or "--run-trigger")
+            {
+                args[7] = Stopwatch.GetTimestamp().ToString();
+                args[8] = (++_sendAttempt).ToString();
+            }
             if (!ResidentProtocol.Send(sink, args))
             {
                 _retry ??= new Timer(_ => QueueWork(["--retry-ui"]));
                 _retry.Change(100, Timeout.Infinite); break;
             }
             _pending.Dequeue();
+            _sendAttempt = 0;
         }
     }
 
@@ -248,6 +266,8 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
 
     private IntPtr KeyProc(int code, IntPtr w, IntPtr l)
     {
+        long start = _traceWake ? Stopwatch.GetTimestamp() : 0;
+        long arrived = _traceWake ? Environment.TickCount64 : 0;
         if (code >= 0 && !_paused)
         {
             try
@@ -257,17 +277,23 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
                     return CallNextHookEx(IntPtr.Zero, code, w, l);
                 bool down = (info.Flags & 0x80) == 0;
                 var mods = NekoCapture.Core.GestureModifiers.AfterKeyboardEvent(ReadMods(), (int)info.Key, down, KeyIsDown);
-                long time = NekoCapture.Core.GestureClock.Expand(info.Time, Environment.TickCount64);
+                long now = Environment.TickCount64;
+                long time = NekoCapture.Core.GestureClock.Expand(info.Time, now);
+                _hookStart = start;
+                _inputLag = arrived - time;
                 bool swallow = down ? _engine.OnKeyDown((int)info.Key, mods, time) : _engine.OnKeyUp((int)info.Key, mods, time);
                 UpdateTick(); if (swallow) return 1;
             }
             catch { }
+            finally { _hookStart = 0; }
         }
         return CallNextHookEx(IntPtr.Zero, code, w, l);
     }
 
     private IntPtr MouseProc(int code, IntPtr w, IntPtr l)
     {
+        long start = _traceWake ? Stopwatch.GetTimestamp() : 0;
+        long arrived = _traceWake ? Environment.TickCount64 : 0;
         if (code >= 0 && !_paused)
         {
             try
@@ -275,12 +301,16 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
                 int message = w.ToInt32();
                 if (message is not (0x0201 or 0x0204 or 0x0207 or 0x0202 or 0x0205 or 0x0208)) return CallNextHookEx(IntPtr.Zero, code, w, l);
                 var info = Marshal.PtrToStructure<MouseData>(l);
-                long time = NekoCapture.Core.GestureClock.Expand(info.Time, Environment.TickCount64);
+                long now = Environment.TickCount64;
+                long time = NekoCapture.Core.GestureClock.Expand(info.Time, now);
+                _hookStart = start;
+                _inputLag = arrived - time;
                 if (message is 0x0201 or 0x0204 or 0x0207) _engine.OnMouseDown(message, ReadMods(), time);
                 else if (message is 0x0202 or 0x0205 or 0x0208) _engine.OnMouseUp(message, ReadMods(), time);
                 UpdateTick();
             }
             catch { }
+            finally { _hookStart = 0; }
         }
         return CallNextHookEx(IntPtr.Zero, code, w, l);
     }

@@ -9,6 +9,9 @@ namespace NekoCapture.Overlays;
 /// <summary>按显示帧合并指针更新，停留后异步查询控件；过期结果不改变选区。</summary>
 public sealed partial class RegionPickerWindow
 {
+    /// <summary>本次选区第一次可见渲染的计时，隐藏时结束未完成的记录。</summary>
+    internal Capture.PickerTiming? FirstRenderTiming { get; set; }
+
     private readonly int _snapDwellMs;
     private bool _immediateProbePending;
     private Point? _pointerPending;
@@ -43,6 +46,11 @@ public sealed partial class RegionPickerWindow
 
     private void PointerFrame(object? sender, EventArgs args)
     {
+        if (FirstRenderTiming != null && IsVisible)
+        {
+            FirstRenderTiming.Render();
+            FirstRenderTiming = null;
+        }
         if (_pointerPending is { } point)
         {
             _pointerPending = null;

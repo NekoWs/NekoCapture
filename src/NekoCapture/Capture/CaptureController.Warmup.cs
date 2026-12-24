@@ -88,9 +88,10 @@ public sealed partial class CaptureController
     /// <param name="recordMode">初始是否为录制模式。</param>
     /// <param name="showModeSwitch">是否显示截图与录制模式按钮。</param>
     /// <param name="prepared">取帧期间重置的隐藏窗口和当时的选区，接管输入前再次核对。</param>
+    /// <param name="timing">当前选区的分段计时。</param>
     /// <returns>尚未显示的选区窗。</returns>
     RegionPickerWindow AcquirePicker(MonitorInfo monitor, CapturedFrame? frozen, BitmapSource? source,
-        bool recordMode, bool showModeSwitch, (RegionPickerWindow? Shell, RectI? Region) prepared)
+        bool recordMode, bool showModeSwitch, (RegionPickerWindow? Shell, RectI? Region) prepared, PickerTiming? timing)
     {
         string key = PickerShellKey(monitor);
         if (_pickerShell != null && _pickerShellKey == key && _pickerShell.CanReuse(source))
@@ -98,7 +99,8 @@ public sealed partial class CaptureController
             var region = _settings.Current.ShowLastRegion ? StoredRegion()?.Bounds : null;
             if (_pickerShell != prepared.Shell || !Nullable.Equals(prepared.Region, region))
                 _pickerShell.PrepareReopen(region, recordMode, showModeSwitch);
-            _pickerShell.Reopen(frozen, source);
+            timing?.Mark("restoreLayout");
+            _pickerShell.Reopen(frozen, source, timing);
             return _pickerShell;
         }
         if (_pickerShell != null) { _pickerShell.Close(); _pickerShell = null; }

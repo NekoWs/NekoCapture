@@ -31,6 +31,7 @@ static partial class Program
             ("trigger-hold", TestHold),
             ("hotkey-boost", TestHotkeyBoost),
             ("trace-writes", TestTraceWrites),
+            ("picker-timing", TestPickerTiming),
             ("resident-idle", TestResidentIdle),
             ("recording-route", TestRecordingRoute),
             ("behavior-presets", TestPresets),

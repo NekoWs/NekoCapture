@@ -181,6 +181,7 @@ internal static class ResidentBridge
     /// <returns>合法命令已受理时为 true。</returns>
     internal static bool Receive(IntPtr sender, IntPtr payload)
     {
+        long received = Stopwatch.GetTimestamp();
         if (!IsWorker || _retiring || ResidentProtocol.Receive(sender, payload, ResidentPath) is not { } arguments) return false;
         _activity++; _quietSince = Environment.TickCount64;
         // 窗口入口与热键入口不等会话保存：保存的是上一份产物的元数据，和打开选区/菜单无关。
@@ -191,7 +192,9 @@ internal static class ResidentBridge
         Application.Current.Dispatcher.BeginInvoke(() =>
         {
             EnsureIdleTimer();
-            if (immediate || !_saving) Execute(arguments);
+            if (arguments.FirstOrDefault() is "--run-binding" or "--run-trigger" or "--picker")
+                Capture.PickerTiming.Dispatch(arguments, received, () => Execute(arguments));
+            else if (immediate || !_saving) Execute(arguments);
             else Deferred.Enqueue(() => Execute(arguments));
         }, immediate ? DispatcherPriority.Send : DispatcherPriority.Normal);
         return true;

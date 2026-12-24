@@ -15,9 +15,10 @@ internal sealed class PickerDevice : IDisposable
     /// <summary>仅用于整屏定格的空白像素。</summary>
     internal PickerBuffers Buffers { get; } = new();
 
-    private static Target Create(MonitorInfo monitor, IntPtr handle)
+    private static Target Create(MonitorInfo monitor, IntPtr handle, PickerTiming? timing = null)
     {
         var item = WgcNative.CreateItemForMonitor(handle);
+        timing?.Mark("hdrItemCreated");
         return new(monitor, handle, item, new DesktopSnapshot.SnapshotDevice(handle));
     }
 
@@ -51,8 +52,9 @@ internal sealed class PickerDevice : IDisposable
     /// <param name="monitor">本次定格的完整显示器。</param>
     /// <param name="handle">本次捕获的 HMONITOR。</param>
     /// <param name="white">当前 SDR 参考白倍率。</param>
+    /// <param name="timing">本次选区的分段计时。</param>
     /// <returns>同帧的 BGRA 与 HDR 像素。</returns>
-    internal CapturedFrame Grab(MonitorInfo monitor, IntPtr handle, float white)
+    internal CapturedFrame Grab(MonitorInfo monitor, IntPtr handle, float white, PickerTiming? timing = null)
     {
         Target? cached = null;
         lock (_gate)
@@ -63,15 +65,19 @@ internal sealed class PickerDevice : IDisposable
                 _ready = null;
             }
         }
+        timing?.Mark(cached != null ? "hdrDeviceHit" : "hdrDeviceMiss");
         if (cached != null)
         {
             try { return Capture(cached); }
             catch (Exception error) when (error is COMException or InvalidOperationException)
             {
+                timing?.Mark("hdrDeviceRetry");
                 Core.Trace.Log("picker target expired: " + error.Message);
             }
         }
-        return Capture(Create(monitor, handle));
+        var target = Create(monitor, handle, timing);
+        timing?.Mark("hdrDeviceCreated");
+        return Capture(target);
 
         CapturedFrame Capture(Target target)
         {
@@ -79,7 +85,7 @@ internal sealed class PickerDevice : IDisposable
             try
             {
                 frame = DesktopSnapshot.ReadScRgbFrame(target.Item, target.Device, white, preserveAlpha: false,
-                    expected: monitor.Bounds, buffers: Buffers);
+                    expected: monitor.Bounds, buffers: Buffers, timing: timing);
             }
             catch
             {

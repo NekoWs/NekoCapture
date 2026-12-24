@@ -77,6 +77,7 @@ public sealed partial class CaptureController : IDisposable
     /// </summary>
     public void Initialize()
     {
+        PickerTiming.Initialize();
         InitializeCaptureHistory();
         _outlineOn = _settings.Current.AlwaysShowRegionOutline;
         if (_outlineOn) ShowOutlineIfStored();
@@ -172,8 +173,20 @@ public sealed partial class CaptureController : IDisposable
 
     async Task OpenChainPickerAsync(RunContext context, bool initialRecordMode, bool showModeSwitch = true)
     {
+        var timing = PickerTiming.Begin(context);
+        try { await OpenPickerAsync(context, initialRecordMode, showModeSwitch, timing); }
+        catch
+        {
+            timing?.Finish("failed");
+            throw;
+        }
+    }
+
+    async Task OpenPickerAsync(RunContext context, bool initialRecordMode, bool showModeSwitch, PickerTiming? timing)
+    {
         var cursor = Win32Wrap.GetCursorPosition();
         var monitor = Monitors.Nearest(cursor.X, cursor.Y);
+        timing?.Mark("monitor");
         State = Phase.SelectingScope;
         CaptureToast.DismissCurrent();
         HideOutline();
@@ -181,34 +194,44 @@ public sealed partial class CaptureController : IDisposable
         long tGrab = Environment.TickCount64;
         bool boost = HotkeyPriority.Active && _settings.Current.HotkeyBoost;
         var device = _settings.Current is { HotkeyBoost: true, FreezeOnSelect: true } ? _pickerDevice ??= new() : null;
+        timing?.Mark(_settings.Current.FreezeOnSelect ? "freeze" : "live");
         // 取帧和位图转换都放到后台，避免整屏像素处理阻塞界面线程。
         var grab = _settings.Current.FreezeOnSelect
             ? Task.Factory.StartNew(() =>
                 {
+                    timing?.Mark("grabThread");
                     using var priority = new HotkeyPriority(boost);
-                    var frame = DesktopSnapshot.Grab(monitor, device);
+                    var frame = DesktopSnapshot.Grab(monitor, device, timing);
+                    timing?.Mark(frame == null ? "noFrame" : "grabbed");
                     System.Windows.Media.Imaging.BitmapSource? image = null;
                     if (frame != null) try { image = BgraImage.ToPickerSource(frame); } catch { }
+                    timing?.Mark(image == null ? "noBitmap" : "bitmap");
                     return (frame, image);
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
             : Task.FromResult<(CapturedFrame? Frame, System.Windows.Media.Imaging.BitmapSource? Image)>((null, null));
         (RegionPickerWindow? Shell, RectI? Region) prepared = default;
+        long layout = timing == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         if (!grab.IsCompleted && _pickerShell is { IsVisible: false } shell && _pickerShellKey == PickerShellKey(monitor))
         {
             prepared = (shell, _settings.Current.ShowLastRegion ? StoredRegion()?.Bounds : null);
             shell.PrepareReopen(prepared.Region, initialRecordMode, showModeSwitch);
+            timing?.Layout(layout);
         }
         var (frozen, source) = await grab;
+        timing?.Mark("uiResume");
         using var showPriority = new HotkeyPriority(boost && _settings.Current.HotkeyBoost);
         Trace.Log($"picker frozen dt={Environment.TickCount64 - tGrab}ms");
         if (_disposed || context.Cancelled)
         {
+            timing?.Finish("cancelled");
             _selectionCompletion?.TrySetResult(false);
             if (!_disposed) State = Phase.Idle;
             return;
         }
         long tBuild = Environment.TickCount64;
-        _picker = AcquirePicker(monitor, frozen, source, initialRecordMode, showModeSwitch, prepared);
+        var previous = _pickerShell;
+        _picker = AcquirePicker(monitor, frozen, source, initialRecordMode, showModeSwitch, prepared, timing);
+        timing?.Mark(ReferenceEquals(_picker, previous) ? "reused" : "built");
         var selectionCompletion = _selectionCompletion;
         _picker.Result += async (region, hwnd) =>
         {
@@ -253,7 +276,10 @@ public sealed partial class CaptureController : IDisposable
         };
         Trace.Log($"picker built dt={Environment.TickCount64 - tBuild}ms");
         long tShow = Environment.TickCount64;
+        _picker.FirstRenderTiming = timing;
+        timing?.BeginShow();
         _picker.Show();
+        timing?.EndShow();
         Trace.Log($"picker shown dt={Environment.TickCount64 - tShow}ms");
         // 选区已显示时再唤醒剪贴板进程，利用拖选时间恢复后台服务。
         Encoding.ClipboardBroker.WarmUp();

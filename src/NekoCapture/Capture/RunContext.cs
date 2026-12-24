@@ -5,6 +5,9 @@ namespace NekoCapture.Capture;
 /// <summary>一条动作链独占的输入与产物。帧像素只读共享，烘焙帧租约持续到本链及交接完成。</summary>
 public sealed class RunContext
 {
+    /// <summary>由启动入口同步交给本链的计时信息，首次打开选区后释放。</summary>
+    internal PickerTiming? Timing { get; set; } = PickerTiming.Take();
+
     /// <summary>捕获区域，物理像素、虚拟桌面绝对坐标。</summary>
     public RectI? Region { get; set; }
     /// <summary>捕获所在显示器。</summary>

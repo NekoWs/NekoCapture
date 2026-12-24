@@ -49,12 +49,22 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 - 业务控件使用 `Fluent.Ui` 或现有公共工厂。键位录入集中在「触发」，文案集中在 `Core/Strings`，调用方通过 `K.<界面>.<名字>` 取词。设置与编辑器的 SVG 图标集中在 [图标源](assets/interface-icons.svg)，用 `Fluent.Vector` 接入主题。其他界面的 Segoe Fluent Icons PUA 字形用 GlyphProbe 核对。动效由 `Fluent.Motion` 定义。
 - 注释只写当前契约。新增或修改的 `public`、`internal` 成员补齐中文 XML 文档、参数和返回值。单个产品源文件最多 700 行，按职责拆分。
 
+## 选区唤醒计时
+
+在可写的试用目录中，给同目录的主程序和常驻程序放一个空文件 `wake-trace.enabled`，重新启动两者。计时单独写入同目录的 `wake-timing.log`，约 2 MiB 时轮转为 `wake-timing.log.1`，只保留一份轮转文件。移走标记并重启即可关闭。无需设置 `NC_TRACE_FILE` 或开启逐键跟踪。计时日志不含按键、绑定名、窗口标题或画面。
+
+- 按日期和 `id` 归并一次选区。进入选区准备一秒后尚未结束时可先写出 `waiting`。终态为 `render`、`hidden`、`cancelled` 或 `failed`。`render` 指窗口可见后的首次 WPF Rendering 回调，不能测量显示器实际出光。
+- `totalMs` 从来源起点计时。真实手势 `hook` 从钩子入口算，`binding` 与 `tray` 从常驻投递算，`ui` 与 `local` 从界面收到请求或本地入口算。`inputAgeMs` 是系统输入时间到钩子入口的粗略毫秒数，单独列出。负值表示没有样本。
+- `stagesMs` 下各字段是距上一阶段的毫秒数。`match`、`queue`、`workerReady`、`ipc`、`dispatch` 涵盖手势匹配、常驻排队、等待转发、进程通信和界面调度。重试次数可由发送次数 `attempt` 判断，重试等待计入 `workerReady`。`hdrStartCaptureEnd`、`hdrFirstFrame`、`hdrMapped`、`hdrConverted` 分别对应启动会话、等帧、回读和转换。随后观察 `bitmap`、`uiResume`、`inputHook`、`showBegin` 和 `render`。
+- `showMs` 是 Show 完整调用时长。`renderInShow=True` 表示首帧回调早于 Show 返回，此时按首帧时间结算。若较晚，阶段表中还会列出 `showReturn`。隐藏布局 `parallelLayoutMs` 与取帧重叠，它和 `showMs` 都不重复计入总时长。
+- `intervalMs` 是同一界面进程两次开框的间隔。`idleSampleAgeMs`、`idleWsMiB`、`paused` 和 `prefetchAgeMs` 表示最近空闲检查距今多久、检查前后的工作集、预热是否暂停及最近预取请求距今多久。`wsMiB`、`availMiB` 是选区准备开始和记录时的进程工作集与系统可用内存。`faults` 含软硬缺页，不能据此推算磁盘读取次数。`gen2` 是同期二代垃圾回收次数。
+
 ## 验证与提交
 
 | 改动范围 | 验证方式 |
 | --- | --- |
 | 触发、录制路由、行为事件 | `trigger-hold`、`hotkey-boost`、`recording-route`、`behavior-presets`、`behavior-events` |
-| 空闲保存、慢盘与选区预热 | `resident-idle`、`trace-writes`、`picker-startup`、`picker-hdr-snapshot` |
+| 空闲保存、慢盘与选区预热 | `resident-idle`、`trace-writes`、`picker-timing`、`picker-startup`、`picker-hdr-snapshot` |
 | 配置、帧仓、编码、拼接 | `settings-storage`、`frame-store`、`recording-fps`、`image-output`、`scroll-stitch` |
 | 控件吸附、裁切与透明 PNG | `control-border-crop`、`control-matte`、`control-contours`、`pin-interactions` |
 | 原图选字、贴图、截图提示与录制面板 | `ocr-result`、`ocr-selection`、`ocr-overlay-layout`、`editor-ocr`、`pin-interactions`、`capture-feedback` |

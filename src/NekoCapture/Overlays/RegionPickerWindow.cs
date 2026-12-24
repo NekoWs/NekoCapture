@@ -539,7 +539,7 @@ public sealed partial class RegionPickerWindow : Window
                 st.BeginAnimation(ScaleTransform.ScaleYProperty, MaskAnim(1, Core.Fluent.Motion.EnterMs, Core.Fluent.Motion.PressMs));
             }
             // 这里不 Activate、不抢键盘焦点——选区窗是非激活窗，键由 HotkeyManager 全局钩子代收（见 OnPickerKey）。
-            if (!_warmup) StartSession();
+            if (!_warmup) StartSession(FirstRenderTiming);
         };
 
         // 选区窗没有 WPF KeyDown 处理：非激活窗（WS_EX_NOACTIVATE）收不到路由键事件，

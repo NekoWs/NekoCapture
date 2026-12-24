@@ -117,7 +117,8 @@ public sealed partial class RegionPickerWindow
     /// <summary>确认复用后挂接本次快照并启动交互。调用方随后显示窗口。</summary>
     /// <param name="frozen">定格帧，实时模式或取帧失败时为空。</param>
     /// <param name="source">可供界面线程直接使用的位图。</param>
-    internal void Reopen(CapturedFrame? frozen, BitmapSource? source)
+    /// <param name="timing">本次复用的分段计时。</param>
+    internal void Reopen(CapturedFrame? frozen, BitmapSource? source, PickerTiming? timing = null)
     {
         _warmup = false;
         _finished = false;
@@ -127,7 +128,8 @@ public sealed partial class RegionPickerWindow
             _freezeBg.BeginAnimation(OpacityProperty, null);
             _freezeBg.Opacity = _opaqueFreeze || _snap != null ? 1 : 0;
         }
-        StartSession();
+        timing?.Mark("attachBitmap");
+        StartSession(timing);
         if (_freeze && _snap == null) StartFreezeSnapshot();
         if (_freeze && _windowCapture && _pregrabMax > 0) DeferWindowPregrab();
     }
@@ -172,7 +174,7 @@ public sealed partial class RegionPickerWindow
     }
 
     /// <summary>本次选区开始接管全局键、顶层巡检与指针采样；重复调用安全。</summary>
-    private void StartSession()
+    private void StartSession(PickerTiming? timing = null)
     {
         if (_sessionActive) return;
         _sessionActive = true;
@@ -180,7 +182,9 @@ public sealed partial class RegionPickerWindow
         _topTimer.Start();
         StartPointerUpdates();
         AttachNudgeKeys(session);
+        timing?.Mark("pointer");
         Services.HotkeyManager.PickerActive = true;
+        timing?.Mark("inputHook");
         Services.HotkeyManager.PickerKey = vk => OnPickerKey(vk, session);
     }
 
@@ -196,6 +200,8 @@ public sealed partial class RegionPickerWindow
     /// <summary>结束本次选区对全局键与采样的接管；隐藏窗口后不再拦截用户按键。</summary>
     private void EndSession()
     {
+        FirstRenderTiming?.Finish("hidden");
+        FirstRenderTiming = null;
         if (!_sessionActive) return;
         _sessionActive = false;
         _topTimer.Stop();

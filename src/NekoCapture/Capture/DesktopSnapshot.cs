@@ -13,9 +13,10 @@ internal static partial class DesktopSnapshot
     /// <summary>在后台取定格帧。HDR 显示器先保留亮度范围，再将其映射到 SDR。</summary>
     /// <param name="monitor">选区所在显示器。</param>
     /// <param name="device">快捷键选区可复用的空闲设备。</param>
+    /// <param name="timing">本次选区的分段计时。</param>
     /// <returns>整屏 BGRA 帧，取帧失败时为 null。</returns>
-    internal static CapturedFrame? Grab(MonitorInfo monitor, PickerDevice? device = null)
-        => GrabRegion(monitor.Bounds, monitor, freeze: true, device);
+    internal static CapturedFrame? Grab(MonitorInfo monitor, PickerDevice? device = null, PickerTiming? timing = null)
+        => GrabRegion(monitor.Bounds, monitor, freeze: true, device, timing);
 
     /// <summary>抓取单屏区域的 HDR 像素和 SDR 映射。跨屏或 WGC 失败时使用 GDI。</summary>
     /// <param name="region">需要采集的物理像素范围。</param>
@@ -24,32 +25,39 @@ internal static partial class DesktopSnapshot
     internal static CapturedFrame? GrabRegion(RectI region, string deviceName)
         => GrabRegion(region, Monitors.ByDevice(deviceName), freeze: false);
 
-    private static CapturedFrame? GrabRegion(RectI region, MonitorInfo? monitor, bool freeze, PickerDevice? device = null)
+    private static CapturedFrame? GrabRegion(RectI region, MonitorInfo? monitor, bool freeze,
+        PickerDevice? device = null, PickerTiming? timing = null)
     {
         bool hdrDetected = false;
         try
         {
-            if (monitor != null && WindowCapture.Intersect(region, monitor.Bounds).Equals(region)
-                && DisplayHdr.GetSdrWhiteScale(monitor.DeviceName) is { } white)
+            var whiteScale = monitor != null && WindowCapture.Intersect(region, monitor.Bounds).Equals(region)
+                ? DisplayHdr.GetSdrWhiteScale(monitor.DeviceName) : null;
+            timing?.Mark(whiteScale.HasValue ? "hdrDetected" : "hdrUnavailable");
+            if (monitor != null && whiteScale is { } white)
             {
                 hdrDetected = true;
                 var handle = monitor.ResolveHMonitor();
                 var local = new RectI(region.X - monitor.Bounds.X, region.Y - monitor.Bounds.Y, region.W, region.H);
                 var frame = device != null && region.Equals(monitor.Bounds)
-                    ? device.Grab(monitor, handle, white)
+                    ? device.Grab(monitor, handle, white, timing)
                     : GrabScRgb(WgcNative.CreateItemForMonitor(handle), handle, white, preserveAlpha: false,
-                        crop: local, expected: monitor.Bounds);
+                        crop: local, expected: monitor.Bounds, timing: timing);
+                timing?.Mark("hdrFrameReady");
                 Core.Trace.Log($"HDR snapshot WGC {frame.W}x{frame.H} white={white:F3}");
                 return frame;
             }
         }
         catch (Exception ex)
         {
+            timing?.Mark(hdrDetected ? "hdrCaptureFailed" : "hdrProbeFailed");
             Core.Trace.Log($"HDR snapshot: {ex.Message}");
             if (freeze && hdrDetected) return null;
         }
 
-        return device == null ? LiveCapture.Grab(region) : LiveCapture.GrabPicker(region, device.Buffers);
+        timing?.Mark("gdiBegin");
+        try { return device == null ? LiveCapture.Grab(region) : LiveCapture.GrabPicker(region, device.Buffers); }
+        finally { timing?.Mark("gdiEnd"); }
     }
 
     /// <summary>从 WGC 获取 FP16 静图并转换成 SDR。</summary>
@@ -59,12 +67,15 @@ internal static partial class DesktopSnapshot
     /// <param name="preserveAlpha">是否保留窗口的透明像素。</param>
     /// <param name="crop">捕获项内的像素范围，空值表示整个捕获项。</param>
     /// <param name="expected">显示器的预期物理范围，窗口截图不指定。</param>
+    /// <param name="timing">本次选区的分段计时。</param>
     /// <returns>同帧的 BGRA 和 HDR 像素。</returns>
     internal static CapturedFrame GrabScRgb(GraphicsCaptureItem item, IntPtr monitor, float white, bool preserveAlpha,
-        RectI? crop = null, RectI? expected = null)
+        RectI? crop = null, RectI? expected = null, PickerTiming? timing = null)
     {
+        timing?.Mark("hdrItemCreated");
         using var device = new SnapshotDevice(monitor);
-        return ReadScRgbFrame(item, device, white, preserveAlpha, crop, expected);
+        timing?.Mark("hdrDeviceCreated");
+        return ReadScRgbFrame(item, device, white, preserveAlpha, crop, expected, timing: timing);
     }
 
     /// <summary>独占的静图设备，预先完成 WinRT 投影与 D3D11 回读接口初始化。</summary>
@@ -106,9 +117,11 @@ internal static partial class DesktopSnapshot
     /// <param name="crop">相对捕获项的裁剪范围，留空读取完整帧。</param>
     /// <param name="expected">显示器的预期物理范围，窗口截图不指定。</param>
     /// <param name="buffers">选区预热的空白像素，普通截图不使用。</param>
+    /// <param name="timing">本次选区的分段计时。</param>
     /// <returns>同帧的 BGRA 和 HDR 像素。</returns>
     internal static CapturedFrame ReadScRgbFrame(GraphicsCaptureItem item, SnapshotDevice target, float white,
-        bool preserveAlpha, RectI? crop = null, RectI? expected = null, PickerBuffers? buffers = null)
+        bool preserveAlpha, RectI? crop = null, RectI? expected = null, PickerBuffers? buffers = null,
+        PickerTiming? timing = null)
     {
         var size = item.Size;
         if (expected is { } bounds && (size.Width != bounds.W || size.Height != bounds.H))
@@ -123,39 +136,60 @@ internal static partial class DesktopSnapshot
         var readback = target.Readback;
         using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
             target.Device, DirectXPixelFormat.R16G16B16A16Float, 1, size);
+        timing?.Mark("hdrPoolCreated");
         using var session = pool.CreateCaptureSession(item);
+        timing?.Mark("hdrSessionCreated");
         try { session.IsCursorCaptureEnabled = false; } catch { }
         try { WgcNative.SetBorderRequired(session, false); } catch { }
+        timing?.Mark("hdrSessionConfigured");
 
         IntPtr texture = readback.CreateStaging(region.W, region.H, (uint)DirectXPixelFormat.R16G16B16A16Float);
         try
         {
-            using var frame = WaitForFrame(pool, session);
+            timing?.Mark("hdrStagingCreated");
+            using var frame = WaitForFrame(pool, session, timing);
             if (frame.ContentSize.Width != width || frame.ContentSize.Height != height)
                 throw new InvalidOperationException("WGC snapshot size changed");
 
             readback.CopyAndMap(frame.Surface, texture, region, out IntPtr data, out int stride);
-            try { return ReadScRgb(data, stride, region.W, region.H, white, preserveAlpha, buffers); }
+            try
+            {
+                timing?.Mark("hdrMapped");
+                var pixels = ReadScRgb(data, stride, region.W, region.H, white, preserveAlpha, buffers, timing);
+                timing?.Mark("hdrConverted");
+                return pixels;
+            }
             finally { readback.UnmapRead(texture); }
         }
         finally { Marshal.Release(texture); }
     }
 
-    private static Direct3D11CaptureFrame WaitForFrame(Direct3D11CaptureFramePool pool, GraphicsCaptureSession session)
+    private static Direct3D11CaptureFrame WaitForFrame(
+        Direct3D11CaptureFramePool pool, GraphicsCaptureSession session, PickerTiming? timing)
     {
         using var ready = new ManualResetEventSlim();
         void Arrived(Direct3D11CaptureFramePool sender, object args) => Core.Wake.Set(ready);
         pool.FrameArrived += Arrived;
         try
         {
+            timing?.Mark("hdrStartCaptureBegin");
             session.StartCapture();
             long deadline = Environment.TickCount64 + 600;
+            timing?.Mark("hdrStartCaptureEnd");
             while (true)
             {
                 ready.Reset();
-                if (pool.TryGetNextFrame() is { } frame) return frame;
+                if (pool.TryGetNextFrame() is { } frame)
+                {
+                    timing?.Mark("hdrFirstFrame");
+                    return frame;
+                }
                 long remaining = deadline - Environment.TickCount64;
-                if (remaining <= 0) throw new TimeoutException("WGC HDR snapshot frame");
+                if (remaining <= 0)
+                {
+                    timing?.Mark("hdrFirstFrameTimeout");
+                    throw new TimeoutException("WGC HDR snapshot frame");
+                }
                 ready.Wait((int)remaining);
             }
         }
@@ -170,11 +204,13 @@ internal static partial class DesktopSnapshot
     /// <param name="white">显示器的 SDR 参考白，以 80 nits 为单位。</param>
     /// <param name="preserveAlpha">是否保留窗口透明度。</param>
     /// <param name="buffers">本次可独占领取的预热空白像素。</param>
+    /// <param name="timing">本次选区的分段计时。</param>
     /// <returns>同帧的 BGRA 和 HDR 像素。</returns>
     internal static CapturedFrame ReadScRgb(IntPtr data, int stride, int width, int height, float white, bool preserveAlpha,
-        PickerBuffers? buffers = null)
+        PickerBuffers? buffers = null, PickerTiming? timing = null)
     {
         var prepared = buffers?.Take(width, height, hdr: true);
+        timing?.Mark(prepared != null ? "hdrPixelsHit" : "hdrPixelsMiss");
         byte[] bgra = prepared?.Bgra ?? GC.AllocateUninitializedArray<byte>(checked(width * height * 4));
         short[] rgba = prepared?.Hdr?.Rgba ?? GC.AllocateUninitializedArray<short>(bgra.Length);
         int rowLength = width * 4;

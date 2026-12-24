@@ -56,7 +56,15 @@ internal sealed class PickerWarmth : IDisposable
             var memory = new Win32.MEMORYSTATUSEX();
             if (!Win32.GlobalMemoryStatusEx(memory)) return;
             _paused = !CanRefresh(memory.ullAvailPhys, memory.dwMemoryLoad, _paused);
-            if (_paused) return;
+            if (_paused)
+            {
+                if (Runtime.ResidentProtocol.WakeTracing)
+                {
+                    long workingSet = Environment.WorkingSet;
+                    PickerTiming.NoteIdle(workingSet, workingSet, true, false);
+                }
+                return;
+            }
 
             if ((_ranges.Length == 0 || (request != 0 && !_learnedPicker)) && Environment.WorkingSet > 32L << 20)
             {
@@ -72,13 +80,15 @@ internal sealed class PickerWarmth : IDisposable
             }
             if (!CanContinue(request)) return;
             long before = Environment.WorkingSet;
-            if (_ranges.Length != 0 && now >= _nextPrefetch && IsCold())
+            bool prefetch = _ranges.Length != 0 && now >= _nextPrefetch && IsCold();
+            if (prefetch)
             {
                 _nextPrefetch = now + 90000;
                 Prefetch(request);
             }
             if (CanContinue(request)) _buffers()?.RefreshPages();
             long after = Environment.WorkingSet;
+            if (CanContinue(request)) PickerTiming.NoteIdle(before, after, false, prefetch);
             if (after - before > 8L << 20)
                 Trace.Log($"picker pages restored workingSetMiB={before >> 20}->{after >> 20}");
         }

@@ -8,6 +8,7 @@ namespace NekoCapture.Core;
 /// </summary>
 public static class Trace
 {
+    static readonly List<LogWriter> ExitWriters = [];
     /// <summary>跟踪日志落点；程序不是从仓库里的构建输出运行时为 null，那时一个字都不写。</summary>
     static readonly string? Path = ResolveFromEnv() ?? Resolve();
     static readonly LogWriter? Writer = CreateWriter();
@@ -16,12 +17,24 @@ public static class Trace
     {
         if (Path is not { } file) return null;
         var writer = new LogWriter(batch => AppendBatch(file, batch));
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            try { writer.Complete(TimeSpan.FromMilliseconds(250)); }
-            catch { }
-        };
+        RegisterForExit(writer);
         return writer;
+    }
+
+    /// <summary>所有诊断队列并发排空，共用进程退出等待上限。</summary>
+    /// <param name="writer">随进程存活的日志队列。</param>
+    internal static void RegisterForExit(LogWriter writer)
+    {
+        lock (ExitWriters)
+        {
+            if (ExitWriters.Count == 0)
+                AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+                {
+                    try { LogWriter.CompleteAll(TimeSpan.FromMilliseconds(250), ExitWriters.ToArray()); }
+                    catch { }
+                };
+            ExitWriters.Add(writer);
+        }
     }
 
     static void AppendBatch(string file, string batch)
@@ -74,7 +87,8 @@ public static class Trace
     {
         const int Capacity = 512;
         const int BatchSize = 64;
-        readonly Channel<(DateTime Time, string Message)> _queue = Channel.CreateBounded<(DateTime, string)>(
+        readonly Channel<(DateTime Time, string? Message, Func<string>? Format)> _queue =
+            Channel.CreateBounded<(DateTime, string?, Func<string>?)>(
             new BoundedChannelOptions(Capacity)
             {
                 FullMode = BoundedChannelFullMode.Wait,
@@ -93,7 +107,12 @@ public static class Trace
         /// <summary>记录调用时间并尝试入队，不等待后台文件操作。</summary>
         /// <param name="message">日志正文。</param>
         /// <returns>成功入队时为 true，队列已满或关闭时为 false。</returns>
-        internal bool Enqueue(string message) => _queue.Writer.TryWrite((DateTime.Now, message));
+        internal bool Enqueue(string message) => _queue.Writer.TryWrite((DateTime.Now, message, null));
+
+        /// <summary>投递已完成的数值快照，由后台线程格式化。</summary>
+        /// <param name="format">不访问界面对象的格式化函数。</param>
+        /// <returns>成功入队时为 true。</returns>
+        internal bool Enqueue(Func<string> format) => _queue.Writer.TryWrite((DateTime.Now, null, format));
 
         /// <summary>关闭队列并限时等待已有日志写完。</summary>
         /// <param name="timeout">最多等待的时间。</param>
@@ -104,13 +123,30 @@ public static class Trace
             return _worker.Wait(timeout);
         }
 
+        /// <summary>先关闭各队列再统一等待写入结束。</summary>
+        /// <param name="timeout">合计等待时长上限。</param>
+        /// <param name="writers">需要排空的日志队列。</param>
+        /// <returns>全部写完时为 true。</returns>
+        internal static bool CompleteAll(TimeSpan timeout, params LogWriter[] writers)
+        {
+            foreach (var writer in writers) writer._queue.Writer.TryComplete();
+            return Task.WaitAll(writers.Select(writer => writer._worker).ToArray(), timeout);
+        }
+
         async Task DrainAsync(Action<string> write)
         {
             while (await _queue.Reader.WaitToReadAsync().ConfigureAwait(false))
             {
                 var batch = new StringBuilder();
                 for (int i = 0; i < BatchSize && _queue.Reader.TryRead(out var item); i++)
-                    batch.Append($"[{item.Time:HH:mm:ss.fff}] ").Append(item.Message).Append('\n');
+                {
+                    try
+                    {
+                        string? text = item.Message ?? item.Format?.Invoke();
+                        batch.Append($"[{item.Time:HH:mm:ss.fff}] ").Append(text).Append('\n');
+                    }
+                    catch { }
+                }
                 try { write(batch.ToString()); }
                 catch { }
             }
