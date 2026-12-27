@@ -29,22 +29,12 @@ internal static class ClipboardNative
     internal static void Publish(Dispatcher dispatcher, ClipboardPayload payload, Action<string> stage)
     {
         stage("create clipboard owner");
-        var window = dispatcher.Invoke(() =>
-        {
-            var handle = CreateWindowEx(0, "STATIC", "", 0, 0, 0, 0, 0, MessageOnlyWindow, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            return handle != IntPtr.Zero ? handle : throw NativeError();
-        });
-        try
+        WithWindow(dispatcher, window =>
         {
             stage("open clipboard");
             RetryBusy(() => dispatcher.Invoke(() =>
             {
-                if (!OpenClipboard(window))
-                {
-                    int error = Marshal.GetLastPInvokeError();
-                    if (error is 0 or AccessDenied or Busy) return false;
-                    throw NativeError();
-                }
+                if (!TryOpen(window)) return false;
                 bool written = false;
                 try
                 {
@@ -68,8 +58,32 @@ internal static class ClipboardNative
                     }
                 }
             }));
-        }
+        });
+    }
+
+    /// <summary>读写都以独立消息窗口标识本次访问，避免两个无窗口客户端使用相同的空句柄。</summary>
+    /// <param name="dispatcher">持有窗口的 STA。</param>
+    /// <param name="action">在管道线程调度的读写事务。</param>
+    internal static void WithWindow(Dispatcher dispatcher, Action<IntPtr> action)
+    {
+        var window = dispatcher.Invoke(() =>
+        {
+            var handle = CreateWindowEx(0, "STATIC", "", 0, 0, 0, 0, 0, MessageOnlyWindow, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            return handle != IntPtr.Zero ? handle : throw NativeError();
+        });
+        try { action(window); }
         finally { dispatcher.Invoke(() => DestroyWindow(window)); }
+    }
+
+    /// <summary>使用当前任务自己的窗口打开剪贴板。</summary>
+    /// <param name="window">本次访问的非空窗口句柄。</param>
+    /// <returns>已打开为真，暂时被占用为假，其他错误抛出异常。</returns>
+    internal static bool TryOpen(IntPtr window)
+    {
+        if (window == IntPtr.Zero) throw new ArgumentException("Expected a clipboard window.", nameof(window));
+        if (OpenClipboard(window)) return true;
+        if (Marshal.GetLastPInvokeError() is 0 or AccessDenied or Busy) return false;
+        throw NativeError();
     }
 
     /// <summary>按单调时钟退避，给四秒系统访问预算留出提交和回执时间。</summary>
@@ -114,7 +128,9 @@ internal static class ClipboardNative
     [DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr window);
     [DllImport("user32.dll", SetLastError = true)] static extern bool EmptyClipboard();
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetClipboardData(uint format, ClipboardMemory memory);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool CloseClipboard();
+    /// <summary>释放当前线程打开的剪贴板。</summary>
+    /// <returns>成功关闭时为真。</returns>
+    [DllImport("user32.dll", SetLastError = true)] internal static extern bool CloseClipboard();
     [DllImport("user32.dll", EntryPoint = "RegisterClipboardFormatW", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern uint RegisterClipboardFormat(string name);
 

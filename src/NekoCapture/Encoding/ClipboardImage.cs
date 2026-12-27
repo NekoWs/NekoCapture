@@ -20,46 +20,40 @@ internal static class ClipboardImage
     internal static CapturedFrame? Read(Dispatcher dispatcher)
     {
         CapturedFrame? frame = null;
-        RetryBusy(() => dispatcher.Invoke(() =>
+        uint png = Format("PNG");
+        WithWindow(dispatcher, window => RetryBusy(() => dispatcher.Invoke(() =>
         {
+            if (!TryOpen(window)) return false;
+            byte[]? bytes;
+            try { bytes = ReadPngBytes(png); }
+            finally { if (!CloseClipboard()) throw NativeError(); }
             try
             {
-                frame = ReadPng() ?? BgraImage.FromSource(Clipboard.GetImage());
+                frame = (bytes == null ? null : DecodePng(bytes)) ?? BgraImage.FromSource(Clipboard.GetImage());
                 return true;
             }
             catch (ExternalException error) when (error.HResult == unchecked((int)0x800401D0)) { return false; }
-        }));
+        })));
         return frame;
     }
 
-    static CapturedFrame? ReadPng()
+    static byte[]? ReadPngBytes(uint png)
     {
-        uint png = Format("PNG");
-        if (!OpenClipboard(IntPtr.Zero))
-        {
-            if (Marshal.GetLastPInvokeError() is 0 or 5 or 170)
-                throw new COMException("Clipboard is busy.", unchecked((int)0x800401D0));
-            throw NativeError();
-        }
         byte[] bytes;
+        if (!IsClipboardFormatAvailable(png)) return null;
+        IntPtr memory = GetClipboardData(png);
+        if (memory == IntPtr.Zero) return null;
+        nuint length = GlobalSize(memory);
+        if (length is < 33 or > 256 * 1024 * 1024) return null;
+        IntPtr pointer = LockPng(memory);
+        if (pointer == IntPtr.Zero) return null;
         try
         {
-            if (!IsClipboardFormatAvailable(png)) return null;
-            IntPtr memory = GetClipboardData(png);
-            if (memory == IntPtr.Zero) return null;
-            nuint length = GlobalSize(memory);
-            if (length is < 33 or > 256 * 1024 * 1024) return null;
-            IntPtr pointer = LockPng(memory);
-            if (pointer == IntPtr.Zero) return null;
-            try
-            {
-                bytes = GC.AllocateUninitializedArray<byte>((int)length);
-                Marshal.Copy(pointer, bytes, 0, bytes.Length);
-            }
-            finally { UnlockPng(memory); }
+            bytes = GC.AllocateUninitializedArray<byte>((int)length);
+            Marshal.Copy(pointer, bytes, 0, bytes.Length);
         }
-        finally { if (!CloseClipboard()) throw NativeError(); }
-        return DecodePng(bytes);
+        finally { UnlockPng(memory); }
+        return bytes;
     }
 
     /// <summary>校验 PNG 尺寸并解码外部图片，不支持的格式留给位图回退。</summary>
@@ -84,8 +78,6 @@ internal static class ClipboardImage
 
     [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
     [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr owner);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool CloseClipboard();
     [DllImport("kernel32.dll")] static extern nuint GlobalSize(IntPtr memory);
     [DllImport("kernel32.dll", EntryPoint = "GlobalLock")] static extern IntPtr LockPng(IntPtr memory);
     [DllImport("kernel32.dll", EntryPoint = "GlobalUnlock")] static extern bool UnlockPng(IntPtr memory);

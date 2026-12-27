@@ -223,12 +223,15 @@ static partial class Program
                 Check($"1.3 s contention, image={image}, responsive windows", () =>
                     CheckClipboardContention(() => image
                         ? ClipboardService.SetFrameAsync(frame, true) : ClipboardService.SetTextAsync(text)));
-            Check("1.3 s read contention", () =>
-            {
-                Require(ClipboardService.SetFrameAsync(frame, true).GetAwaiter().GetResult(), "Could not prepare read test.");
-                CheckClipboardContention(async () =>
-                    (await ClipboardService.ReadImageAsync().ConfigureAwait(false))?.Bgra.SequenceEqual(frame.Bgra) == true);
-            });
+            // 对照两个空句柄时系统的实际行为。既不读取数据，也不以此代替工作进程的竞争断言。
+            CheckNullClipboardHandles();
+            foreach (bool window in new[] { false, true })
+                Check($"1.3 s read contention, reader window={window}", () =>
+                {
+                    Require(ClipboardService.SetFrameAsync(frame, true).GetAwaiter().GetResult(), "Could not prepare read test.");
+                    CheckClipboardContention(async () =>
+                        (await ClipboardService.ReadImageAsync().ConfigureAwait(false))?.Bgra.SequenceEqual(frame.Bgra) == true, window);
+                });
             Check("cancel, timeout and no late writes", CheckClipboardTimeout);
             Check("ordered recovery after timeout", () =>
             {
@@ -275,18 +278,43 @@ static partial class Program
         finally { CloseTestClipboard(); }
     }
 
-    static void CheckClipboardContention(Func<Task<bool>> operation)
+    static void CheckNullClipboardHandles()
+    {
+        try
+        {
+            ClipboardNative.TryOpen(IntPtr.Zero);
+            throw new InvalidOperationException("Missing reader window must be rejected before opening the clipboard.");
+        }
+        catch (ArgumentException) { }
+        Require(OpenTestClipboard(IntPtr.Zero), "Could not open the test clipboard for the null-handle control.");
+        try
+        {
+            bool shared = Task.Run(() =>
+            {
+                if (!OpenTestClipboard(IntPtr.Zero)) return false;
+                CloseTestClipboard();
+                return true;
+            }).GetAwaiter().GetResult();
+            Console.WriteLine($"OBSERVED two readers with null HWND: second open succeeded={shared}");
+        }
+        finally { CloseTestClipboard(); }
+    }
+
+    static void CheckClipboardContention(Func<Task<bool>> operation, bool window = false)
     {
         Require(ClipboardBroker.WriteAsync(ClipboardWire.Probe, _ => { }, default).GetAwaiter().GetResult(),
             "Worker recovery failed.");
-        Require(OpenTestClipboard(IntPtr.Zero), "Could not simulate a competing clipboard reader.");
+        using var owner = window ? new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("NC competing reader")
+            { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) : null;
+        Require(OpenTestClipboard(owner?.Handle ?? IntPtr.Zero), "Could not simulate a competing clipboard reader.");
         Task<bool>? pending = null;
         bool succeeded = false;
         try
         {
             pending = operation();
             Thread.Sleep(1300);
-            Require(!pending.IsCompleted, "A transient lock must not cause an early failure.");
+            if (pending.IsCompleted)
+                throw new InvalidOperationException($"Request completed while the lock was held, success={pending.GetAwaiter().GetResult()}.");
             AssertClipboardWindowsResponsive(ClipboardBroker.WorkerId!.Value);
         }
         finally
