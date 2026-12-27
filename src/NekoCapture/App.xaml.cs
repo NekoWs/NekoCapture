@@ -8,6 +8,13 @@ namespace NekoCapture;
 /// <summary>应用入口：单实例、全局快捷键、托盘常驻。</summary>
 public partial class App : Application
 {
+    static App()
+    {
+        // 剪贴板进程没有输入界面，在创建第一个 WPF 窗口前隔离其输入法上下文。
+        if (Environment.GetCommandLineArgs() is [_, Encoding.ClipboardWire.Argument, _])
+            Encoding.ClipboardWorker.DisableInputMethod();
+    }
+
     public static App Instance { get; private set; } = null!;
 
     private Mutex? _mutex;
@@ -84,6 +91,12 @@ public partial class App : Application
 
         Instance = this;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        // 选字、标注和设置输入优先于不激活的截图卡片，包括可编辑下拉框的内部文本框。
+        var textBox = typeof(System.Windows.Controls.Primitives.TextBoxBase);
+        EventManager.RegisterClassHandler(textBox, System.Windows.Input.Keyboard.GotKeyboardFocusEvent,
+            new System.Windows.Input.KeyboardFocusChangedEventHandler((_, _) => Services.HotkeyManager.TextInputFocused = true), true);
+        EventManager.RegisterClassHandler(textBox, System.Windows.Input.Keyboard.LostKeyboardFocusEvent,
+            new System.Windows.Input.KeyboardFocusChangedEventHandler((_, _) => Services.HotkeyManager.TextInputFocused = false), true);
 
         // 全局异常日志
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash(e.ExceptionObject as Exception, "AppDomain");

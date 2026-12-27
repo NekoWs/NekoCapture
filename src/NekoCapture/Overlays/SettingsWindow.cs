@@ -132,8 +132,8 @@ public sealed partial class SettingsWindow : Window
         InitializeSettingsCatalog();
         Content = BuildSettingsShell();
         _repaintHandler = () => { foreach (var paint in _repaint.ToArray()) paint(); };
-        Closed += (_, _) => ClosePalettePickers();
-        Deactivated += (_, _) => ClosePalettePickers();
+        Closed += (_, _) => CloseSettingsPopups();
+        Deactivated += (_, _) => CloseSettingsPopups();
         Theme.Changed += _repaintHandler;
         Closed += (_, _) => { if (_repaintHandler != null) Theme.Changed -= _repaintHandler; };
         string initial = (string.IsNullOrWhiteSpace(initialPage) ? null : initialPage)
@@ -146,11 +146,13 @@ public sealed partial class SettingsWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (InCapturingBox(e.OriginalSource as DependencyObject)) return;
+            if (SettingsCompositionOwnsKey(e)) return;
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             if (key == Key.Escape)
             {
-                if (e.OriginalSource is TextBox) return;
                 if (e.IsRepeat) { e.Handled = true; return; }
+                if (DismissOpenSettingsPopup()) { e.Handled = true; return; }
+                if (SettingsInputOwnsEscape(e.OriginalSource as DependencyObject)) return;
                 if (_displayedSettingsBody is { Tag: "search", IsKeyboardFocusWithin: true })
                 {
                     FocusSearchRow(-1);

@@ -62,6 +62,7 @@ public sealed partial class CaptureController
             _recordingSession = session;
             State = Phase.Capturing;
             RefreshRecordingBorder();
+            if (_recordStopTask is not { IsCompleted: false }) _recordPanel?.SwitchToRecording();
             Trace.Log("chain recording started");
             return true;
         }
@@ -79,10 +80,19 @@ public sealed partial class CaptureController
                 State = Phase.Idle;
                 DismissRecordPanel(); _panelRecording = false;
                 RetireCaptureOutline();
+                ReportRecordingFailure(K.Capture.RecordStartFailed);
             }
             _recordCompletion?.TrySetResult(false);
             return false;
         }
+    }
+
+    private void ReportRecordingFailure(Str message)
+    {
+        if (_disposed || _chainContext is not { } context) return;
+        context.FailureNotice = Loc.T(message);
+        try { NoticeToast.Show(context.FailureNotice); }
+        catch (Exception error) { Trace.Log("record failure notice: " + error); }
     }
 
     private void RefreshRecordingBorder()
@@ -126,7 +136,11 @@ public sealed partial class CaptureController
                 await BackgroundWork.Run(() => { (sequence?.Frames as IDisposable)?.Dispose(); return true; });
                 return false;
             }
-            if (sequence == null) return false;
+            if (sequence == null)
+            {
+                ReportRecordingFailure(K.Capture.RecordFinishFailed);
+                return false;
+            }
             var previous = _lastSequence;
             if (_chainContext is { } context)
             {
@@ -141,7 +155,12 @@ public sealed partial class CaptureController
             catch (Exception error) { Trace.Log("previous recording release: " + error); }
             return success = !_disposed;
         }
-        catch (Exception ex) { Trace.Log("record finish: " + ex); return false; }
+        catch (Exception ex)
+        {
+            Trace.Log("record finish: " + ex);
+            ReportRecordingFailure(K.Capture.RecordFinishFailed);
+            return false;
+        }
         finally
         {
             if (!_disposed) { State = Phase.Idle; RetireCaptureOutline(); }

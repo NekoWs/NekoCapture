@@ -162,12 +162,14 @@ internal sealed partial class CaptureHistoryWindow : Window
         if (e.Key == Key.Escape && !_filter.IsDropDownOpen)
         {
             e.Handled = true;
-            Close();
+            if (e.IsRepeat) return;
+            if (_operation != null) _operation.Cancel();
+            else Close();
         }
         else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && _copy.IsEnabled)
         {
             e.Handled = true;
-            _ = CopySelectedAsync();
+            if (!e.IsRepeat) _ = CopySelectedAsync();
         }
     }
 

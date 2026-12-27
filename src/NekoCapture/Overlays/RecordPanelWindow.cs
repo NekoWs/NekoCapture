@@ -49,18 +49,28 @@ public sealed partial class RecordPanelWindow : Window
         RegisterPanel(window); window.SwitchToRecording(); window.Show(); return window;
     }
 
+    /// <summary>后端启动期间显示状态，并提供停止入口。</summary>
+    /// <param name="region">选中的物理像素区域。</param>
+    /// <param name="monitorDevice">区域所在显示器。</param>
+    /// <param name="onStop">停止录制的回调。</param>
+    /// <returns>独立的录制面板。</returns>
+    internal static RecordPanelWindow ShowStarting(RectI region, string monitorDevice, Action onStop)
+    {
+        var window = Create(region, monitorDevice, onStop);
+        RegisterPanel(window);
+        window.ShowRunState(Loc.T(K.Capture.RecordStarting), recording: false);
+        window.Show();
+        return window;
+    }
+
     /// <summary>切到录制状态，释放准备阶段的按键接管并开始计时。</summary>
     public void SwitchToRecording()
     {
         if (_finished || _clock != null) return;
-        _armed = false; ReleaseReadyKeys();
-        _onStart = null;
-        _readyDetails.Visibility = Visibility.Collapsed;
-        _start.Visibility = Visibility.Collapsed;
-        _recordStatus.Visibility = _dot.Visibility = _time.Visibility = Visibility.Visible;
-        _stopText.Text = Loc.T(K.Actions.RecordStopLabel); _stop.ToolTip = _stopText.Text;
-        _clock = System.Diagnostics.Stopwatch.StartNew(); UpdateTime(); _tick.Start();
-        ResizePanel();
+        _clock = System.Diagnostics.Stopwatch.StartNew();
+        ShowRunState(RecordingLabel(), recording: true);
+        UpdateTime();
+        _tick.Start();
     }
 
     /// <summary>进入等待确认状态，设置起录回调并刷新面板。</summary>
@@ -78,8 +88,23 @@ public sealed partial class RecordPanelWindow : Window
     void StartRequested()
     {
         if (!_armed || _finished) return;
-        _armed = false; ReleaseReadyKeys(); _start.IsEnabled = false;
-        var start = _onStart; _onStart = null; start?.Invoke();
+        var start = _onStart;
+        ShowRunState(Loc.T(K.Capture.RecordStarting), recording: false);
+        start?.Invoke();
+    }
+
+    void ShowRunState(string status, bool recording)
+    {
+        _armed = false;
+        ReleaseReadyKeys();
+        _onStart = null;
+        _readyDetails.Visibility = _start.Visibility = Visibility.Collapsed;
+        _recordStatus.Text = status;
+        _recordStatus.Visibility = Visibility.Visible;
+        _dot.Visibility = _time.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
+        _stopText.Text = Loc.T(K.Actions.RecordStopLabel);
+        _stop.ToolTip = _stopText.Text;
+        ResizePanel();
     }
 
     void StopRequested()

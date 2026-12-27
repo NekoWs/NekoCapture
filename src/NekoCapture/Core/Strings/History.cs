@@ -1,5 +1,6 @@
 namespace NekoCapture.Core;
 
+/// <summary>捕获记录界面文案。</summary>
 public static partial class K
 {
     /// <summary>捕获查询窗口的文字。</summary>
@@ -23,8 +24,6 @@ public static partial class K
         internal static readonly Str EditFailed = new("history.editFailed", "无法打开编辑器", "Could not open the editor");
         /// <summary>录制正在编码成可粘贴动图。</summary>
         internal static readonly Str PreparingCopy = new("history.preparingCopy", "正在准备复制…", "Preparing to copy…");
-        /// <summary>输入的文件扩展名与支持的格式不符。</summary>
-        internal static readonly Str ExtensionMismatch = new("history.extensionMismatch", "请选择支持的文件格式和扩展名", "Choose a supported file format and extension");
         /// <summary>导出或复制已取消。</summary>
         internal static readonly Str OperationCancelled = new("history.operationCancelled", "已取消当前操作", "Operation canceled");
     }

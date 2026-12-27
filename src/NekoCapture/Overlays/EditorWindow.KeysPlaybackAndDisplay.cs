@@ -14,6 +14,8 @@ public sealed partial class EditorWindow : Window
 {
 
     #region 按键分派与播放/帧显示
+    static readonly bool TraceEditorKeys = Environment.GetEnvironmentVariable("NC_TRACE_KEYS") == "1";
+
 
     /// <summary>键位 → 命令的分派表，由 <see cref="EditorCommands.BuildMap"/> 按当前设置生成；
     /// null 表示设置改过、下一次按键前重建。</summary>
@@ -30,17 +32,19 @@ public sealed partial class EditorWindow : Window
 
     void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (_textInput != null || e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         var mods = e.KeyboardDevice.Modifiers;
         // Alt 组合在 WPF 里报成 Key.System，真身在 SystemKey 里，不还原就永远命不中键位表
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (e.IsRepeat && key == Key.Escape) { e.Handled = true; return; }
+        if (e.IsRepeat && (key == Key.Escape || key == Key.Enter && _textEnterRepeat)) { e.Handled = true; return; }
+        if (key == Key.Enter) _textEnterRepeat = false;
         if (_workspaceMenu is { IsOpen: true }) return;
         if (_colorPop is { IsOpen: true } || _widthPop is { IsOpen: true })
         {
             if (key == Key.Escape) { CloseStep(); e.Handled = true; }
             return;
         }
-        if (_textInput == null && Keyboard.FocusedElement is System.Windows.Controls.Button or System.Windows.Controls.Border or System.Windows.Controls.CheckBox
+        if (Keyboard.FocusedElement is System.Windows.Controls.Button or System.Windows.Controls.Border or System.Windows.Controls.CheckBox
             && mods == ModifierKeys.None && key is Key.Enter or Key.Space) return;
         DispatchKey(mods, key, e);
     }
@@ -59,13 +63,12 @@ public sealed partial class EditorWindow : Window
     /// <param name="e">触发分派的按键事件；测试直投为 null。</param>
     void DispatchKey(ModifierKeys mods, Key key, KeyEventArgs? e)
     {
-        Trace.Log($"editor key={mods}+{key}");
-        // 文字输入框独自处理提交与取消。
         if (_textInput != null) return;
+        if (TraceEditorKeys) Trace.Log($"editor key={mods}+{key}");
         _keyMap ??= EditorCommands.BuildMap(_settings.Current);
         if (_ocrBar != null)
         {
-            if (_ocrSelection?.HandleKey(mods, key) == true || key == Key.Escape)
+            if (_ocrSelection?.HandleKey(mods, key, e?.IsRepeat == true) == true || key == Key.Escape)
             {
                 if (_ocrSelection == null) ExitOcr();
                 if (e != null) e.Handled = true;
@@ -99,6 +102,8 @@ public sealed partial class EditorWindow : Window
         if (_encoding && id is not ("close" or "help" or "zoom-in" or "zoom-out" or "zoom-fit" or "zoom-one")) return true;
         if (!MultiFrame && id is "play-toggle" or "frame-prev" or "frame-next" or "sec-prev" or "sec-next"
             or "speed-up" or "speed-down" or "speed-reset" or "save-recording" or "trim-a" or "trim-b" or "trim-clear") return false;
+        if (e?.IsRepeat == true && id is "save-frame" or "copy-frame" or "pin-frame" or "ocr"
+            or "save-recording" or "save-afterimage" or "commit" or "play-toggle" or "close") return true;
         switch (id)
         {
             // 选中工具下 Delete/Backspace=删对象：这条只在有选中时成立，落空就交给同键的撤销 / 清裁剪
@@ -114,7 +119,7 @@ public sealed partial class EditorWindow : Window
             case "save-frame": SaveFrame(); return true;
             case "copy-frame": CopyCurrentFrame(); return true;
             case "pin-frame": PinCurrentFrame(); return true;
-            case "ocr": if (e?.IsRepeat != true) OcrCurrentFrame(); return true;
+            case "ocr": OcrCurrentFrame(); return true;
             case "save-recording": SaveRecording(); return true;
             case "save-afterimage": SaveAfterimage(); return true;
 

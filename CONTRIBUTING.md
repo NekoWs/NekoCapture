@@ -16,7 +16,18 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 
 脚本将 Debug 构建与临时文件放在 `test-out/background/`，可保留正在使用的产品实例。测试程序在当前会话创建本次专用的 Win32 桌面，不切换输入桌面、不启动虚拟机。子进程先校验桌面身份，隔离失败立即终止。直接运行测试程序也执行此校验。
 
-测试使用合成帧、控件事件和离屏 WPF 渲染，不显示产品窗口、不操作系统键鼠、不写系统剪贴板。每项用例结束后检查可见窗口、键盘焦点与鼠标捕获。设置页的短暂过渡按动画时钟采样，最终状态由实际播放验证。每次运行的设置、临时文件、日志和 PNG 快照位于 `test-out/headless/<运行标识>/`。退出码 `0` 表示通过，`1` 表示用例失败，`2` 表示名称无效，`3` 表示隔离失败或运行超时。
+默认用例使用合成帧、控件事件和离屏 WPF 渲染，不显示产品窗口、不操作系统键鼠、不写系统剪贴板。每项用例结束后检查可见窗口、键盘焦点与鼠标捕获。设置页的短暂过渡按动画时钟采样，最终状态由实际播放验证。每次运行的设置、临时文件、日志和 PNG 快照位于 `test-out/headless/<运行标识>/`。退出码 `0` 表示通过，`1` 表示用例失败，`2` 表示名称无效，`3` 表示隔离失败或运行超时。
+
+另有两项需单独指定的实测，均使用本轮的合成素材和隔离配置。先用上面的脚本构建，再按需要单独运行。
+
+```powershell
+$runner = "./test-out/background/bin/NekoCapture.HeadlessTests/debug/NekoCapture.HeadlessTests.exe"
+& $runner --video-export
+& $runner --clipboard-station
+```
+
+- `--video-export` 需要 MP4 和 WebM 组件或可用的系统 FFmpeg。它从编辑器导出按钮写出 GIF、MP4、WebM，检查容器、失败反馈与重试。需要检查解码帧数和透明度时，对输出文件另运行 ffprobe。
+- `--clipboard-station` 需要管理员权限创建单独的命名窗口站。普通的独立桌面仍共享同一窗口站的剪贴板。测试进程和实际工作进程先核对本次随机窗口站与桌面，隔离失败即退出，不回退到交互剪贴板。只在专用窗口站内验证中日韩文字、透明 PNG、4K 位图、录制文件、工作进程退出、竞争读取、取消与队列恢复。预期超时会在本次输出的 `profile/clipboard.log` 留下记录。
 
 需要人工操作界面时，使用 `test-out/background/bin/NekoCapture/debug/NekoCapture.exe`。启动时传入 `--settings --page selection` 可打开「选区与吸附」。
 
@@ -33,7 +44,7 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 | 控件吸附和边框裁切 | [RegionPickerWindow.Input.cs](src/NekoCapture/Overlays/RegionPickerWindow.Input.cs)、[CaptureController.Chain.cs](src/NekoCapture/Capture/CaptureController.Chain.cs)、[ControlBorderCrop.cs](src/NekoCapture/Capture/ControlBorderCrop.cs) |
 | 帧仓、合成和导出 | [FrameSpool.cs](src/NekoCapture/Capture/FrameSpool.cs)、[BakedFrameList.cs](src/NekoCapture/Capture/BakedFrameList.cs)、[EditorWindow.Encode.cs](src/NekoCapture/Overlays/EditorWindow.Encode.cs)、[编码模块](src/NekoCapture/Encoding) |
 | 设置页、文案、主题与控件 | [设置目录](src/NekoCapture/Overlays/SettingsWindow.Navigation.Catalog.cs)、[双语文案](src/NekoCapture/Core/Strings)、[Theme.cs](src/NekoCapture/Core/Theme.cs)、[Fluent.Ui.cs](src/NekoCapture/Core/Fluent.Ui.cs) |
-| OCR、剪贴板和保存 | [OcrService.cs](src/NekoCapture/Core/OcrService.cs)、[选字工具栏](src/NekoCapture/Overlays/OcrSelection.cs)、[编辑器叠加层](src/NekoCapture/Overlays/EditorWindow.Ocr.cs)、[屏幕叠加层](src/NekoCapture/Overlays/OcrResultWindow.cs)、[OCR 工作进程](src/OcrWorker)、[ClipboardBroker.cs](src/NekoCapture/Encoding/ClipboardBroker.cs)、[SaveService.cs](src/NekoCapture/Services/SaveService.cs) |
+| OCR、剪贴板和保存 | [OcrService.cs](src/NekoCapture/Core/OcrService.cs)、[选字工具栏](src/NekoCapture/Overlays/OcrSelection.cs)、[编辑器叠加层](src/NekoCapture/Overlays/EditorWindow.Ocr.cs)、[屏幕叠加层](src/NekoCapture/Overlays/OcrResultWindow.cs)、[OCR 工作进程](src/OcrWorker)、[剪贴板队列](src/NekoCapture/Encoding/ClipboardBroker.cs)、[格式准备](src/NekoCapture/Encoding/ClipboardPayload.cs)、[系统提交](src/NekoCapture/Encoding/ClipboardNative.cs)、[保存路径](src/NekoCapture/Services/SaveService.Dialog.cs)、[提交保护](src/NekoCapture/Services/SaveService.Target.cs) |
 | 配置、升级和安装 | [AppSettings.cs](src/NekoCapture/Core/AppSettings.cs)、[更新模块](src/NekoCapture/Updates)、[安装器](src/Setup)、[配置迁移](src/ConfigUpgrade) |
 | 验证与交付 | [无窗口用例入口](tests/NekoCapture.HeadlessTests/Program.cs)、[官网检查](scripts/check-site.py)、[打包脚本](scripts/publish-release.ps1)、[发行工作流](.github/workflows/release.yml) |
 
@@ -43,7 +54,10 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 - 并行录制各自拥有后端与面板。再次触发同一入口或松开配对的长按组合键时，定位所属会话。通用停止入口选择最近启动的活动会话。编辑器与导出各自持有帧租约。
 - 启动时准备隐藏选区窗和布局。开启快捷键加速后，后台准备一份空白定格缓冲和可复用的 HDR 设备。空闲且内存充足时检查缓冲和程序映像的驻留情况，工作集由系统调度。只有真实选区请求才创建捕获会话、取帧和显示窗口。输入钩子只匹配和投递，常驻配置读取与快捷键转发分别执行。
 - 选区窗可在取帧时重置隐藏布局，取得本次画面后再开始交互。仅当下一步从本次定格帧直接裁切完整选区时，跳过遮罩退出等待。
-- 剪贴板读写串行复用独立 STA 进程。预热只用合成像素，不访问系统剪贴板。普通截图分块写入 CF_DIB，窗口截图保留透明 PNG 和白底位图。每次发布都要单独授权，失败后丢弃工作进程，禁止自动重放写入。
+- 剪贴板读写串行复用独立进程。预热只用合成像素。管道等待和退避不占用 STA，WPF 编解码只在有消息循环的线程上运行。仅无界面的剪贴板进程请求禁用输入法关联。设置和标注输入框保留组合输入，在确认候选期间不接管输入法按键。
+- 文字、文件和图像在主体授权前准备完整。普通截图分块写入 CF_DIB，窗口截图同时提供透明 PNG 和白底位图。GIF 发布 CF_HDROP、预览位图和 `NekoCapture.Gif` 原始字节。一次打开后提交全部格式，只有打开时的竞争会退避，最多约三秒。失败后丢弃工作进程，禁止自动重放写入。录制文件交接结果不确定时由正常过期清理回收。
+- 配置目录的 `clipboard.log` 记录操作编号、失败阶段和可用的 HRESULT。持续占用会附带重试次数、等待毫秒数和结束时的占用进程标识。窗口未知时 `holderPid=0`，不能据此确定占用来源。日志不含剪贴板内容、文件名或窗口标题。
+- 手动保存使用最终扩展名选择格式，在目标目录准备临时文件。已有文件须确认覆盖，提交前再核对文件版本。目标被其他窗口更改时停止提交，最初不存在的目标只允许新建。
 - 空闲时仅保存有变化的最近产物。写入使用独立录制租约，成功后按保存时的代次登记。加速开启时保留最近截图，关闭后按已保存的路径惰性加载。诊断日志由有界队列后台写入。
 - 配置结构、行为图和帧仓各自有版本。改结构时沿 `AppSettings`、`ConfigUpgrade` 或对应的读写端核对兼容性。设置默认位于 `%APPDATA%\NekoCapture\settings.json`，测试使用 `NC_SETTINGS_DIR` 指向隔离目录。
 - 业务控件使用 `Fluent.Ui` 或现有公共工厂。键位录入集中在「触发」，文案集中在 `Core/Strings`，调用方通过 `K.<界面>.<名字>` 取词。设置与编辑器的 SVG 图标集中在 [图标源](assets/interface-icons.svg)，用 `Fluent.Vector` 接入主题。其他界面的 Segoe Fluent Icons PUA 字形用 GlyphProbe 核对。动效由 `Fluent.Motion` 定义。
@@ -69,7 +83,9 @@ NekoCapture 是 Windows x64 截图与录制工具。理解一个功能时，沿�
 | 控件吸附、裁切与透明 PNG | `control-border-crop`、`control-matte`、`control-contours`、`pin-interactions` |
 | 原图选字、贴图、截图提示与录制面板 | `ocr-result`、`ocr-selection`、`ocr-overlay-layout`、`editor-ocr`、`pin-interactions`、`capture-feedback` |
 | 选区、标注、裁剪与时间轴 | `picker-border-drag`、`picker-drag-release`、`editor-gestures`、`editor-crop`、`editor-timeline` |
-| 剪贴板协议、进程复用与故障恢复 | `clipboard-wire` |
+| 剪贴板协议、格式、进程复用与故障恢复 | `clipboard-wire`、`clipboard-formats` |
+| 输入法组合、候选按键和文本标注定位 | `settings-input`、`editor-input`、`ocr-selection` |
+| 另存为、文件冲突、取消与历史导出 | `safe-save`、`image-output`、`capture-history`、`hdr-history`、`editor-output-feedback` |
 | 马赛克覆盖范围、显示与导出 | `mosaic-privacy`、`editor-gestures`、`editor-crop`、`image-output` |
 | 离屏排版 | `settings-search`、`settings-page-motion`、`update-card-layout`、`guide-layout` |
 | 宣传页 | `python scripts/check-site.py` |

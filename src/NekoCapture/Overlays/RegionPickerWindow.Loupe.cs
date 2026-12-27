@@ -18,14 +18,16 @@ namespace NekoCapture.Overlays;
 public sealed partial class RegionPickerWindow : Window
 {
     private Core.ColorCopyFormat _colorFormat; // 按 C 复制颜色时的文本形式；按 F 可循环切换（Hex→RGB→HSL）
-    private (int r, int g, int b)? _lastRgb; // 放大镜中心最近一次像素色，供 F 切换格式后就地刷新读数
+    // 钩子只快照按键瞬间已经显示的像素。三通道与其后一次取样不能交叉读取。
+    private sealed record LoupePixel(int R, int G, int B);
+    private volatile LoupePixel? _loupePixel;
     private Border? _loupe;
     private Image? _loupeImg;
     private Rectangle? _loupeMarker;
     private Border? _loupeSwatch;
     private TextBlock? _loupeHex;
     private TextBlock? _loupeInfo;
-    private string _loupeHexText = ""; // 当前放大镜中心像素 #RRGGBB，供 C 键复制
+    private int _colorCopyRequest;
     private const int LoupeSpan = 15;   // 放大镜取源边长（源像素）
     private const double LoupeSize = 150; // 放大镜显示边长（DIP）
     private Rectangle _spotStroke = null!;
@@ -67,23 +69,8 @@ public sealed partial class RegionPickerWindow : Window
                 PostPickerInput(session, ConfirmPreviousSelection);
                 return true;
             case 0x43: // C 复制光标下像素色
-                if (_loupeHexText.Length == 0) return false;
-                {
-                    var t = _loupeHexText;
-                    var rgb = _lastRgb;
-                    // 取过的那一抹色并进编辑器「最近用色」：看中的红，截完图在调色板第一格就能点到，
-                    // 不用回编辑器手输 HEX。存的永远是 #RRGGBB，与当前显示成 RGB/HSL 无关。
-                    // 它记的是「用户取了这个色」，与剪贴板能不能写进去无关，剪贴板失败不该把这条一起丢掉。
-                    if (rgb is { } picked && Services.AppHost.Current?.Settings is { } pickedSettings)
-                        pickedSettings.Mutate(s => s.CustomColors = Core.CustomPick.RememberColor(
-                            s.CustomColors, Core.ColorFormat.Format(picked.r, picked.g, picked.b, Core.ColorCopyFormat.Hex)));
-                    PostPickerInput(session, async () =>
-                    {
-                        bool copied = await Encoding.ClipboardService.SetTextAsync(t);
-                        if (_finished || session != _sessionVersion) return;
-                        if (_loupeHex != null) _loupeHex.Text = copied ? Loc.T(K.Capture.Copied) + t : Loc.T(K.Common.ClipboardUnavailable);
-                    });
-                }
+                if (_loupePixel is not { } picked) return false;
+                PostPickerInput(session, () => CopyLoupeColor(session, picked));
                 return true;
             case 0x46: // F 循环取色复制格式 Hex→RGB→HSL
                 PostPickerInput(session, CycleColorFormat);
@@ -94,6 +81,22 @@ public sealed partial class RegionPickerWindow : Window
                 return true;
             default: return false;
         }
+    }
+
+    private async void CopyLoupeColor(long session, LoupePixel picked)
+    {
+        var format = _colorFormat;
+        string text = Core.ColorFormat.Format(picked.R, picked.G, picked.B, format);
+        int request = ++_colorCopyRequest;
+        // 取色记录和写入剪贴板相互独立，钩子线程只投递按键。
+        var copy = Encoding.ClipboardService.SetTextAsync(text);
+        if (Services.AppHost.Current?.Settings is { } settings)
+            _ = settings.MutateAsync(s => s.CustomColors = Core.CustomPick.RememberColor(
+                s.CustomColors, Core.ColorFormat.Format(picked.R, picked.G, picked.B, Core.ColorCopyFormat.Hex)));
+        bool copied = await copy;
+        if (!_sessionActive || _finished || session != _sessionVersion || request != _colorCopyRequest
+            || _loupeHex == null || _loupePixel != picked || _colorFormat != format) return;
+        _loupeHex.Text = copied ? Loc.T(K.Capture.Copied) + text : Loc.T(K.Common.ClipboardUnavailable);
     }
 
     private void ConfirmPreviousSelection()
@@ -124,12 +127,10 @@ public sealed partial class RegionPickerWindow : Window
     private void CycleColorFormat()
     {
         _colorFormat = (Core.ColorCopyFormat)(((int)_colorFormat + 1) % 3);
-        if (_lastRgb is { } c && _loupeHex != null)
-        {
-            _loupeHexText = Core.ColorFormat.Format(c.r, c.g, c.b, _colorFormat);
-            _loupeHex.Text = _loupeHexText;
-        }
-        Services.AppHost.Current.Settings.Mutate(s => s.ColorCopyFormat = Core.ColorFormat.ToSetting(_colorFormat));
+        if (_loupePixel is { } c && _loupeHex != null)
+            _loupeHex.Text = Core.ColorFormat.Format(c.R, c.G, c.B, _colorFormat);
+        var next = Core.ColorFormat.ToSetting(_colorFormat);
+        _ = Services.AppHost.Current.Settings.MutateAsync(s => s.ColorCopyFormat = next);
     }
 
     // Tab 上钻控件层级：输入框 → 表单容器 → … → 整窗。锁定结果，光标微动不会被 hover 抢回子控件。
@@ -223,10 +224,12 @@ public sealed partial class RegionPickerWindow : Window
         if (srcBgra != null && _loupeSwatch != null && _loupeHex != null)
         {
             var (r, g, b) = Core.MagnifierMath.PixelRgb(srcBgra, srcW, px, py);
-            _lastRgb = ((int)r, (int)g, (int)b); // 记住当前色，F 切格式时就地重算读数
-            _loupeHexText = Core.ColorFormat.Format(r, g, b, _colorFormat);
-            _loupeSwatch.Background = new SolidColorBrush(Color.FromRgb((byte)r, (byte)g, (byte)b));
-            _loupeHex.Text = _loupeHexText;
+            if (_loupePixel is not { } sample || sample.R != r || sample.G != g || sample.B != b)
+            {
+                _loupeSwatch.Background = new SolidColorBrush(Color.FromRgb((byte)r, (byte)g, (byte)b));
+                _loupeHex.Text = Core.ColorFormat.Format(r, g, b, _colorFormat);
+                _loupePixel = new LoupePixel(r, g, b);
+            }
         }
         _loupe.Visibility = Visibility.Visible;
     }

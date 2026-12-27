@@ -97,6 +97,7 @@ public sealed partial class SettingsWindow : Window
                 ClosePicker(); DetachLift(); Root.ReleaseMouseCapture();
                 _chipMotionGeneration++; Root.BeginAnimation(HeightProperty, null); Root.Height = double.NaN;
             };
+            Root.IsVisibleChanged += (_, _) => { if (!Root.IsVisible) ClosePicker(); };
             Render();
         }
 
@@ -123,10 +124,12 @@ public sealed partial class SettingsWindow : Window
                 int idx = i;
                 var chip = StepChip(_nodeLabel?.Invoke(list[i]) ?? GestureActions.LabelOf(list[i]), () =>
                 {
+                    bool restoreFocus = _chips.IsKeyboardFocusWithin;
                     var now = _get().ToList();
                     if (idx < now.Count) now.RemoveAt(idx);
                     _set(now.ToArray());
                     Render();
+                    if (restoreFocus) (_add.Child as Button)?.Focus();
                 }, idx);
                 if (_nodeLabel == null) DecorateChip(chip, list, idx);
                 else
@@ -160,7 +163,9 @@ public sealed partial class SettingsWindow : Window
         /// <returns>已接好删除、悬停与拖动的芯片。</returns>
         Border StepChip(string text, Action remove, int index)
         {
-            var close = CloseGlyph(remove);
+            var close = SettingsListAction("close", K.Settings.DeleteAction, remove);
+            close.Width = close.Height = 24;
+            close.Margin = new Thickness(8, 0, 1, 0);
             var body = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -191,7 +196,8 @@ public sealed partial class SettingsWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(chip, text);
             chip.KeyDown += (_, e) =>
             {
-                if (_openNode == null || e.Key is not (Key.Enter or Key.Space)) return;
+                if (_openNode == null || e.Key is not (Key.Enter or Key.Space)
+                    || SettingsInputContains(close, e.OriginalSource as DependencyObject)) return;
                 e.Handled = true;
                 _openNode(index);
             };
@@ -209,23 +215,6 @@ public sealed partial class SettingsWindow : Window
                 Root.CaptureMouse();
             };
             return chip;
-        }
-
-        /// <summary>芯片尾部那个叉。</summary>
-        /// <param name="remove">点叉时要跑的删除动作。</param>
-        /// <returns>关闭图标的点击区域。</returns>
-        static Border CloseGlyph(Action remove)
-        {
-            var x = new Border
-            {
-                Child = Fluent.Vector("close", 11, Theme.TextDimBrush),
-                Width = 24, Height = 24, Background = Brushes.Transparent,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 1, 0),
-                Cursor = Cursors.Hand,
-            };
-            x.MouseLeftButtonUp += (_, e) => { remove(); e.Handled = true; };
-            return x;
         }
 
         /// <summary>序列末尾打开动作选择器的按钮。</summary>
@@ -248,6 +237,8 @@ public sealed partial class SettingsWindow : Window
             var filter = Fluent.Ui(new TextBox { FontSize = 13, Padding = new Thickness(9, 7, 9, 7),
                 Background = Theme.CardBgBrush, Foreground = Theme.TextBrush, BorderThickness = new Thickness(1),
                 BorderBrush = Theme.StrokeFieldBrush, MinWidth = 204 });
+            InputMethod.SetIsInputMethodEnabled(filter, true);
+            TrackSettingsComposition(filter);
             filter.IsKeyboardFocusWithinChanged += (_, _) =>
                 filter.BorderBrush = filter.IsKeyboardFocusWithin ? Theme.AccentBrush : Theme.StrokeFieldBrush;
             System.Windows.Automation.AutomationProperties.SetName(filter, Loc.T(K.Behaviors.SearchActions));
@@ -264,6 +255,7 @@ public sealed partial class SettingsWindow : Window
                 ClosePicker();
                 _set(now.ToArray());
                 Render();
+                (_add.Child as Button)?.Focus();
             }
             var scroll = new ScrollViewer { MaxHeight = 260, Padding = new Thickness(2),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
@@ -287,6 +279,7 @@ public sealed partial class SettingsWindow : Window
             filter.TextChanged += (_, _) => RenderChoices();
             filter.PreviewKeyDown += (_, e) =>
             {
+                if (SettingsCompositionOwnsKey(e)) return;
                 if (e.Key == Key.Enter && filter.Text.Length > 0 && matches.Length > 0)
                 { e.Handled = true; Pick(matches[0]); }
                 else if (e.Key == Key.Down && list.Children.OfType<Button>().FirstOrDefault() is { } first)
@@ -300,6 +293,7 @@ public sealed partial class SettingsWindow : Window
             var card = new Border
             {
                 Focusable = true,
+                Tag = "settings-action-picker",
                 CornerRadius = new CornerRadius(6),
                 BorderBrush = Theme.StrokeBrush,
                 BorderThickness = new Thickness(1),
@@ -318,8 +312,9 @@ public sealed partial class SettingsWindow : Window
             };
             card.PreviewKeyDown += (_, e) =>
             {
-                if (e.Key != Key.Escape) return;
+                if (e.Key != Key.Escape || SettingsCompositionOwnsKey(e)) return;
                 e.Handled = true;
+                if (e.IsRepeat) return;
                 ClosePicker();
                 (_add.Child as Button)?.Focus();
             };
@@ -364,11 +359,7 @@ public sealed partial class SettingsWindow : Window
         /// <param name="src">命中的元素，可为空。</param>
         /// <returns>在容器里为 true。</returns>
         static bool IsInside(DependencyObject host, DependencyObject? src)
-        {
-            for (var o = src; o != null; o = VisualTreeHelper.GetParent(o))
-                if (ReferenceEquals(o, host)) return true;
-            return false;
-        }
+            => SettingsInputContains(host, src);
 
         /// <summary>候选卡入场：整张卡做一次缩放，条目随后从右逐条滑进来。</summary>
         /// <param name="card">卡片。</param>

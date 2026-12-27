@@ -185,9 +185,12 @@ public sealed partial class SettingsWindow
             Child = card, PlacementTarget = target, Placement = PlacementMode.Bottom, StaysOpen = false,
             AllowsTransparency = true,
         };
+        KeyboardNavigation.SetTabNavigation(card, KeyboardNavigationMode.Cycle);
+        WireSettingsPopupEscape(popup);
         popup.Closed += (_, _) => { if (ReferenceEquals(_trayIconPopup, popup)) _trayIconPopup = null; };
         _trayIconPopup = popup;
         Fluent.OpenPopup(popup);
+        auto.Focus();
     }
 
     /// <summary>选中一枚图标：只改这一行的字形，整页不重建，列表因此不会闪。</summary>
@@ -195,7 +198,7 @@ public sealed partial class SettingsWindow
     /// <param name="id">图标标识；空串选「跟随行为」。</param>
     private void PickTrayIcon(GestureBindingDto binding, string id)
     {
-        CloseTrayIconPopup();
+        if (_trayIconPopup is { } popup) DismissSettingsPopup(popup);
         binding.MenuIcon = id;
         CommitHotkeys();
         var row = _trayMenuList?.Children.OfType<Border>()

@@ -213,26 +213,7 @@ public sealed class PinWindow : Window
             Left = cx - Width / 2; Top = cy - Height / 2;
         };
         MouseRightButtonUp += (_, e) => { ShowMenu(); e.Handled = true; };
-        KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape) CloseAnimated();
-            else if (e.Key == Key.R) Rotate();
-            else if (e.Key == Key.F3) Refresh();
-            else if (e.Key == Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0) SaveAs();
-            else if (e.Key == Key.C && (Keyboard.Modifiers & ModifierKeys.Control) != 0) Copy(); // 复制回剪贴板
-            else if (e.Key == Key.O && (Keyboard.Modifiers & ModifierKeys.Control) != 0) OcrFrame(); // 识别文字（与编辑器一致）
-            else
-            {
-                // 方向键微调位置：鼠标拖不出单像素精度，跟屏幕上的既有界面对齐要靠它。Shift 走粗格。
-                var (dx, dy) = Core.PinNudge.Move(e.Key, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
-                if (dx != 0 || dy != 0)
-                {
-                    Left += dx; Top += dy;
-                    _rawLeft = Left; _rawTop = Top;   // 拖动基准跟着走，否则一起手就被拽回微调前的位置
-                    e.Handled = true;
-                }
-            }
-        };
+        KeyDown += (_, e) => e.Handled = HandlePinKey(e.Key, e.KeyboardDevice.Modifiers, e.IsRepeat);
 
         Loaded += (_, _) => _open.Add(this);
         Closed += (_, _) => { _open.Remove(this); _closed = true; HideSnack(); };
@@ -395,34 +376,80 @@ public sealed class PinWindow : Window
     /// <summary>把贴图当前画面（含旋转后）复制回剪贴板，Ctrl+C / 右键「复制」共用。</summary>
     async void Copy()
     {
-        bool copied = await ClipboardService.SetFrameAsync(_frame, includePng: true);
-        if (IsVisible) Flash(Core.Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable));
-        Core.Trace.Log("pin-copy");
-    }
-
-    /// <summary>把贴图当前帧（含旋转后状态）另存为 PNG；弹保存框，取消则不留任何文件与提示。</summary>
-    async void SaveAs()
-    {
-        // 默认目录与「自动保存副本」一致：尊重自定义 AutoSavePath，回退 Pictures\NekoCapture
-        string dir = await BackgroundWork.Run(SaveService.ResolveFolder);
-        if (!IsVisible) return;
-        var dlg = new Microsoft.Win32.SaveFileDialog
-        {
-            Filter = Core.Loc.T(K.Common.PngImagePng),
-            FileName = $"pin-{DateTime.Now:yyyyMMdd-HHmmss}.png",
-            InitialDirectory = dir
-        };
-        if (dlg.ShowDialog(this) != true) return;
-        string path = dlg.FileName;
-        if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) path += ".png";
+        if (_copying || _closed || _closingOut) return;
+        _copying = true;
         var frame = _frame;
         try
         {
-            await BackgroundWork.Run(() => { BgraImage.SavePng(frame, path); return true; });
-            if (IsVisible) Flash(Core.Loc.T(K.Pin.Saved));
-            Core.Trace.Log($"pin-save {path}");
+            var copy = ClipboardService.SetFrameAsync(frame, includePng: true);
+            if (await Task.WhenAny(copy, Task.Delay(300)) != copy && IsVisible && ReferenceEquals(frame, _frame))
+                Flash(Core.Loc.T(K.Common.CopyingClipboard));
+            bool copied = await copy;
+            if (IsVisible && ReferenceEquals(frame, _frame))
+                Flash(Core.Loc.T(copied ? K.Common.Copied : K.Common.ClipboardUnavailable));
         }
-        catch { if (IsVisible) Flash(Core.Loc.T(K.Common.SaveFailed)); }
+        finally { _copying = false; }
+    }
+
+    /// <summary>只执行完整匹配的贴图命令，方向键可连发，其余动作每次按下执行一次。</summary>
+    /// <param name="key">主键。</param>
+    /// <param name="mods">修饰键快照。</param>
+    /// <param name="repeat">本次是否为按住后的自动重复。</param>
+    /// <returns>贴图是否接管本次按键。</returns>
+    internal bool HandlePinKey(Key key, ModifierKeys mods, bool repeat)
+    {
+        Action? command = (mods, key) switch
+        {
+            (ModifierKeys.None, Key.Escape) => CloseAnimated,
+            (ModifierKeys.None, Key.R) => Rotate,
+            (ModifierKeys.None, Key.F3) => Refresh,
+            (ModifierKeys.Control, Key.S) => SaveAs,
+            (ModifierKeys.Control, Key.C) => Copy,
+            (ModifierKeys.Control, Key.O) => OcrFrame,
+            _ => null,
+        };
+        if (command != null)
+        {
+            if (!repeat) command();
+            return true;
+        }
+        if (mods is not (ModifierKeys.None or ModifierKeys.Shift)) return false;
+        var (dx, dy) = Core.PinNudge.Move(key, mods == ModifierKeys.Shift);
+        if (dx == 0 && dy == 0) return false;
+        Left += dx; Top += dy;
+        _rawLeft = Left; _rawTop = Top;
+        return true;
+    }
+
+    bool _saving, _copying;
+
+    /// <summary>将贴图当前帧另存为 PNG，完整编码后才提交文件。</summary>
+    async void SaveAs()
+    {
+        if (_saving || _closingOut) return;
+        _saving = true;
+        using var activity = BackgroundWork.Hold();
+        try
+        {
+            string dir = await BackgroundWork.Run(SaveService.ResolveFolder);
+            if (!IsVisible || _closingOut) return;
+            if (SaveService.ChooseSavePath(this, Core.Loc.T(K.Common.PngImagePng), $"pin-{DateTime.Now:yyyyMMdd-HHmmss}.png",
+                    initialDirectory: dir) is not { } target) return;
+            var frame = _frame;
+            await BackgroundWork.Run(() =>
+            {
+                SaveService.WriteSaveTarget(target, path => SaveService.WriteStillPng(frame, path, hdr: false));
+                return true;
+            });
+            if (IsVisible) Flash(Core.Loc.T(K.Pin.Saved));
+            Core.Trace.Log($"pin-save {target.Path}");
+        }
+        catch (Exception error)
+        {
+            Core.Trace.Log($"pin-save failed: {error}");
+            if (IsVisible) Flash(Core.Loc.T(error is SaveService.SaveConflictException ? K.Save.Changed : K.Common.SaveFailed));
+        }
+        finally { _saving = false; }
     }
 
     List<(double L, double T, double R, double B)>? _winGuides;   // DIP，拖拽期间有效

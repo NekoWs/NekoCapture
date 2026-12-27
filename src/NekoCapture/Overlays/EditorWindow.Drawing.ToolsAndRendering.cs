@@ -11,115 +11,10 @@ using K = NekoCapture.Core.K;
 namespace NekoCapture.Overlays;
 
 /// <summary>
-/// EditorWindow partial：文字标注、马赛克与标注渲染及撤销重做。
+/// EditorWindow partial：马赛克与标注渲染及撤销重做。
 /// </summary>
 public sealed partial class EditorWindow
 {
-    #region 文字标注：点画布→就地输入→Enter/失焦上屏；点已有文字=再编辑
-
-    TextBox? _textInput;
-    Point _textPos;
-    Annotation? _textEditing;
-
-    /// <summary>命中标注元素矩形（后画在上 → 倒序取顶）。</summary>
-    Annotation? HitText(Point p)
-    {
-        for (int i = _annEls.Count - 1; i >= 0; i--)
-        {
-            var (el, a) = _annEls[i];
-            if (a.Kind != AnnKind.Text) continue;
-            var r = new Rect(Canvas.GetLeft(el), Canvas.GetTop(el), Math.Max(8, el.RenderSize.Width), Math.Max(8, el.RenderSize.Height));
-            if (r.Contains(p)) return a;
-        }
-        return null;
-    }
-
-    Point NormToDisp((float X, float Y) n) => new(_imgRect.X + n.X * _imgRect.Width, _imgRect.Y + n.Y * _imgRect.Height);
-
-    void OpenTextInput(Point pos, Annotation? editing = null)
-    {
-        if (_textInput != null) CommitTextInput();
-        var f = Cur();
-        // 与上屏 TextBlock 完全同式的字号：clamp 下限一致，预览与上屏才不错位
-        double disp = Core.AnnFont.BakePx(editing?.Thickness ?? CurWidth, f.W, f.H) * Math.Max(0.05, _imgRect.Width / Math.Max(1, f.W));
-        var box = Core.Fluent.Ui(new TextBox
-        {
-            MinWidth = 120, MaxWidth = 640,
-            FontSize = Math.Clamp(disp, 8, 400),
-            FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush(editing != null
-                ? Color.FromArgb(editing.Color.A, editing.Color.R, editing.Color.G, editing.Color.B)
-                : CurColor),
-            Background = new SolidColorBrush(Color.FromArgb(0x40, 0, 0, 0)),
-            BorderBrush = new SolidColorBrush(Acc),
-            BorderThickness = new Thickness(1.5),
-            Padding = new Thickness(5, 2, 5, 2),
-            AcceptsReturn = false,
-        });
-        StyleAnnotationInput(box);
-        if (editing != null && editing.Points.Count > 0)
-        {
-            box.Text = editing.Text;
-            box.SelectAll();
-            _textEditing = editing;
-        }
-        // 文字起点 = pos：把边框+内边距反向挪掉，输入框里的字与上屏后的字同位
-        Canvas.SetLeft(box, pos.X - 6.5); Canvas.SetTop(box, pos.Y - 3.5);
-        _textPos = pos;
-        box.PreviewKeyDown += (_, ek) =>
-        {
-            if (ek.Key == Key.Enter) { CommitTextInput(); ek.Handled = true; }
-            else if (ek.Key == Key.Escape) { CancelTextInput(); ek.Handled = true; }
-        };
-        box.LostFocus += (_, _) => CommitTextInput(); // 点别处 = 视为上屏
-        _textInput = box;
-        RedrawAnns();          // 先重绘（此时 _textEditing 已置，原字被跳过）再把输入框叠上去
-        _canvas.Children.Add(box);
-        box.Focus();
-        Keyboard.Focus(box);
-    }
-
-    void CommitTextInput()
-    {
-        var box = _textInput;
-        if (box == null) return;
-        _textInput = null;
-        string txt = box.Text.Trim();
-        _canvas.Children.Remove(box);
-        var editing = _textEditing;
-        _textEditing = null;
-        if (editing != null)
-        {
-            // 再编辑：空文或无改动 = 保持原样；有改动 = 原位替换，可撤销
-            if (txt.Length > 0 && txt != editing.Text)
-            {
-                var e = new Annotation { Kind = AnnKind.Text, Color = editing.Color, Thickness = editing.Thickness };
-                foreach (var p in editing.Points) e.Points.Add(p);
-                e.Text = txt;
-                if (_anns.Replace(editing, e)) { _order.AnnAdded(); RefreshUndo(); }
-                Core.Trace.Log($"editor text edit len={txt.Length}");
-            }
-            RedrawAnns();
-            return;
-        }
-        if (txt.Length == 0) return;
-        var n = Norm(_textPos);
-        var c0 = CurColor;
-        var a = MakeAnn(AnnKind.Text, Color.FromArgb(255, c0.R, c0.G, c0.B), CurWidth, new[] { n });
-        a.Text = txt;
-        CommitAnn(a);
-        Core.Trace.Log($"editor text ann len={txt.Length}");
-    }
-
-    void CancelTextInput()
-    {
-        if (_textInput == null) return;
-        _canvas.Children.Remove(_textInput);
-        _textInput = null;
-        _textEditing = null;
-    }
-    #endregion
-
     #region 马赛克与标注提交
 
     // 拖动时复用前序标注的合成结果，不能越过上一层遮挡重新读取原图。
@@ -279,7 +174,7 @@ public sealed partial class EditorWindow
         foreach (var source in _anns.Items)
         {
             var a = DisplayedAnnotation(source);
-            if (ReferenceEquals(a, _textEditing)) continue;   // 正在编辑的文字：只留输入框，隐藏原字，避免与输入框重叠
+            if (ReferenceEquals(a, _textEditing)) continue;
             double s = Math.Max(1, Math.Min(_imgRect.Width, _imgRect.Height));
             double stroke = Math.Max(1.2, a.Thickness * s / 1080.0);
             var wpfCol = new SolidColorBrush(Color.FromArgb(a.Color.A, a.Color.R, a.Color.G, a.Color.B));
@@ -373,12 +268,11 @@ public sealed partial class EditorWindow
                 }
                 case AnnKind.Text when pts.Count > 0 && !string.IsNullOrEmpty(a.Text):
                 {
-                    var f = Cur();
-                    double fs = Core.AnnFont.BakePx(a.Thickness, f.W, f.H) * Math.Max(0.05, _imgRect.Width / Math.Max(1, f.W));
+                    double fs = AnnotationTextSize(a.Thickness);
                     var tb = new TextBlock
                     {
                         Text = a.Text,
-                        FontSize = Math.Clamp(fs, 8, 400),
+                        FontSize = fs,
                         FontWeight = FontWeights.Bold,
                         Foreground = wpfCol,
                     };

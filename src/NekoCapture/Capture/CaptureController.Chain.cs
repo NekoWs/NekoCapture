@@ -221,7 +221,6 @@ public sealed partial class CaptureController
                     _recordPanel = RecordPanelWindow.ShowArmed(context.Region.Value, context.DeviceName,
                         async () =>
                         {
-                            _recordPanel?.SwitchToRecording();
                             _panelRecording = true;
                             if (!await StartRecordingAsync())
                             {
@@ -245,7 +244,7 @@ public sealed partial class CaptureController
                     if (context.Selected)
                     {
                         _panelRecording = true;
-                        _recordPanel = RecordPanelWindow.ShowRecording(context.Region.Value, context.DeviceName, async () => await StopRecordingAsync());
+                        _recordPanel = RecordPanelWindow.ShowStarting(context.Region.Value, context.DeviceName, async () => await StopRecordingAsync());
                     }
                     if (!await StartRecordingAsync()) { DismissRecordPanel(); _panelRecording = false; return false; }
                     startedSignal.TrySetResult(true);
@@ -285,13 +284,15 @@ public sealed partial class CaptureController
             case GestureActions.OcrCopyAll:
                 return await RecognizeStoredStillAsync(context, name == GestureActions.OcrCopyAll);
             case GestureActions.CopyLast:
-                if (context.Text != null) return await Encoding.ClipboardService.SetTextAsync(context.Text);
+                if (context.Text != null)
+                    return ClipboardWriteResult(context, await Encoding.ClipboardService.SetTextAsync(context.Text));
                 if (context.Still != null)
                 {
-                    return await Encoding.ClipboardService.SetFrameAsync(context.Still, includePng: context.WindowCapture);
+                    return ClipboardWriteResult(context,
+                        await Encoding.ClipboardService.SetFrameAsync(context.Still, includePng: context.WindowCapture));
                 }
                 if (context.LatestProduct != RunValue.None || !HasLastStill) return false;
-                return await CopyLastStillAsync();
+                return await CopyLastStillAsync(context);
             case GestureActions.EditResult:
                 if (State != Phase.Idle) return false;
                 if (context.LatestProduct == RunValue.Video) return context.Video != null && await OpenEditorAsync(context.Video);

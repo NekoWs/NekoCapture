@@ -32,6 +32,7 @@ public sealed partial class SettingsWindow
             CaretBrush = Theme.TextBrush, SelectionBrush = Theme.AccentBrush, SelectionOpacity = 0.3, SelectionTextBrush = Theme.TextBrush,
             BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(0, 3, 0, 3), VerticalContentAlignment = VerticalAlignment.Center });
         InputMethod.SetIsInputMethodEnabled(_settingsSearchBox, true);
+        TrackSettingsComposition(_settingsSearchBox);
         System.Windows.Automation.AutomationProperties.SetName(_settingsSearchBox, Loc.T(K.SettingsNavigation.Search));
         var placeholder = new TextBlock { Text = Loc.T(K.SettingsNavigation.Search), Foreground = Theme.TextDimBrush,
             FontSize = 12, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
@@ -65,7 +66,16 @@ public sealed partial class SettingsWindow
         };
         _settingsSearchBox.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { if (!e.IsRepeat) _settingsSearchBox.Clear(); e.Handled = true; }
+            if (SettingsCompositionOwnsKey(e)) return;
+            if (e.Key == Key.Escape)
+            {
+                if (!e.IsRepeat)
+                {
+                    if (_settingsSearchBox.Text.Length > 0) _settingsSearchBox.Clear();
+                    else _settingsHeader.Focus();
+                }
+                e.Handled = true;
+            }
             else if (e.Key == Key.Enter && SettingsSearchActive)
             {
                 var item = FindSettingsMatches().FirstOrDefault();
@@ -114,7 +124,7 @@ public sealed partial class SettingsWindow
 
     private IEnumerable<SettingsSearchItem> FindSettingsMatches()
     {
-        string raw = _settingsSearchBox.Text.Trim();
+        string raw = FoldFullWidth(_settingsSearchBox.Text.Trim());
         foreach (string verb in K.SettingsNavigation.SearchVerbs.Zh.Split(' '))
             if (raw.StartsWith(verb, StringComparison.Ordinal) && raw.Length > verb.Length)
             { raw = raw[verb.Length..].TrimStart(); break; }
@@ -152,8 +162,7 @@ public sealed partial class SettingsWindow
         {
             _settingsSearchReturn = _currentSettingsPage;
             SaveSettingsScroll();
-            ClosePalettePickers();
-            CloseTrayIconPopup();
+            CloseSettingsPopups();
             _settingsPages["search"] = new("search", null, "search", K.SettingsNavigation.Search, Str.Empty, "search", _cat, _ => { });
         }
         var body = GetSettingsBody("search");
@@ -192,7 +201,6 @@ public sealed partial class SettingsWindow
 
     private void OpenSettingsSearchResult(SettingsSearchItem item)
     {
-        Keyboard.ClearFocus();
         NavigateSettings(item.Page, true, body =>
         {
             string title = Loc.T(item.Title);
@@ -214,5 +222,6 @@ public sealed partial class SettingsWindow
             fade.Completed += (_, _) => { if (ReferenceEquals(label.Foreground, brush)) label.Foreground = foreground; };
             brush.BeginAnimation(SolidColorBrush.ColorProperty, fade);
         });
+        _settingsHeader.Focus();
     }
 }

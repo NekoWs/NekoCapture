@@ -30,13 +30,14 @@ public sealed partial class SettingsWindow
         int max = AppSettings.CaptureHistoryMaxLimit;
         string label = Loc.T(K.Settings.CaptureHistoryLimit);
         string hint = string.Format(Loc.T(K.Settings.CaptureHistoryLimitHint), min, max);
-        var combo = Fluent.Ui(new ComboBox
+        var combo = new SettingsNumberCombo
         {
             Tag = id + "-limit",
             IsEditable = true,
             VerticalAlignment = VerticalAlignment.Center,
             ToolTip = hint,
-        });
+        };
+        Fluent.Ui(combo);
         AutomationProperties.SetName(combo, label);
         AutomationProperties.SetHelpText(combo, hint);
         foreach (int preset in new[] { min, 5, 10, 20, 50, max })

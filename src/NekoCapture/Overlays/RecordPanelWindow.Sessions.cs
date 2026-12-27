@@ -31,12 +31,16 @@ public sealed partial class RecordPanelWindow
     {
         foreach (var panel in Panels)
         {
-            var label = Panels.Count > 1 ? Loc.F(K.Capture.RecordingSession, panel._sessionId) : Loc.T(K.Capture.RecordActive);
+            if (panel._clock == null) continue;
+            var label = panel.RecordingLabel();
             if (panel._recordStatus.Text == label) continue;
             panel._recordStatus.Text = label;
-            if (panel.IsVisible && panel._clock != null) panel.ResizePanel();
+            if (panel.IsVisible) panel.ResizePanel();
         }
     }
+
+    private string RecordingLabel() => Panels.Count > 1
+        ? Loc.F(K.Capture.RecordingSession, _sessionId) : Loc.T(K.Capture.RecordActive);
 
     private Rect SeparatePanel(Rect preferred)
     {

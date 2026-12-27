@@ -17,7 +17,7 @@ public sealed partial class EditorWindow
 
     void Canvas_Down(object sender, MouseButtonEventArgs e)
     {
-        if (_ocrBar != null) return;
+        if (_ocrBar != null || (_textInput != null && (_textInput.IsMouseOver || ReferenceEquals(e.Source, _textInput)))) return;
         // 浏览态双击画布 = 在 1:1 与适配之间来回：看图最常做的两件事，值得一个手势。
         // 只在浏览态认——选着工具时第二下是画图的起笔，不能抢。
         if (_tool == Tool.Browse)
@@ -48,10 +48,7 @@ public sealed partial class EditorWindow
         }
         if (_tool == Tool.Text)
         {
-            // 文字：点哪写哪；点到已有文字 = 重新编辑
-            var tp = e.GetPosition(_canvas);
-            var hit = HitText(tp);
-            OpenTextInput(hit != null ? NormToDisp(hit.Points[0]) : tp, hit);
+            BeginTextInputAt(e.GetPosition(_canvas));
             return;
         }
         if (_tool == Tool.Number)

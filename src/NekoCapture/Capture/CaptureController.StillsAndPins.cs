@@ -113,15 +113,18 @@ public sealed partial class CaptureController : IDisposable
     }
     #region 从剪贴板贴图
     /// <summary>托盘/入口调用：后台读取剪贴板图片并钉成贴图（粘贴即贴图）——
-    /// 复制任意图片（截图/图片文件/网页图）后一键钉屏参考。剪贴板无图片返回 false（调用方给反馈）。
-    /// 落点：光标所在屏、以光标为中心，越界钳进屏内。须在 UI 线程调用（托盘菜单点击即 UI 线程）。</summary>
-    /// <returns>true = 已钉出贴图；false = 剪贴板里没有可用图片（含读取抛异常），此时不创建任何窗口。</returns>
+    /// 在光标所在屏居中钉图，区分无图和暂时无法访问的提示。须在 UI 线程调用。</summary>
+    /// <returns>是否已显示贴图。</returns>
     public async Task<bool> PinFromClipboardAsync()
     {
         if (_updateReserved) return false;
-        var f = await Encoding.ClipboardService.ReadImageAsync();
+        var (success, f) = await Encoding.ClipboardBroker.ReadImageResultAsync();
         if (_disposed || _updateReserved) return false;
-        if (f == null) { Trace.Log("pin-clip: no image"); return false; }
+        if (f == null)
+        {
+            NoticeToast.Show(Loc.T(success ? K.Tray.NoImageOnTheClipboard : K.Common.ClipboardUnavailable));
+            return false;
+        }
         Native.Win32.GetCursorPos(out var pt);
         var mon = Capture.Monitors.Nearest(pt.X, pt.Y);
         int x = Math.Max(mon.Bounds.X, Math.Min(pt.X - f.W / 2, mon.Bounds.X + mon.Bounds.W - f.W));
@@ -139,9 +142,13 @@ public sealed partial class CaptureController : IDisposable
     /// <returns>读取并登记成功时为 true。</returns>
     private async Task<bool> ReadClipboardResultAsync(RunContext context)
     {
-        var frame = await Encoding.ClipboardService.ReadImageAsync();
+        var (success, frame) = await Encoding.ClipboardBroker.ReadImageResultAsync();
         if (_disposed || _updateReserved) return false;
-        if (frame == null) { context.FailureNotice = Loc.T(K.Tray.NoImageOnTheClipboard); return false; }
+        if (frame == null)
+        {
+            context.FailureNotice = Loc.T(success ? K.Tray.NoImageOnTheClipboard : K.Common.ClipboardUnavailable);
+            return false;
+        }
         Native.Win32.GetCursorPos(out var point);
         var monitor = Monitors.Nearest(point.X, point.Y);
         var bounds = monitor.Bounds;
@@ -347,11 +354,8 @@ public sealed partial class CaptureController : IDisposable
 
     void ShowFrameToast(CapturedFrame frame, RectI region, string device, bool windowCapture)
     {
-        CaptureToast.Show(frame, region, device, () => OpenEditorForFrame(frame, region, device), async () =>
-        {
-            if (!await Encoding.ClipboardService.SetFrameAsync(frame, windowCapture))
-                NoticeToast.Show(Loc.T(K.Common.ClipboardUnavailable));
-        }, async () =>
+        CaptureToast.Show(frame, region, device, () => OpenEditorForFrame(frame, region, device),
+            () => NoticeToast.CopyScreenshot(() => Encoding.ClipboardService.SetFrameAsync(frame, windowCapture)), async () =>
         {
             if (_disposed || _updateReserved) return;
             using var activity = BackgroundWork.Hold();
@@ -364,14 +368,22 @@ public sealed partial class CaptureController : IDisposable
     /// <summary>手势「复制到剪贴板」——把上一次截图写进剪贴板。没有上次截图时什么都不做。
     /// 上次那张是窗口截图时必须带上 PNG 形态：CF_DIB 不带 alpha，透明边会被读成黑色。</summary>
     /// <returns>剪贴板是否完整写入。</returns>
-    public async Task<bool> CopyLastStillAsync()
+    public Task<bool> CopyLastStillAsync() => CopyLastStillAsync(null);
+
+    async Task<bool> CopyLastStillAsync(RunContext? context)
     {
         var snapshot = await _lastStill.ReadAsync();
         if (_disposed || _updateReserved || snapshot == null) return false;
         var f = snapshot.Frame;
         bool result = await Encoding.ClipboardService.SetFrameAsync(f, includePng: snapshot.WindowCapture);
         Trace.Log($"copy-last still {f.W}x{f.H} success={result}");
-        return result;
+        return ClipboardWriteResult(context, result);
+    }
+
+    static bool ClipboardWriteResult(RunContext? context, bool copied)
+    {
+        if (!copied && context != null) context.FailureNotice = Loc.T(K.Common.ClipboardUnavailable);
+        return copied;
     }
 
     /// <summary>是否保留了可重新编辑的最近录制。</summary>

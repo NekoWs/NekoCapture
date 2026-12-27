@@ -107,12 +107,22 @@ public sealed partial class CaptureController
         _consumeStop = consumeStop;
         try
         {
-            return await BehaviorRunner.RunAsync(graph, entryId, async (node, emit) =>
+            bool unhandledClipboardFailure = false;
+            bool completed = await BehaviorRunner.RunAsync(graph, entryId, async (node, emit) =>
             {
+                unhandledClipboardFailure = false;
                 string port = await RunBehaviorNodeAsync(graph, node, context, emit);
                 context.LastEvent = port;
+                unhandledClipboardFailure = port == BehaviorPorts.Failed
+                    && node.Action is GestureActions.CopyLast or GestureActions.ReadClipboardImage
+                    && context.FailureNotice.Length > 0 && !node.ContinueOnFailure
+                    && (!node.Branches.TryGetValue(port, out var branch) || branch.Count == 0);
                 return port;
             }, () => _disposed);
+            // 自定义失败出口优先。只有整条行为因这次读写中止且未处理时才补一条反馈。
+            if (!completed && unhandledClipboardFailure && !_disposed && !_updateReserved)
+                NoticeToast.Show(context.FailureNotice);
+            return completed;
         }
         finally
         {
@@ -190,7 +200,8 @@ public sealed partial class CaptureController
                     : 1000 / Math.Max(1, video.Fps)).ToArray()));
             var output = new CapturedSequence { Frames = frames, Region = video.Region,
                 MonitorBounds = video.MonitorBounds, MonitorDevice = video.MonitorDevice, Fps = video.Fps };
-            return await Encoding.ClipboardService.SetCaptureAsync(output, gif, 0) ? BehaviorPorts.Done : BehaviorPorts.Failed;
+            return ClipboardWriteResult(context, await Encoding.ClipboardService.SetCaptureAsync(output, gif, 0))
+                ? BehaviorPorts.Done : BehaviorPorts.Failed;
         }
         if (action == GestureActions.NotifyToast && (context.Still == null
             || context.LastEvent is BehaviorPorts.Failed or BehaviorPorts.Cancel))

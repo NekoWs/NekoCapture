@@ -14,13 +14,15 @@ namespace NekoCapture.HeadlessTests;
 
 static partial class Program
 {
-    static void TestEditorOutputFeedback()
+    static void TestEditorOutputFeedback() => CheckEditorOutputFeedback(video: false);
+
+    static void CheckEditorOutputFeedback(bool video)
     {
         var settings = SettingsService.Shared ?? new SettingsService();
         var region = new RectI(0, 0, 96, 64);
         var sequence = new CapturedSequence
         {
-            Frames = [Frame(region.W, region.H, 0), Frame(region.W, region.H, 70)],
+            Frames = [Frame(region.W, region.H, 0), Frame(region.W, region.H, 70, video ? (byte)128 : (byte)255)],
             Region = region, MonitorBounds = region, Fps = 15,
         };
         var window = new EditorWindow(settings, sequence);
@@ -72,7 +74,7 @@ static partial class Program
             Require(File.Exists(exported) && outputs == 1 && failures == 0 && closes == 0
                 && copyCheck.Opacity == 0 && Math.Abs(save.ActualWidth - width) < 0.1,
                 "A completed export must only confirm the export button and keep the editor and button layout intact.");
-            AwaitFrame(() => saveCheck.Opacity < 0.01);
+            AwaitFrame(() => saveCheck.Opacity == 0);
 
             string rejected = Path.Combine(_output, "editor-feedback-failed.gif");
             Environment.SetEnvironmentVariable("NC_TEST_EXPORT", rejected);
@@ -81,6 +83,24 @@ static partial class Program
             AwaitFrame(() => failures == 1 && save.IsEnabled);
             Require(!File.Exists(rejected) && saveCheck.Opacity == 0 && outputs == 1 && closes == 0,
                 "Failed exports must keep the normal icon and leave the editor open for a retry.");
+
+            if (!video) return;
+            Environment.SetEnvironmentVariable("NC_TEST_ENCODE_FAIL", null);
+            foreach (string extension in new[] { "mp4", "webm" })
+            {
+                int expected = outputs + 1;
+                string path = Path.Combine(_output, $"录制 🎬 测试.{extension}");
+                Environment.SetEnvironmentVariable("NC_TEST_EXPORT", path);
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AwaitFrame(() => save.IsEnabled && (outputs == expected || failures > 1), 30000);
+                Require(failures == 1 && closes == 0 && outputs == expected && new FileInfo(path).Length > 64,
+                    $"Real editor {extension} export must produce a complete file and report success.");
+                byte[] header = File.ReadAllBytes(path);
+                Require(extension == "mp4" ? header.AsSpan(4, 4).SequenceEqual("ftyp"u8)
+                    : header.AsSpan(0, 4).SequenceEqual(new byte[] { 0x1A, 0x45, 0xDF, 0xA3 }),
+                    "The exported file must match the chosen container.");
+                Console.WriteLine($"PASS {extension} export from the editor button");
+            }
         }
         finally
         {

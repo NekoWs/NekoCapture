@@ -46,6 +46,7 @@ public sealed partial class SettingsWindow
         box.TextChanged += (_, _) => Fit(); Fit();
         host.Children.Add(box);
         InputMethod.SetIsInputMethodEnabled(box, true);
+        TrackSettingsComposition(box);
         void Paint()
         {
             var target = box.IsKeyboardFocusWithin ? Theme.Accent : box.IsMouseOver ? Theme.Stroke : Theme.StrokeField;
@@ -71,6 +72,7 @@ public sealed partial class SettingsWindow
         box.Unloaded += (_, _) => Theme.Changed -= Paint;
         box.PreviewKeyDown += (_, e) =>
         {
+            if (SettingsCompositionOwnsKey(e)) return;
             if (e.Key == Key.Enter) { Save(); e.Handled = true; }
             else if (e.Key == Key.Escape) { if (!done) { done = true; cancel(); } e.Handled = true; }
         };

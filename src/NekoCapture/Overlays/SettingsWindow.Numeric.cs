@@ -1,4 +1,5 @@
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using NekoCapture.Core;
@@ -8,10 +9,30 @@ namespace NekoCapture.Overlays;
 /// <summary>数值候选在 WPF 完成选择同步后提交，文本输入独立提交。</summary>
 public sealed partial class SettingsWindow
 {
-    private Action BindNumericField(ComboBox combo, Func<double> read, Action<double> save,
+    private sealed class SettingsNumberCombo : ComboBox
+    {
+        /// <summary>在原生可编辑下拉框处理键位前识别数值提交和撤销。</summary>
+        internal event Action<KeyEventArgs>? PreviewNumberKey;
+
+        /// <inheritdoc />
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            if (SettingsCompositionOwnsKey(e)) return;
+            PreviewNumberKey?.Invoke(e);
+            if (!e.Handled) base.OnPreviewKeyDown(e);
+        }
+
+        /// <inheritdoc />
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (!SettingsCompositionOwnsKey(e)) base.OnKeyDown(e);
+        }
+    }
+
+    private Action BindNumericField(SettingsNumberCombo combo, Func<double> read, Action<double> save,
         Func<string, double?> parse, Func<double, string> format, Action<double>? painted = null)
     {
-        bool syncing = false, chose = false;
+        bool syncing = false, browsing = false;
         double? pending = null;
         int generation = 0;
         double? Choice(object? item) => item is ComboBoxItem { Tag: double value } ? value
@@ -27,14 +48,30 @@ public sealed partial class SettingsWindow
         void Typed()
         {
             if (syncing || pending != null || combo.IsDropDownOpen) return;
-            if (parse(combo.Text) is double value && Math.Abs(value - read()) > 0.0001) save(value);
+            string input = FoldFullWidth(combo.Text).Replace('。', '.');
+            if (parse(input) is double value && double.IsFinite(value) && Math.Abs(value - read()) > 0.0001) save(value);
             Show();
         }
-        combo.DropDownOpened += (_, _) => chose = false;
+        void FinishAfterSelection()
+        {
+            if (syncing || pending != null) return;
+            int request = generation;
+            bool acceptText = !browsing;
+            // WPF 接受键盘候选时先关闭列表，再更新 SelectedItem。
+            combo.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (request != generation || combo.IsDropDownOpen) return;
+                if (acceptText) Typed();
+                else Show();
+            });
+        }
+        InputMethod.SetIsInputMethodEnabled(combo, true);
+        TrackSettingsComposition(combo);
+        combo.DropDownOpened += (_, _) => browsing = false;
         combo.SelectionChanged += (_, e) =>
         {
             if (syncing || e.OriginalSource != combo || Choice(combo.SelectedItem) is not double value) return;
-            pending = value; chose = true;
+            pending = value;
             Fluent.PrepareComboNumber(combo);
             int request = ++generation;
             string previous = format(read());
@@ -46,25 +83,40 @@ public sealed partial class SettingsWindow
                 Show(); Fluent.RollComboNumber(combo, previous, format(read()));
             });
         };
-        combo.DropDownClosed += (_, _) => { if (!chose) Typed(); };
+        combo.DropDownClosed += (_, _) => FinishAfterSelection();
         combo.LostKeyboardFocus += (_, e) =>
         {
             if (e.NewFocus is System.Windows.DependencyObject target && SettingsInputContains(combo, target)) return;
-            Typed();
+            FinishAfterSelection();
         };
-        combo.PreviewTextInput += (_, _) => { generation++; pending = null; chose = false; };
-        combo.PreviewKeyDown += (_, e) =>
+        combo.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => browsing = false));
+        combo.PreviewTextInput += (_, _) =>
+        {
+            generation++; pending = null;
+            Fluent.FinishComboNumberAnimation(combo);
+        };
+        combo.PreviewNumberKey += e =>
         {
             if (e.Key == Key.Escape)
             {
-                generation++; pending = null; chose = false;
+                generation++; pending = null;
+                Fluent.FinishComboNumberAnimation(combo);
+                syncing = true;
                 combo.IsDropDownOpen = false;
-                e.Handled = true;
-                // 回显放到这一记按键之后：可编辑下拉框自己也会在这一下重写文本，抢在它前面写会被盖回去
                 Show();
-                combo.Dispatcher.BeginInvoke(DispatcherPriority.Input, Show);
+                e.Handled = true;
             }
-            else if (e.Key == Key.Enter) { Typed(); combo.IsDropDownOpen = false; e.Handled = true; }
+            else if (combo.IsDropDownOpen && e.KeyboardDevice.Modifiers == ModifierKeys.None
+                && e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown)
+            {
+                browsing = true;
+            }
+            else if (e.Key == Key.Enter && (!combo.IsDropDownOpen || !browsing && combo.Text != format(read())))
+            {
+                combo.IsDropDownOpen = false;
+                Typed();
+                e.Handled = true;
+            }
         };
         Show(); return Show;
     }

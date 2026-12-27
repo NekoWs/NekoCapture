@@ -51,22 +51,34 @@ public sealed partial class EditorWindow
     void AddCopyFormats(ItemCollection items)
     {
         Add("GIF", K.Editor.CopyGifHint, () => CopyTimelineRecording(null));
-        AddVideo("MP4", K.Editor.CopyMp4Hint, VideoFormat.Mp4);
-        AddVideo("WebM", K.Editor.CopyWebmHint, VideoFormat.WebM);
+        var mp4 = Add("MP4", K.Save.CheckingVideo, () => CopyTimelineRecording(VideoFormat.Mp4), false);
+        var webm = Add("WebM", K.Save.CheckingVideo, () => CopyTimelineRecording(VideoFormat.WebM), false);
         Add(Loc.F(K.Editor.CurrentFrameFormat, "PNG"), K.Editor.CopyCurrentFrame, CopyCurrentFrame);
+        _ = UpdateVideoItemsAsync();
 
-        void AddVideo(string label, Str hint, VideoFormat format)
+        async Task UpdateVideoItemsAsync()
         {
-            bool ready = FfmpegLocator.Find(format) != null;
-            Add(label, ready ? hint : K.Editor.FfmpegNotFoundSoVideo, () => CopyTimelineRecording(format), ready);
+            (bool Mp4, bool WebM) formats = default;
+            try { formats = await SaveService.VideoFormatsAsync().ConfigureAwait(false); }
+            catch (Exception error) { Trace.Log($"video format check: {error.GetType().Name}"); }
+            if (Dispatcher.HasShutdownStarted) return;
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                if (_userClosed) return;
+                mp4.ToolTip = Loc.T(formats.Mp4 ? K.Editor.CopyMp4Hint : K.Editor.FfmpegNotFoundSoVideo);
+                webm.ToolTip = Loc.T(formats.WebM ? K.Editor.CopyWebmHint : K.Editor.FfmpegNotFoundSoVideo);
+                mp4.IsEnabled = formats.Mp4;
+                webm.IsEnabled = formats.WebM;
+            });
         }
 
-        void Add(string label, Str hint, Action action, bool enabled = true)
+        MenuItem Add(string label, Str hint, Action action, bool enabled = true)
         {
             var item = new MenuItem { Header = label, ToolTip = Loc.T(hint), IsEnabled = enabled };
             ToolTipService.SetShowOnDisabled(item, true);
             item.Click += (_, _) => action();
             items.Add(item);
+            return item;
         }
     }
 
@@ -79,16 +91,18 @@ public sealed partial class EditorWindow
         string? path = format is { } video
             ? TempFiles.PathOf($"capture-{Guid.NewGuid():N}{(video == VideoFormat.Mp4 ? ".mp4" : ".webm")}")
             : null;
-        bool copied = false;
+        bool handedOff = false;
         try
         {
-            await StartEncodeAsync(format, path, async (sequence, gif) =>
+            SaveService.SaveSelection? target = path == null ? null : new(path, 1);
+            await StartEncodeAsync(format, target, async (sequence, gif) =>
             {
                 SetExportProgress(Loc.T(K.Common.CopyingClipboard));
                 var cancellation = _commitCts?.Token ?? default;
-                copied = path == null
+                handedOff = path != null;
+                bool copied = path == null
                     ? await ClipboardService.SetCaptureAsync(sequence, gif!, index, cancellation)
-                    : await ClipboardService.SetRecordingFileAsync(path, cancellation);
+                    : await ClipboardService.SetTemporaryRecordingFileAsync(path, cancellation);
                 if (!copied) cancellation.ThrowIfCancellationRequested();
                 if (_userClosed) return;
                 if (copied)
@@ -101,7 +115,7 @@ public sealed partial class EditorWindow
         }
         finally
         {
-            if (path != null && !copied)
+            if (path != null && !handedOff)
                 await Task.Run(() => TempFiles.Drop(path));
         }
     }

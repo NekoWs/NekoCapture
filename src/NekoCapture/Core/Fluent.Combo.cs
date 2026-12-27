@@ -35,6 +35,10 @@ public static partial class Fluent
         ComboSkin(c, editable: true);
     }
 
+    /// <summary>恢复数值滚轮覆盖的文字与宽度，让输入继续使用原生文本框。</summary>
+    /// <param name="combo">要继续输入的数值下拉框。</param>
+    internal static void FinishComboNumberAnimation(ComboBox combo) => StopComboNumber(combo);
+
     /// <summary>两种下拉框共用的配色与弹层：可编辑的那种把内容区换成文本框，其余一模一样。</summary>
     /// <param name="c">目标下拉框。</param>
     /// <param name="editable">true = 内容区是一枚可输入的文本框。</param>
@@ -122,7 +126,7 @@ public static partial class Fluent
           <ContentPresenter VerticalAlignment=""Center""/>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""b"" Property=""Background"" Value=""{hexHover}""/></Trigger>
+          <Trigger Property=""IsHighlighted"" Value=""True""><Setter TargetName=""b"" Property=""Background"" Value=""{hexHover}""/></Trigger>
           <Trigger Property=""IsSelected"" Value=""True"">
             <Setter TargetName=""b"" Property=""Background"" Value=""{hexAccent}""/>
             <Setter Property=""Foreground"" Value=""{hexOnAccent}""/>

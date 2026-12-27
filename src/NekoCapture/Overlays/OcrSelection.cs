@@ -18,6 +18,7 @@ internal sealed class OcrSelection
     readonly Button _selectAll, _copy, _copyAll, _toggle;
     readonly ProgressBar _progress;
     Button? _feedback;
+    (string Text, int Revision)? _copying;
     bool _pending;
     readonly TextBox _fullText;
     bool _syncing;
@@ -239,10 +240,27 @@ internal sealed class OcrSelection
 
     async Task Copy(string text, Button button)
     {
-        if (_pending || text.Length == 0) return;
+        if (_pending || text.Length == 0 || text == _copying?.Text) return;
         RefreshSelection();
         int revision = _revision;
-        bool copied = await _copyText(text);
+        _copying = (text, revision);
+        bool copied;
+        try
+        {
+            var write = _copyText(text);
+            if (!write.IsCompleted && await Task.WhenAny(write, Task.Delay(300)) != write && revision == _revision)
+            {
+                _status.Text = Loc.T(K.OcrResult.Copying);
+                _status.ToolTip = Loc.T(K.Common.CopyingClipboard);
+            }
+            copied = await write;
+        }
+        catch (Exception error)
+        {
+            Trace.Log($"OCR copy failed: {error.GetType().Name}");
+            copied = false;
+        }
+        finally { if (_copying?.Revision == revision) _copying = null; }
         if (revision != _revision) return;
         _feedback = button;
         button.Background = copied ? Theme.SuccessBrush : Theme.DangerBrush;
@@ -264,10 +282,14 @@ internal sealed class OcrSelection
     /// <summary>优先处理选字键位，避免宿主同时复制图像或关闭编辑器。</summary>
     /// <param name="mods">当前修饰键。</param>
     /// <param name="key">当前主键。</param>
+    /// <param name="repeat">是否由长按产生的连发。</param>
     /// <returns>是否已消费按键。</returns>
-    internal bool HandleKey(ModifierKeys mods, Key key)
+    internal bool HandleKey(ModifierKeys mods, Key key, bool repeat = false)
     {
-        if (mods == ModifierKeys.Control && key == Key.C) _ = Copy(View.SelectedText, _copy);
+        if (mods == ModifierKeys.Control && key == Key.C)
+        {
+            if (!repeat) _ = Copy(View.SelectedText, _copy);
+        }
         else if (mods == ModifierKeys.Control && key == Key.A) View.SelectAll();
         else if (mods == ModifierKeys.Shift && key is Key.Left or Key.Right && !_fullText.IsKeyboardFocusWithin)
             View.ExtendSelection(key == Key.Right);

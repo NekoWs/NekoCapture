@@ -165,7 +165,7 @@ public sealed partial class EditorWindow
             using var lease = output.Frames as IDisposable;
             var frame = await BackgroundWork.Run(() => output.Frames[0], ct);
             bool copied = await ClipboardService.SetFrameAsync(frame, includePng: true, cancellation: ct);
-            ct.ThrowIfCancellationRequested();
+            if (!copied) ct.ThrowIfCancellationRequested();
             if (_userClosed) return;
             if (copied)
             {

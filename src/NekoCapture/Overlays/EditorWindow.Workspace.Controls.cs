@@ -78,21 +78,6 @@ public sealed partial class EditorWindow
         }
     }
 
-    static void StyleAnnotationInput(TextBox box)
-    {
-        var template = new ControlTemplate(typeof(TextBox));
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
-        border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(BorderBrushProperty));
-        border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(BorderThicknessProperty));
-        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
-        border.AppendChild(new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost"));
-        template.VisualTree = border;
-        box.Template = template;
-        box.FocusVisualStyle = null;
-    }
-
     TextBlock WorkspaceLabel(string text, double size = 12)
     {
         var label = new TextBlock

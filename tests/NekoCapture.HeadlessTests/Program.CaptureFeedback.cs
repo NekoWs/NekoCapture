@@ -27,6 +27,16 @@ static partial class Program
         {
             pin.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             double width = pin.Width - 2;
+            var altGr = ModifierKeys.Control | ModifierKeys.Alt;
+            Require(!pin.HandlePinKey(Key.R, altGr, false) && !pin.HandlePinKey(Key.S, altGr, true)
+                && !pin.HandlePinKey(Key.C, altGr, true) && !pin.HandlePinKey(Key.O, altGr, true)
+                && !pin.HandlePinKey(Key.ImeProcessed, ModifierKeys.None, false)
+                && pin.HandlePinKey(Key.R, ModifierKeys.None, true) && pin.Width == width + 2,
+                "AltGr and IME input must pass through, and holding R must not repeatedly rotate the pin.");
+            double left = pin.Left;
+            Require(pin.HandlePinKey(Key.Right, ModifierKeys.None, true) && pin.Left == left + 1
+                && pin.HandlePinKey(Key.Left, ModifierKeys.None, true) && pin.Left == left,
+                "Repeated unmodified arrow keys must still nudge the pin.");
             var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(pin);
             Require(Math.Abs(width - region.W / dpi.DpiScaleX) < 0.0001
                 && Math.Abs(pin.Height - region.H / dpi.DpiScaleY - 2) < 0.0001,
@@ -169,20 +179,31 @@ static partial class Program
         panel.Closed += (_, _) => closed = true;
         try
         {
-            panel.SetArmed(() => { starts++; panel.SwitchToRecording(); });
-            var buttons = CaptureFeedbackChildren<Button>((FrameworkElement)panel.Content).ToArray();
+            panel.SetArmed(() => starts++);
+            var content = (FrameworkElement)panel.Content;
+            var buttons = CaptureFeedbackChildren<Button>(content).ToArray();
             Require(buttons.Length == 2, "The recording panel must expose distinct start and stop buttons.");
             var start = buttons[0];
             var stop = buttons[1];
+            var time = CaptureFeedbackChildren<TextBlock>(content).Single(text => text.Text == "0:00.0");
+            var dot = CaptureFeedbackChildren<System.Windows.Shapes.Ellipse>(content).Single();
             ReleaseOnly(start);
             ReleaseOnly(stop);
             Require(starts == 0 && stops == 0 && !closed, "Releasing without a press must neither start nor cancel recording.");
 
             InvokeClick(start);
             InvokeClick(start);
-            Require(starts == 1 && start.Visibility == Visibility.Collapsed && stops == 0,
-                "The start command must transition once to the recording panel even with a repeated click.");
-            var time = CaptureFeedbackChildren<TextBlock>((FrameworkElement)panel.Content).Single(text => text.Text == "0:00.0");
+            Require(starts == 1 && start.Visibility == Visibility.Collapsed && stops == 0
+                && time.Visibility == Visibility.Collapsed && dot.Visibility == Visibility.Collapsed,
+                "Repeated clicks must issue one start request and keep the timer and recording dot hidden pending confirmation.");
+            Require(CaptureFeedbackChildren<TextBlock>(content).Any(text =>
+                text.Visibility == Visibility.Visible && text.Text == Loc.T(K.Capture.RecordStarting)),
+                "A pending start must have its own visible status.");
+
+            panel.SwitchToRecording();
+            Require(time.Visibility == Visibility.Visible && dot.Visibility == Visibility.Visible
+                && CaptureFeedbackChildren<TextBlock>(content).Any(text => text.Text == Loc.T(K.Capture.RecordActive)),
+                "Backend confirmation must display the recording status, timer and dot.");
             time.Text = "0:03.4";
             panel.SwitchToRecording();
             Require(time.Text == "0:03.4", "A second recording transition must preserve the displayed timer.");
@@ -195,6 +216,26 @@ static partial class Program
         finally
         {
             if (!closed) panel.Close();
+        }
+
+        var pending = new RecordPanelWindow(region, work, (1.25, 1.25), null, null, () => stops++);
+        bool pendingClosed = false;
+        pending.Closed += (_, _) => pendingClosed = true;
+        try
+        {
+            pending.SetArmed(() => starts++);
+            var content = (FrameworkElement)pending.Content;
+            var buttons = CaptureFeedbackChildren<Button>(content).ToArray();
+            InvokeClick(buttons[0]);
+            InvokeClick(buttons[1]);
+            pending.SwitchToRecording();
+            Require(starts == 2 && stops == 2 && pendingClosed
+                && CaptureFeedbackChildren<TextBlock>(content).Single(text => text.Text == "0:00.0").Visibility == Visibility.Collapsed,
+                "Stopping during startup must close the panel and ignore a late backend confirmation.");
+        }
+        finally
+        {
+            if (!pendingClosed) pending.Close();
         }
     }
 

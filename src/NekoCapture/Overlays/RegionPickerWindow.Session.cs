@@ -70,8 +70,7 @@ public sealed partial class RegionPickerWindow
         _hoverWindows = null;
         _hoverWindowsUntil = 0;
         _probeWindow = IntPtr.Zero;
-        _lastRgb = null;
-        _loupeHexText = "";
+        _loupePixel = null;
         _pointerDip = new Point(double.NaN, double.NaN);
         CancelProbe();
         _existing = existing;

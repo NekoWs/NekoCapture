@@ -181,8 +181,9 @@ public sealed partial class SettingsWindow : Window
 
     FrameworkElement GestureTimingRow(Str label, int current, int min, int max, Action<int> save)
     {
-        var combo = Fluent.Ui(new ComboBox { IsEditable = true, Text = current.ToString(),
-            HorizontalAlignment = HorizontalAlignment.Left, ToolTip = Loc.T(K.Behaviors.TimingHint) });
+        var combo = new SettingsNumberCombo { IsEditable = true, Text = current.ToString(),
+            HorizontalAlignment = HorizontalAlignment.Left, ToolTip = Loc.T(K.Behaviors.TimingHint) };
+        Fluent.Ui(combo);
         foreach (int value in new[] { 150, 300, 400, 500, 750, 1000 }) combo.Items.Add(value.ToString());
         BindNumericField(combo, () => current, value =>
         {

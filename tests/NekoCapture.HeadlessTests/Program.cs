@@ -10,9 +10,11 @@ static partial class Program
     {
         try
         {
-            if (args is not [.., "--test-desktop", var desktop]) return BackgroundDesktop.Launch();
+            if (args is not [.., "--test-desktop", var desktop])
+                return BackgroundDesktop.Launch(clipboard: args is ["--clipboard-station"]);
             BackgroundDesktop.Verify(desktop);
             args = args[..^2];
+            if (args is ["--clipboard-station"]) BackgroundDesktop.PrepareClipboard(desktop);
             if (args is not ["--list"]) Console.WriteLine($"Verified isolated desktop {desktop}");
         }
         catch (Exception error)
@@ -40,6 +42,7 @@ static partial class Program
             ("settings-storage", TestSettingsStorage),
             ("settings-disclosure", TestSettingsDisclosure),
             ("settings-search", TestSettingsSearch),
+            ("settings-input", TestSettingsInput),
             ("settings-custom-colors", TestSettingsCustomColors),
             ("settings-page-motion", TestSettingsPageMotion),
             ("color-format-motion", TestColorFormatMotion),
@@ -51,6 +54,7 @@ static partial class Program
             ("editor-crop", TestEditorCrop),
             ("editor-ocr", TestEditorOcr),
             ("editor-gestures", TestEditorGestures),
+            ("editor-input", TestEditorInput),
             ("mosaic-privacy", TestMosaicPrivacy),
             ("capture-feedback", TestCaptureFeedback),
             ("pin-interactions", TestPinInteractions),
@@ -60,10 +64,12 @@ static partial class Program
             ("capture-history", TestCaptureHistory),
             ("scroll-stitch", TestScrollStitch),
             ("image-output", TestImageOutput),
+            ("safe-save", TestSafeSave),
             ("control-border-crop", TestControlBorderCrop),
             ("control-matte", CheckControlMatte),
             ("control-contours", CheckControlContours),
             ("clipboard-wire", TestClipboardWire),
+            ("clipboard-formats", TestClipboardFormats),
             ("ocr-result", TestOcrResult),
             ("ocr-shortcut", TestOcrShortcut),
             ("ocr-selection", TestOcrSelection),
@@ -84,6 +90,8 @@ static partial class Program
             foreach (var (name, _) in checks) Console.WriteLine(name);
             return 0;
         }
+        if (args is ["--clipboard-station"]) checks = [("--clipboard-station", TestClipboardStation)];
+        if (args is ["--video-export"]) checks = [("--video-export", () => CheckEditorOutputFeedback(video: true))];
         var selected = args.Length == 0 ? checks : checks.Where(check => args.Contains(check.Name, StringComparer.Ordinal)).ToArray();
         if (args.Any(name => !checks.Any(check => check.Name == name)))
         {

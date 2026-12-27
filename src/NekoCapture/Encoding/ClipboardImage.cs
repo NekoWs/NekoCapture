@@ -2,21 +2,93 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using static NekoCapture.Encoding.ClipboardNative;
 using NekoCapture.Capture;
 using NekoCapture.Services;
 
 namespace NekoCapture.Encoding;
 
-/// <summary>在同一次 Win32 剪贴板访问中提交已编码的图片格式。</summary>
+/// <summary>预先生成 CF_DIB 和可选的透明 PNG。</summary>
 internal static class ClipboardImage
 {
-    private const uint DibFormat = 8;
-    private const uint MoveableMemory = 0x0002;
-    private const int AccessDenied = 5;
-    private const int Busy = 170;
-    private const int CannotOpen = unchecked((int)0x800401D0);
-    private static readonly IntPtr MessageOnlyWindow = new(-3);
+    /// <summary>优先读取透明 PNG，缺失或无法解码时回到系统位图。读取占用只在管道线程等待。</summary>
+    /// <param name="dispatcher">工作进程的 STA 调度器。</param>
+    /// <returns>剪贴板图片，没有可用图片时为空。</returns>
+    internal static CapturedFrame? Read(Dispatcher dispatcher)
+    {
+        CapturedFrame? frame = null;
+        RetryBusy(() => dispatcher.Invoke(() =>
+        {
+            try
+            {
+                frame = ReadPng() ?? BgraImage.FromSource(Clipboard.GetImage());
+                return true;
+            }
+            catch (ExternalException error) when (error.HResult == unchecked((int)0x800401D0)) { return false; }
+        }));
+        return frame;
+    }
+
+    static CapturedFrame? ReadPng()
+    {
+        uint png = Format("PNG");
+        if (!OpenClipboard(IntPtr.Zero))
+        {
+            if (Marshal.GetLastPInvokeError() is 0 or 5 or 170)
+                throw new COMException("Clipboard is busy.", unchecked((int)0x800401D0));
+            throw NativeError();
+        }
+        byte[] bytes;
+        try
+        {
+            if (!IsClipboardFormatAvailable(png)) return null;
+            IntPtr memory = GetClipboardData(png);
+            if (memory == IntPtr.Zero) return null;
+            nuint length = GlobalSize(memory);
+            if (length is < 33 or > 256 * 1024 * 1024) return null;
+            IntPtr pointer = LockPng(memory);
+            if (pointer == IntPtr.Zero) return null;
+            try
+            {
+                bytes = GC.AllocateUninitializedArray<byte>((int)length);
+                Marshal.Copy(pointer, bytes, 0, bytes.Length);
+            }
+            finally { UnlockPng(memory); }
+        }
+        finally { if (!CloseClipboard()) throw NativeError(); }
+        return DecodePng(bytes);
+    }
+
+    /// <summary>校验 PNG 尺寸并解码外部图片，不支持的格式留给位图回退。</summary>
+    /// <param name="bytes">已脱离剪贴板所有权的 PNG 数据。</param>
+    /// <returns>保留 alpha 的 BGRA 帧，格式损坏或过大时为空。</returns>
+    internal static CapturedFrame? DecodePng(byte[] bytes)
+    {
+        if (bytes.Length < 33 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
+            || !bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8)) return null;
+        uint width = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16));
+        uint height = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20));
+        if (width == 0 || height == 0 || (ulong)width * height > 64 * 1024 * 1024) return null;
+        try
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            return BgraImage.FromSource(decoder.Frames[0]);
+        }
+        catch (Exception error) when (error is IOException or FormatException or ArgumentException or NotSupportedException
+            or InvalidOperationException or COMException) { return null; }
+    }
+
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr owner);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool CloseClipboard();
+    [DllImport("kernel32.dll")] static extern nuint GlobalSize(IntPtr memory);
+    [DllImport("kernel32.dll", EntryPoint = "GlobalLock")] static extern IntPtr LockPng(IntPtr memory);
+    [DllImport("kernel32.dll", EntryPoint = "GlobalUnlock")] static extern bool UnlockPng(IntPtr memory);
 
     /// <summary>将剪贴板图片预编码为兼容位图和可选的透明 PNG。</summary>
     /// <param name="frame">按从上到下存放的 BGRA 帧。</param>
@@ -106,147 +178,4 @@ internal static class ClipboardImage
         }
     }
 
-    /// <summary>一次提交全部已准备好的图片格式，成功后由系统持有数据。</summary>
-    /// <param name="dibMemory">尚未提交的全局 CF_DIB 句柄。</param>
-    /// <param name="png">可选的透明 PNG 字节。</param>
-    /// <param name="stage">向工作进程报告当前系统调用阶段。</param>
-    internal static void Publish(ClipboardMemory dibMemory, byte[]? png, Action<string> stage)
-    {
-        stage("prepare image handles");
-        using var pngMemory = png is null ? null : Allocate(png);
-        uint pngFormat = png is null ? 0 : RegisterClipboardFormat("PNG");
-        if (png is not null && pngFormat == 0) throw NativeError();
-
-        stage("create clipboard owner");
-        IntPtr window = CreateWindowEx(0, "STATIC", "", 0, 0, 0, 0, 0, MessageOnlyWindow, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        if (window == IntPtr.Zero) throw NativeError();
-        try
-        {
-            stage("open clipboard");
-            OpenWithRetry(window);
-            bool written = false;
-            try
-            {
-                stage("empty clipboard");
-                if (!EmptyClipboard()) throw NativeError();
-                if (pngMemory is not null)
-                {
-                    stage("set clipboard PNG");
-                    SetData(pngFormat, pngMemory);
-                }
-                stage("set clipboard bitmap");
-                SetData(DibFormat, dibMemory);
-                written = true;
-            }
-            finally
-            {
-                if (!CloseClipboard() && written)
-                {
-                    stage("close clipboard");
-                    throw NativeError();
-                }
-            }
-        }
-        finally { DestroyWindow(window); }
-    }
-
-    private static void OpenWithRetry(IntPtr window)
-    {
-        long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        int delay = 1;
-        while (true)
-        {
-            if (OpenClipboard(window)) return;
-            int error = Marshal.GetLastPInvokeError();
-            if (error is not (0 or AccessDenied or Busy)) throw NativeError();
-            var remaining = 1000 - (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (remaining <= 0)
-                throw new COMException("Could not open the system clipboard.", CannotOpen);
-            // 监听器通常只短暂持有剪贴板。先快速重试，持续占用时再拉长间隔。
-            Thread.Sleep(Math.Min(delay, remaining));
-            delay = Math.Min(50, delay * 2);
-        }
-    }
-
-    private static ClipboardMemory Allocate(byte[] data)
-    {
-        var memory = AllocateMemory(data.Length);
-        try
-        {
-            IntPtr address = GlobalLock(memory);
-            if (address == IntPtr.Zero) throw NativeError();
-            try { Marshal.Copy(data, 0, address, data.Length); }
-            finally { GlobalUnlock(memory); }
-            return memory;
-        }
-        catch
-        {
-            memory.Dispose();
-            throw;
-        }
-    }
-
-    private static ClipboardMemory AllocateMemory(int length)
-    {
-        var memory = GlobalAlloc(MoveableMemory, (nuint)length);
-        if (memory.IsInvalid)
-        {
-            var error = NativeError();
-            memory.Dispose();
-            throw error;
-        }
-        return memory;
-    }
-
-    private static void SetData(uint format, ClipboardMemory memory)
-    {
-        if (SetClipboardData(format, memory) == IntPtr.Zero) throw NativeError();
-        memory.SetHandleAsInvalid();
-    }
-
-    private static COMException NativeError()
-    {
-        int result = Marshal.GetHRForLastWin32Error();
-        return new COMException("Windows clipboard call failed.", result == 0 ? unchecked((int)0x80004005) : result);
-    }
-
-    /// <summary>提交前持有全局内存，系统接收句柄后转移所有权。</summary>
-    internal sealed class ClipboardMemory() : SafeHandleZeroOrMinusOneIsInvalid(ownsHandle: true)
-    {
-        protected override bool ReleaseHandle() => GlobalFree(handle) == IntPtr.Zero;
-    }
-
-    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr CreateWindowEx(uint extendedStyle, string className, string name, uint style,
-        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyWindow(IntPtr window);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool OpenClipboard(IntPtr window);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool EmptyClipboard();
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetClipboardData(uint format, ClipboardMemory memory);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool CloseClipboard();
-
-    [DllImport("user32.dll", EntryPoint = "RegisterClipboardFormatW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern uint RegisterClipboardFormat(string name);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern ClipboardMemory GlobalAlloc(uint flags, nuint bytes);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr GlobalLock(ClipboardMemory memory);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool GlobalUnlock(ClipboardMemory memory);
-
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr GlobalFree(IntPtr memory);
 }

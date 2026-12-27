@@ -20,11 +20,11 @@ public static partial class SaveService
 
     /// <summary>按调用方选定的格式与路径保存录制，失败时保留原目标文件并报告异常。</summary>
     /// <param name="sequence">待保存的录制，后台持有独立帧租约。</param>
-    /// <param name="path">目标文件路径。</param>
+    /// <param name="target">用户确认的目标文件与版本。</param>
     /// <param name="format">目标录制格式。</param>
     /// <param name="cancellation">开始编码与提交目标前检查的取消信号。</param>
     /// <returns>完整文件落盘后完成的任务。</returns>
-    internal static async Task SaveSequenceAsAsync(CapturedSequence sequence, string path, RecordFormat format,
+    internal static async Task SaveSequenceAsAsync(CapturedSequence sequence, SaveSelection target, RecordFormat format,
         CancellationToken cancellation = default)
     {
         sequence = BakedFrameList.Retain(sequence);
@@ -34,14 +34,13 @@ public static partial class SaveService
         int bitrateMbps = settings?.VideoBitrateMbps ?? AppSettings.DefaultVideoBitrateMbps;
         await BackgroundWork.Run(() =>
         {
-            string target = Path.GetFullPath(path);
-            string folder = Path.GetDirectoryName(target)!;
+            string folder = Path.GetDirectoryName(Path.GetFullPath(target.Path))!;
             string? ffmpeg = FindEncoder(format);
             if (format != RecordFormat.Gif && ffmpeg == null) throw new InvalidOperationException("ffmpeg not found");
             return SaveRecordingFile(sequence, folder, format, ffmpeg, matte, bitrateMbps, null, false, cancellation, temp =>
             {
-                File.Move(temp, target, overwrite: true);
-                return target;
+                PublishSaveTarget(temp, target, cancellation);
+                return target.Path;
             });
         }, cancellation);
     }

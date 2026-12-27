@@ -75,7 +75,8 @@ public sealed partial class SettingsWindow
             Visibility = Visibility.Collapsed, ClipToBounds = true };
         DockPanel.SetDock(_settingsCrumbHost, Dock.Top); right.Children.Add(_settingsCrumbHost);
         _settingsHeader = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
-            TextTrimming = TextTrimming.CharacterEllipsis };
+            TextTrimming = TextTrimming.CharacterEllipsis, Focusable = true };
+        KeyboardNavigation.SetIsTabStop(_settingsHeader, false);
         System.Windows.Automation.AutomationProperties.SetHeadingLevel(_settingsHeader, System.Windows.Automation.AutomationHeadingLevel.Level1);
         _settingsTitleVisual = new RollingTitle(_settingsHeader);
         var titleLayer = new Grid { VerticalAlignment = VerticalAlignment.Center, Children = { _settingsHeader, _settingsTitleVisual } };

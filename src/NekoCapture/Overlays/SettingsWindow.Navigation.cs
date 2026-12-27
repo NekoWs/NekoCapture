@@ -35,8 +35,7 @@ public sealed partial class SettingsWindow
         if (id == _currentSettingsPage && !SettingsSearchActive && afterLayout == null) return;
         SaveSettingsScroll();
         ClearSettingsSearchText();
-        ClosePalettePickers();
-        CloseTrayIconPopup();
+        CloseSettingsPopups();
         var page = _settingsPages[id];
         _settingsTrail.Clear();
         if (IsDetailPage(id)) _settingsTrail.AddRange(CanonicalSettingsPath(id));

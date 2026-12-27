@@ -245,7 +245,7 @@ static partial class Program
         File.WriteAllText(saved, "previous contents");
         var bounds = new RectI(0, 0, first.W, first.H);
         var sequence = new CapturedSequence { Frames = new[] { first, second }, Region = bounds, MonitorBounds = bounds, Fps = 25 };
-        SaveService.SaveSequenceAsAsync(sequence, saved, RecordFormat.Gif).GetAwaiter().GetResult();
+        SaveService.SaveSequenceAsAsync(sequence, SaveService.InspectTarget(saved), RecordFormat.Gif).GetAwaiter().GetResult();
         using (var input = File.OpenRead(saved))
         {
             var decoded = new GifBitmapDecoder(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -255,7 +255,7 @@ static partial class Program
         try
         {
             var empty = new CapturedSequence { Frames = [], Region = bounds, MonitorBounds = bounds };
-            SaveService.SaveSequenceAsAsync(empty, saved, RecordFormat.Gif).GetAwaiter().GetResult();
+            SaveService.SaveSequenceAsAsync(empty, SaveService.InspectTarget(saved), RecordFormat.Gif).GetAwaiter().GetResult();
             throw new InvalidOperationException("An empty recording must fail to save.");
         }
         catch (ArgumentException) { }
@@ -263,7 +263,7 @@ static partial class Program
         cancellation.Cancel();
         try
         {
-            SaveService.SaveSequenceAsAsync(sequence, saved, RecordFormat.Gif, cancellation.Token).GetAwaiter().GetResult();
+            SaveService.SaveSequenceAsAsync(sequence, SaveService.InspectTarget(saved), RecordFormat.Gif, cancellation.Token).GetAwaiter().GetResult();
             throw new InvalidOperationException("A canceled recording must fail to save.");
         }
         catch (OperationCanceledException) { }
@@ -292,10 +292,19 @@ static partial class Program
                 "Recording file clipboard data must refer to the original container.");
             TestClipboardWorkerWithoutCommit(ClipboardWire.RecordingFile, writer => writer.Write(path));
         }
+        TestClipboardWorkerWithoutCommit(ClipboardWire.Probe, _ => { }, mismatchedStation: true);
         TestClipboardBusyRetry();
         TestClipboardDibPipe();
         TestClipboardBrokerReuse();
         TestClipboardWorkerWithoutCommit(ClipboardWire.Text, writer => writer.Write("Synthetic clipboard request"));
+        TestClipboardWorkerWithoutCommit(ClipboardWire.Capture, writer =>
+        {
+            writer.Write(Path.Combine(_output, "待提交.gif"));
+            ClipboardWire.WriteFrame(writer, original);
+            byte[] gif = GifEncoder.Encode([original, original], [100, 100]);
+            writer.Write(gif.Length);
+            writer.Write(gif);
+        });
         TestClipboardWorkerWithoutCommit(ClipboardWire.Image, writer =>
         {
             writer.Write(true);
@@ -339,10 +348,10 @@ static partial class Program
     }
 
     [DllImport("kernel32.dll", EntryPoint = "GlobalLock")]
-    static extern IntPtr LockClipboardBlock(ClipboardImage.ClipboardMemory memory);
+    static extern IntPtr LockClipboardBlock(ClipboardNative.ClipboardMemory memory);
 
     [DllImport("kernel32.dll", EntryPoint = "GlobalUnlock")]
-    static extern bool UnlockClipboardBlock(ClipboardImage.ClipboardMemory memory);
+    static extern bool UnlockClipboardBlock(ClipboardNative.ClipboardMemory memory);
 
     static void TestClipboardDibPipe()
     {
@@ -411,17 +420,21 @@ static partial class Program
     static void TestClipboardBusyRetry()
     {
         int calls = 0;
-        ClipboardWorker.RetryBusy(() =>
+        ClipboardNative.RetryBusy(() => ++calls == 4);
+        Require(calls == 4, "Only a transient attempt before publication may repeat.");
+
+        try
         {
-            if (++calls == 1) throw new COMException("Clipboard was busy.", unchecked((int)0x800401D0));
-        });
-        Require(calls == 2, "An unavailable clipboard must retry the current phase once.");
+            ClipboardNative.RetryBusy(() => false, budgetMs: 0);
+            throw new InvalidOperationException("Persistent contention must stop.");
+        }
+        catch (COMException error) when (error.HResult == unchecked((int)0x800401D0)) { }
 
         calls = 0;
         var accessDenied = new COMException("Access denied.", unchecked((int)0x80070005));
         try
         {
-            ClipboardWorker.RetryBusy(() => { calls++; throw accessDenied; });
+            ClipboardNative.RetryBusy(() => { calls++; throw accessDenied; });
             throw new InvalidOperationException("A permanent clipboard error must propagate.");
         }
         catch (COMException error)
@@ -434,6 +447,9 @@ static partial class Program
     static extern IntPtr SendClipboardWindowMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam,
         uint flags, uint timeout, out IntPtr result);
 
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW")]
+    static extern IntPtr NextClipboardMessageWindow(IntPtr parent, IntPtr after, IntPtr className, IntPtr title);
+
     static void AssertClipboardWindowsResponsive(int workerId)
     {
         const uint wmNull = 0, abortIfHung = 2;
@@ -444,13 +460,19 @@ static partial class Program
             if (owner == workerId) windows.Add(hwnd);
             return true;
         }, IntPtr.Zero);
+        IntPtr handle = IntPtr.Zero;
+        while ((handle = NextClipboardMessageWindow(new IntPtr(-3), handle, IntPtr.Zero, IntPtr.Zero)) != IntPtr.Zero)
+        {
+            Win32.GetWindowThreadProcessId(handle, out uint owner);
+            if (owner == workerId) windows.Add(handle);
+        }
         Require(windows.Count > 0, "未找到剪贴板进程的辅助窗口，无法验证消息循环。");
         foreach (var hwnd in windows)
             Require(SendClipboardWindowMessage(hwnd, wmNull, IntPtr.Zero, IntPtr.Zero, abortIfHung, 1500, out _) != IntPtr.Zero,
                 "剪贴板进程等待管道数据时，辅助窗口仍须响应系统消息。");
     }
 
-    static void TestClipboardWorkerWithoutCommit(byte operation, Action<BinaryWriter> write)
+    static void TestClipboardWorkerWithoutCommit(byte operation, Action<BinaryWriter> write, bool mismatchedStation = false)
     {
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "NekoCapture.exe"))
         {
@@ -459,6 +481,8 @@ static partial class Program
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
         };
+        if (mismatchedStation)
+            start.Environment["NC_TEST_CLIPBOARD_STATION"] = $"NekoCaptureClip_{Guid.NewGuid():N}";
         start.ArgumentList.Add(ClipboardWire.Argument);
         start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         using var worker = Process.Start(start) ?? throw new InvalidOperationException("Clipboard worker failed to start.");
@@ -467,6 +491,14 @@ static partial class Program
             using var reader = new BinaryReader(worker.StandardOutput.BaseStream);
             using (var writer = new BinaryWriter(worker.StandardInput.BaseStream))
             {
+                if (mismatchedStation)
+                {
+                    Require(reader.ReadByte() == ClipboardWire.Error && reader.ReadString() == "startup"
+                        && reader.ReadInt32() == new InvalidOperationException().HResult
+                        && reader.ReadString() == nameof(InvalidOperationException) && reader.ReadString().Length == 0,
+                        "Station mismatch must abort the worker before it can accept a request.");
+                    return;
+                }
                 Require(reader.ReadByte() == ClipboardWire.Ok, "Clipboard worker must acknowledge startup.");
                 AssertClipboardWindowsResponsive(worker.Id);
                 writer.Write(ClipboardWire.Magic);
@@ -481,7 +513,7 @@ static partial class Program
             Require(reader.ReadByte() == ClipboardWire.Error && reader.ReadString() == "await commit",
                 "Closing the request without authorization must fail before clipboard access.");
             Require(reader.ReadInt32() == new EndOfStreamException().HResult
-                && reader.ReadString() == nameof(EndOfStreamException), "Clipboard worker must report the failure type and HRESULT.");
+                && reader.ReadString() == nameof(EndOfStreamException) && reader.ReadString().Length == 0, "Clipboard worker must report the failure type and HRESULT.");
         });
         try
         {

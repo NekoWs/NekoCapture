@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using NekoCapture.Core;
 using NekoCapture.Overlays;
 using NekoCapture.Services;
@@ -78,12 +79,15 @@ static partial class Program
     static void TestOcrFullText(OcrOutcome document)
     {
         string? copiedText = null;
+        int copies = 0;
+        TaskCompletionSource<bool>? pending = null;
         bool exit = false, accept = true;
         var selection = new OcrSelection(new OcrOutcome(OcrStatus.Empty, "") { Image = document.Image },
             () => exit = true, copyText: text =>
         {
+            copies++;
             copiedText = text;
-            return Task.FromResult(accept);
+            return pending?.Task ?? Task.FromResult(accept);
         });
         var toolbar = selection.Toolbar;
         toolbar.Measure(new Size(720, 48));
@@ -139,6 +143,30 @@ static partial class Program
         accept = true;
         Click(K.Common.SelectAll);
         Require(selection.HandleKey(ModifierKeys.Control, Key.C) && copiedText == document.Text, "Ctrl+C must copy selected text.");
+        int completeCount = copies;
+        Require(selection.HandleKey(ModifierKeys.Control, Key.C, repeat: true) && copies == completeCount,
+            "A held Ctrl+C must not start another copy after the first one has completed.");
+        var previousContext = SynchronizationContext.Current;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(toolbar.Dispatcher));
+            int initial = copies;
+            var slow = pending = new TaskCompletionSource<bool>();
+            for (int i = 0; i < 20; i++) selection.HandleKey(ModifierKeys.Control, Key.C);
+            Click(K.Capture.CopyAll);
+            AwaitFrame(() => Status(K.OcrResult.Copying));
+            Require(copies == initial + 1, "Repeated shortcut and button input must share the pending OCR copy.");
+            selection.View.SelectRange(0, 2);
+            pending = null;
+            Click(K.Capture.CopySelection);
+            Require(copiedText == "AB" && copies == initial + 2 && Status(K.Common.Copied),
+                "A new OCR selection must allow a new copy while the previous request is pending.");
+            slow.SetResult(false);
+            toolbar.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Require(Status(K.Common.Copied) && !Status(K.OcrResult.CopyFailed),
+                "A late copy failure must not replace feedback on a new selection.");
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
         selection.HandleKey(ModifierKeys.None, Key.Escape);
         Require(!exit && !ButtonFor(K.Capture.CopySelection).IsEnabled && textPane.SelectionLength == 0,
             "Escape must clear both selections first.");

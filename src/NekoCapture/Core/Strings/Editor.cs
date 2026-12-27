@@ -117,6 +117,8 @@ public static partial class K
         public static readonly Str Stroke = new("editor.stroke", "{0}笔画", "{0} stroke");
 
         public static readonly Str Thin = new("editor.thin", "细", "Thin");
+        /// <summary>文字标注输入框的按键提示。</summary>
+        public static readonly Str TextInputHelp = new("editor.textInputHelp", "回车提交文字标注，Esc 取消编辑", "Press Enter to apply the text annotation or Esc to cancel editing");
         public static readonly Str Undo = new("editor.undo", "撤销", "Undo");
 
     }

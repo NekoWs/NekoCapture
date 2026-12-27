@@ -68,6 +68,7 @@ public sealed partial class EditorWindow
         _viewGrid.Children.Add(_view);
         _viewGrid.Children.Add(_canvas);
         _viewGrid.Children.Add(_cropLayer);
+        _viewGrid.Children.Add(_textLayer);
         BuildSnack();
         var viewHost = new Border
         {

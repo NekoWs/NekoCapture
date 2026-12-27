@@ -31,7 +31,7 @@ public static class TempFiles
         try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 
-    /// <summary>清掉超过保留期的自家中间文件。只认自家的几种前缀，别人的东西一个都不碰。
+    /// <summary>清掉超过保留期的中间文件。仅匹配本程序生成的文件名格式。
     /// 每删 64 个让出 20ms：整仓过期文件可能上千个，连续删除会把磁盘队列占满，和正在进行的捕获抢 I/O。</summary>
     /// <param name="retained">仍被最近产物引用的完整路径。</param>
     /// <returns>删掉的文件数。</returns>
@@ -63,15 +63,31 @@ public static class TempFiles
         return removed;
     }
 
-    /// <summary>这个文件名是不是本程序写的中间文件。</summary>
-    /// <param name="name">纯文件名。</param>
-    /// <returns>认得的前缀返回 true。</returns>
+    /// <summary>判定录制文件是否属于本程序的剪贴板临时目录及命名空间。</summary>
+    /// <param name="path">待清理的绝对路径。</param>
+    /// <returns>目录、随机标识和录制扩展名均匹配时为真。</returns>
+    internal static bool IsTemporaryRecording(string path) =>
+        string.Equals(Path.GetDirectoryName(path), Dir, StringComparison.OrdinalIgnoreCase)
+        && IsRecordingName(Path.GetFileName(path));
+
+    static bool IsRecordingName(string name) =>
+        Path.GetExtension(name) is ".gif" or ".webm" or ".mp4" && HasId(name, "capture-");
+
+    static bool HasId(string name, string prefix) => name.StartsWith(prefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(Path.GetFileNameWithoutExtension(name.AsSpan())[prefix.Length..], "N", out _);
+
+    /// <summary>核对帧仓的前缀、时间戳、随机标识和后缀。</summary>
+    /// <param name="name">不含目录的文件名。</param>
+    /// <returns>是否符合当前帧仓文件名格式。</returns>
+    internal static bool IsFrameSpool(string name) =>
+        name.Length == 62 && name.StartsWith("spool-", StringComparison.Ordinal) && name.EndsWith(".fcf", StringComparison.Ordinal)
+        && name[25] == '-' && DateTime.TryParseExact(name.AsSpan(6, 19), "yyyyMMdd-HHmmss-fff",
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)
+        && Guid.TryParseExact(name.AsSpan(26, 32), "N", out _);
+
     static bool IsOwn(string name) =>
-        name.StartsWith("capture-", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("scroll-", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("afterimage-", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("fc_autosave_", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("spool-", StringComparison.OrdinalIgnoreCase)
+        IsRecordingName(name) || IsFrameSpool(name)
+        || name.EndsWith(".png", StringComparison.Ordinal) && (HasId(name, "scroll-") || HasId(name, "afterimage-"))
         || name.Equals("scrollpreview.png", StringComparison.OrdinalIgnoreCase)
         || name.Equals("wincap.png", StringComparison.OrdinalIgnoreCase)
         || name.Equals("freezetest.png", StringComparison.OrdinalIgnoreCase);

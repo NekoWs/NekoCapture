@@ -342,7 +342,12 @@ public sealed class FrameSpool : IDisposable
             var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NekoCapture");
             if (!Directory.Exists(dir)) return;
             foreach (var f in Directory.EnumerateFiles(dir, "spool-*.fcf"))
-                try { if (!keep.Contains(f) && File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-24)) File.Delete(f); } catch { }
+                try
+                {
+                    if (Core.TempFiles.IsFrameSpool(System.IO.Path.GetFileName(f)) && !keep.Contains(f)
+                        && File.GetLastWriteTimeUtc(f) < DateTime.UtcNow - Core.TempFiles.Keep) File.Delete(f);
+                }
+                catch { }
         }
         catch { }
     }

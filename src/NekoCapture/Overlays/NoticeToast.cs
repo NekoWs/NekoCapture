@@ -17,9 +17,10 @@ namespace NekoCapture.Overlays;
 public sealed class NoticeToast : Window
 {
     static NoticeToast? _current;
+    static long _revision;
 
     readonly DispatcherTimer _dismiss;
-    bool _closing;
+    bool _closing, _copyNotice;
 
     // 336 放下中文启动行绰绰有余，英文同一句要 285 DIP 正文宽，加上图标列与关闭钮就顶到了边：
     // 一挤 WPF 便在 Ctrl+Alt+R 的 + 上找断点，键位被劈成两截。372 让最长那句一行放完。
@@ -32,17 +33,47 @@ public sealed class NoticeToast : Window
     /// <param name="glyph">Segoe Fluent Icons 的 PUA 码位，只做装饰，语义由文字承担。</param>
     /// <param name="seconds">停留秒数，悬停期间暂停计时；传 0 或负数则常驻，由用户手动关闭。</param>
     public static void Show(string message, string? detail = null, string glyph = "\uE946", double seconds = 4.0)
+        => Present(message, detail, glyph, seconds);
+
+    static void Present(string message, string? detail, string glyph, double seconds, Action? retry = null, bool copyNotice = false)
     {
         Trace.Log("notice show");
+        _revision++;
         _current?.Close();
-        _current = new NoticeToast(message, detail, glyph, seconds);
+        _current = new NoticeToast(message, detail, glyph, seconds, retry) { _copyNotice = copyNotice };
         _current.Show(); // ShowActivated=false：不打断用户当前输入
+    }
+
+    /// <summary>复制截图时仅在等待较长时显示进度。失败后由用户决定是否重新提交原图。</summary>
+    /// <param name="write">绑定到当前截图的单次写入。</param>
+    /// <param name="retrying">是否由用户点击重新复制。</param>
+    internal static async void CopyScreenshot(Func<Task<bool>> write, bool retrying = false)
+    {
+        long revision = ++_revision;
+        if (_current is { _copyNotice: true } previous) previous.Dismiss();
+        bool waiting = false, copied = false;
+        try
+        {
+            var copy = write();
+            waiting = !copy.IsCompleted && await Task.WhenAny(copy, Task.Delay(300)) != copy;
+            if (waiting && revision == _revision && Application.Current?.Dispatcher.HasShutdownStarted == false)
+            {
+                Present(Loc.T(K.Common.CopyingClipboard), null, "\uE946", 0, copyNotice: true);
+                revision = _revision;
+            }
+            copied = await copy;
+        }
+        catch (Exception error) { Trace.Log($"screenshot copy failed: {error.GetType().Name}"); }
+        if (revision != _revision || Application.Current?.Dispatcher.HasShutdownStarted != false) return;
+        if (!copied)
+            Present(Loc.T(K.Common.ClipboardUnavailable), null, "\uE946", 7, () => CopyScreenshot(write, true), copyNotice: true);
+        else if (waiting || retrying) Present(Loc.T(K.Common.Copied), null, "\uE946", 1.4, copyNotice: true);
     }
 
     /// <summary>立即收起当前气泡（应用退出时调用，避免进程已走、气泡还挂在屏幕上）。</summary>
     public static void DismissCurrent() => _current?.Dismiss();
 
-    NoticeToast(string message, string? detail, string glyph, double seconds)
+    NoticeToast(string message, string? detail, string glyph, double seconds, Action? retry)
     {
         Title = "NekoCapture Notice";
         // 外壳一律交给 BorderlessOverlay：它把 SizeToContent 设成 WidthAndHeight，
@@ -70,6 +101,7 @@ public sealed class NoticeToast : Window
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         grid.Children.Add(new TextBlock
@@ -105,10 +137,29 @@ public sealed class NoticeToast : Window
         Grid.SetColumn(texts, 1);
         grid.Children.Add(texts);
 
+        if (retry != null)
+        {
+            var button = Fluent.Ui(new Button
+            {
+                Content = Loc.T(K.Capture.RetryCopy), Focusable = false,
+                Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(8, 0, 6, 0),
+                Background = Theme.AccentBrush, Foreground = new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent)),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            button.Click += (_, _) =>
+            {
+                if (_closing || !ReferenceEquals(_current, this)) return;
+                Dismiss();
+                retry();
+            };
+            Grid.SetColumn(button, 2);
+            grid.Children.Add(button);
+        }
+
         var close = Fluent.IconButton("\uE711", Loc.T(K.Common.Close), 26, 12, Theme.TextDimBrush);
         close.VerticalAlignment = VerticalAlignment.Top;
         close.Click += (_, _) => Dismiss();
-        Grid.SetColumn(close, 2);
+        Grid.SetColumn(close, 3);
         grid.Children.Add(close);
 
         card.Child = grid;

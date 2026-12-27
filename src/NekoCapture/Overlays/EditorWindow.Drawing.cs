@@ -176,6 +176,7 @@ public sealed partial class EditorWindow
             c.W * _imgRect.Width, c.H * _imgRect.Height));
         _canvas.Clip = new RectangleGeometry(CropBounds);
         _viewGrid.Clip = null;
+        PositionTextInput();
         PositionOcrSelection();
         RefreshCropOutline();
     }

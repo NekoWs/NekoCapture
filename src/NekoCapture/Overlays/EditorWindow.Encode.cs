@@ -11,7 +11,7 @@ namespace NekoCapture.Overlays;
 public sealed partial class EditorWindow : Window
 {
     /// <summary>逐帧编码选段，成功后才提交临时文件。</summary>
-    Task StartEncodeAsync(VideoFormat? videoFmt, string? outPath, Func<CapturedSequence, byte[]?, Task> onDone,
+    Task StartEncodeAsync(VideoFormat? videoFmt, SaveService.SaveSelection? target, Func<CapturedSequence, byte[]?, Task> onDone,
         bool clipboardCopy = false)
     {
         string format = videoFmt == null ? "GIF" : videoFmt == VideoFormat.Mp4 ? "MP4" : "WebM";
@@ -34,7 +34,7 @@ public sealed partial class EditorWindow : Window
             {
                 if (Environment.GetEnvironmentVariable("NC_TEST_ENCODE_FAIL") == "1")
                     throw new InvalidOperationException("forced encode failure (NC_TEST_ENCODE_FAIL=1)");
-                string? temporary = outPath == null ? null : OutputTempFile(outPath);
+                string? temporary = target is { } fileTarget ? OutputTempFile(fileTarget.Path) : null;
                 try
                 {
                     if (clipboardCopy && temporary != null) Directory.CreateDirectory(TempFiles.Dir);
@@ -57,7 +57,7 @@ public sealed partial class EditorWindow : Window
                             sequence.Fps, preserveTiming: true, progress, ct, matte, bitrateMbps);
                     }
                     ct.ThrowIfCancellationRequested();
-                    if (temporary != null) File.Move(temporary, outPath!, overwrite: true);
+                    if (temporary != null && target is { } destination) SaveService.PublishSaveTarget(temporary, destination, ct);
                     return bytes;
                 }
                 finally
@@ -89,7 +89,7 @@ public sealed partial class EditorWindow : Window
             Trace.Log($"encode failed: {ex}");
             if (!_userClosed)
             {
-                ShowSnack(failure);
+                ShowSnack(ex is SaveService.SaveConflictException ? Loc.T(K.Save.Changed) : failure);
                 if (reportFailure) OutputFailed?.Invoke();
             }
         }
@@ -103,6 +103,7 @@ public sealed partial class EditorWindow : Window
 
     CapturedSequence OutputSnapshot(int first, int last)
     {
+        CommitTextInput();
         RectI? crop = null;
         var region = _seq.Region;
         if (_crop.IsCropped)
@@ -130,17 +131,8 @@ public sealed partial class EditorWindow : Window
     static string OutputTempFile(string path) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,
         $".fc-export-{Guid.NewGuid():N}{Path.GetExtension(path)}");
 
-    static void SaveOutputPng(CapturedFrame frame, string path, CancellationToken ct, bool hdr = false)
-    {
-        string temporary = OutputTempFile(path);
-        try
-        {
-            SaveService.WriteStillPng(frame, temporary, hdr, ct);
-            ct.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally { try { File.Delete(temporary); } catch { } }
-    }
+    static void SaveOutputPng(CapturedFrame frame, SaveService.SaveSelection target, CancellationToken ct, bool hdr = false)
+        => SaveService.WriteSaveTarget(target, temporary => SaveService.WriteStillPng(frame, temporary, hdr, ct), ct);
 
     void PublishOutput(CapturedSequence sequence)
     {

@@ -41,23 +41,6 @@ public sealed partial class HotkeyManager : IDisposable
     /// 只在浮窗活着那几秒内生效，且要求修饰键完全一致——别的组合照常留给前台应用。</summary>
     public static string ToastCopyChord = "Ctrl+C";
 
-    /// <summary>本键是否正是浮窗那条复制键。</summary>
-    /// <param name="vk">钩子给来的虚拟键码。</param>
-    /// <returns>主键与修饰键都逐位一致返回 true。</returns>
-    static bool MatchToastCopy(uint vk)
-    {
-        if (Core.EditorChord.Parse(ToastCopyChord) is not { } ch) return false;
-        if (System.Windows.Input.KeyInterop.VirtualKeyFromKey(ch.Key) != vk) return false;
-        var mods = ch.Mods;
-        bool ctrl = (mods & System.Windows.Input.ModifierKeys.Control) != 0;
-        bool alt = (mods & System.Windows.Input.ModifierKeys.Alt) != 0;
-        bool shift = (mods & System.Windows.Input.ModifierKeys.Shift) != 0;
-        bool win = (mods & System.Windows.Input.ModifierKeys.Windows) != 0;
-        return Win32.IsKeyDown(Win32.VK_CONTROL) == ctrl
-            && Win32.IsKeyDown(Win32.VK_MENU) == alt
-            && Win32.IsKeyDown(Win32.VK_SHIFT) == shift
-            && (Win32.IsKeyDown(Win32.VK_LWIN) || Win32.IsKeyDown(Win32.VK_RWIN)) == win;
-    }
     /// <summary>选区窗（RegionPickerWindow）活跃时置位：全局代收 Esc/Enter/C/F/Tab 并吞掉。
     /// 选区窗是 WS_EX_NOACTIVATE + ShowActivated=false，不夺前台——目标窗（如浏览器）保持焦点，
     /// 其键不会进选区窗自己的 HWND，只能靠全局钩子代劳（与滚动/浮窗同款会话拦截）。
@@ -132,6 +115,7 @@ public sealed partial class HotkeyManager : IDisposable
         _armedRecordKeyUps.Clear();
         _captureKeyUps.Clear();
         _pickerNudgeKeyUps.Clear();
+        _overlayKeyUps.Clear();
     }
 
     private IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
@@ -149,7 +133,7 @@ public sealed partial class HotkeyManager : IDisposable
         return swallow ? 1 : Win32.CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
-    /// <summary>喂手势引擎 → 处理滚动/浮窗会话键 → 决定是否吞键。返回是否吞掉本键。
+    /// <summary>先处理会话按键，再向手势引擎投递其他输入。返回是否吞掉本键。
     /// 热路径只有几次整数比较：修饰键状态（IsKeyDown）只在手势层需要时查。</summary>
     private bool HandleKey(IntPtr lParam)
     {
@@ -179,6 +163,7 @@ public sealed partial class HotkeyManager : IDisposable
         if (readyRelease || nudgeRelease) { SessionsChanged(); return true; }
         if ((_armedRecordKeyUps.Count > 0 || ArmedRecordKey != null) && RouteArmedRecordKey(vk, isDown, mods)) return true;
         if (RoutePickerNudge(vk, isDown, mods)) return true;
+        if (RouteOverlayKey(vk, isDown, mods)) return true;
 
         // 手势引擎喂键（唯一的全局触发路径）。手势层关闭时 KeySink=null，零开销。
         // Paused 时不喂：用户暂停全局热键=要求不拦截任何键，手势层同样避让。
@@ -186,29 +171,6 @@ public sealed partial class HotkeyManager : IDisposable
         bool gestureSwallow = false;
         if (!Paused && KeySink != null) gestureSwallow = KeySink(vk, isDown, mods, info.time);
 
-        // 滚动截图会话中：Esc 全局取消并吞掉（控制条不抢焦点，否则 Esc 会漏给目标窗）。
-        // 热路径仅一次 volatile 读 + 一次整数比较；ScrollActive 绑定控制条生命周期，绝不泄漏成"全局 Esc 失灵"。
-        if (isDown && vk == 0x1B && ScrollActive) { ScrollCancel?.Invoke(); return true; }
-
-        // 延时截图倒计时中：Esc 取消这次截图并吞掉（倒计时窗不抢焦点，否则 Esc 会漏给目标窗）。
-        if (isDown && vk == 0x1B && CountdownActive) { CountdownEsc?.Invoke(); return true; }
-
-        // 截图浮窗活跃：Enter=进编辑器、Esc=关闭、浮窗那条复制键=复制，全局吞掉
-        // （浮窗不抢焦点，键不会进它自己的 HWND）。
-        if (isDown && ToastActive)
-        {
-            if (vk == 0x0D) { ToastEnter?.Invoke(); return true; }
-            if (vk == 0x1B) { ToastEsc?.Invoke(); return true; }
-            if (ToastCopy is { } copy && MatchToastCopy(vk)) { copy(); return true; }
-        }
-
-        // 选区窗活跃：Esc/Enter/C/F/Tab 全局代收并吞掉（选区窗不抢焦点，键不会进它自己的 HWND）。
-        // 排在手势喂键与会话键之后、独占吞键判定前面：会话级优先。
-        // 选区窗只认裸键（OnPickerKey 内查修饰键，Ctrl/Alt/Win 组合放行给手势与前台）。
-        if (isDown && PickerActive && PickerKey != null && PickerKey(vk)) return true;
-
-        // 独占吞键：手势命中「带具体键的组合键」→ 吞掉本键，前台程序收不到（全局独占）。
-        // 放在滚动/浮窗判定之后：那两类是会话级优先；且手势只绑具体键(A/R)，不会误吞 Esc/Enter。
         if (gestureSwallow) { Core.Trace.Log("gesture swallow"); return true; }
         return false;
     }

@@ -155,7 +155,7 @@ public sealed partial class EditorWindow : Window
                 cancellation: cancellation.Token), cancellation.Token);
             if (_userClosed) return;
             bool copied = await ClipboardService.SetImageAsync(img, cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested();
+            if (!copied) cancellation.Token.ThrowIfCancellationRequested();
             if (copied) ShowOutputSuccess(copy: true, Loc.F(K.Editor.FilmStripCopiedFrames, picks.Count));
             else if (!_userClosed) ShowSnack(Loc.T(K.Common.ClipboardUnavailable));
             Trace.Log($"filmstrip {picks.Count}/{count} frames");
@@ -169,6 +169,20 @@ public sealed partial class EditorWindow : Window
         finally { _commitCts = null; _encoding = false; if (!_userClosed) SetWorkspaceBusy(false); }
     }
 
+    async Task<SaveService.SaveSelection?> SelectSaveTargetAsync(string name, string? filter = null, int selected = 1)
+    {
+        SaveService.SaveSelection? result = null;
+        await RunOutputAsync(Loc.T(K.Save.Preparing), Loc.T(K.Common.SaveFailed), async ct =>
+        {
+            if (filter == null)
+                (filter, selected) = SaveService.RecordingFilter(_settings.Current.RecordFormat, await SaveService.VideoFormatsAsync(ct));
+            string folder = await BackgroundWork.Run(SaveService.ResolveFolder, ct).WaitAsync(ct);
+            if (_userClosed || ct.IsCancellationRequested) return;
+            result = SaveService.ChooseSavePath(this, filter, name, selected, folder);
+        });
+        return _userClosed ? null : result;
+    }
+
     async void SaveFrame()
     {
         if (_encoding || _userClosed) return;
@@ -176,85 +190,56 @@ public sealed partial class EditorWindow : Window
         bool canSaveHdr = !MultiFrame && _anns.Items.Count == 0 && Cur().Hdr != null;
         string filter = Loc.T(K.Common.PngImagePng);
         if (canSaveHdr) filter += "|" + Loc.T(K.Common.HdrPngImagePng);
-        var dlg = NewSaveDialog(filter, $"frame-{_times[_index] / 1000.0:0.0}.png");
-        if (canSaveHdr && _settings.Current.PreferHdrPng) dlg.FilterIndex = 2;
-        if (dlg.ShowDialog(this) != true) return;
-        bool hdr = canSaveHdr && dlg.FilterIndex == 2;
-        string path = EnsureExt(dlg.FileName, ".png");
+        int selected = canSaveHdr && _settings.Current.PreferHdrPng ? 2 : 1;
+        if (await SelectSaveTargetAsync($"frame-{_times[_index] / 1000.0:0.0}.png", filter, selected) is not { } target) return;
+        bool hdr = canSaveHdr && target.FilterIndex == 2;
         ClearOutputFeedback(copy: false);
         await RunOutputAsync(Loc.F(K.Editor.Exporting, hdr ? "HDR PNG" : "PNG"), Loc.T(K.Common.SaveFailed), async ct =>
         {
             var output = OutputSnapshot(_index, _index);
             using var lease = output.Frames as IDisposable;
-            await BackgroundWork.Run(() => { SaveOutputPng(output.Frames[0], path, ct, hdr); return true; }, ct);
+            await BackgroundWork.Run(() => { SaveOutputPng(output.Frames[0], target, ct, hdr); return true; }, ct);
             if (_userClosed) return;
-            ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
+            ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(target.Path)));
             if (!MultiFrame) PublishOutput(output);
         }, reportFailure: !MultiFrame);
     }
 
-    void SaveRecording()
+    async void SaveRecording()
     {
         if (_encoding || _userClosed) return;
         // 测试专用（与 NC_TEST_ENCODE_FAIL 同约定）：置 NC_TEST_EXPORT=<路径> 则跳过存盘对话框，
         // 直接按扩展名导出，使「录制→编辑器→ffmpeg 落盘」全链路可确定性 e2e + ffprobe 核对。正常用户环境永不置位。
         string? testExport = Environment.GetEnvironmentVariable("NC_TEST_EXPORT");
-        if (!string.IsNullOrEmpty(testExport)) { DispatchSave(testExport); return; }
-        var labels = Loc.T(K.Editor.Mp4VideoMp4WebmVideo).Split('|');
-        (RecordFormat Format, string Ext, int Label)[] formats = [
-            (RecordFormat.Mp4, ".mp4", 0), (RecordFormat.WebM, ".webm", 2), (RecordFormat.Gif, ".gif", 4)];
-        var available = formats.Where(item => item.Format == RecordFormat.Gif || FfmpegLocator.Find(
-            item.Format == RecordFormat.Mp4 ? VideoFormat.Mp4 : VideoFormat.WebM) != null).ToArray();
-        int selected = Array.FindIndex(available, item => item.Format == _settings.Current.RecordFormat);
-        if (selected < 0) selected = available.Length - 1;
-        var filter = string.Join("|", available.Select(item => $"{labels[item.Label]}|{labels[item.Label + 1]}"));
-        var dlg = NewSaveDialog(filter, "capture");
-        dlg.FilterIndex = selected + 1;
-        if (dlg.ShowDialog(this) != true) return;
-        DispatchSave(dlg.FileName);
+        if (!string.IsNullOrEmpty(testExport)) { DispatchSave(SaveService.InspectTarget(testExport)); return; }
+        if (await SelectSaveTargetAsync("capture") is { } target) DispatchSave(target);
     }
 
-    /// <summary>按扩展名分派导出：.mp4/.webm 走 ffmpeg，其余走 GIF。</summary>
-    void DispatchSave(string path)
+    /// <summary>按确认路径的扩展名分派录制导出。</summary>
+    void DispatchSave(SaveService.SaveSelection target)
     {
         ClearOutputFeedback(copy: false);
+        string path = target.Path;
         string ext = Path.GetExtension(path).ToLowerInvariant();
-        if (ext is ".mp4" or ".webm")
+        if (ext is not (".mp4" or ".webm" or ".gif"))
         {
-            var fmt = ext == ".mp4" ? VideoFormat.Mp4 : VideoFormat.WebM;
-            if (FfmpegLocator.Find(fmt) == null)
-            {
-                ShowSnack(Loc.T(K.Editor.FfmpegNotFoundSoVideo));
-                return;
-            }
-            path = EnsureExt(path, ext);
-            _ = StartEncodeAsync(fmt, path, (output, _) =>
-            {
-                ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
-                Trace.Log($"video saved {path}");
-                PublishOutput(output);
-                return Task.CompletedTask;
-            });
+            ShowSnack(Loc.T(K.Common.ExtensionMismatch));
+            return;
         }
-        else
+        VideoFormat? format = ext == ".gif" ? null : ext == ".mp4" ? VideoFormat.Mp4 : VideoFormat.WebM;
+        _ = StartEncodeAsync(format, target, (output, _) =>
         {
-            path = EnsureExt(path, ".gif");
-            _ = StartEncodeAsync(null, path, (output, _) =>
-            {
-                Trace.Log($"gif saved {path}");
-                ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
-                PublishOutput(output);
-                return Task.CompletedTask;
-            });
-        }
+            Trace.Log($"recording saved {path}");
+            ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
+            PublishOutput(output);
+            return Task.CompletedTask;
+        });
     }
 
     async void SaveAfterimage()
     {
         if (_encoding || _userClosed) return;
-        var dlg = NewSaveDialog(Loc.T(K.Common.PngImagePng), "afterimage.png");
-        if (dlg.ShowDialog(this) != true) return;
-        string path = EnsureExt(dlg.FileName, ".png");
+        if (await SelectSaveTargetAsync("afterimage.png", Loc.T(K.Common.PngImagePng)) is not { } target) return;
         ClearOutputFeedback(copy: false);
         await RunOutputAsync(Loc.F(K.Editor.Exporting, "PNG"), Loc.T(K.Common.SaveFailed), async ct =>
         {
@@ -263,20 +248,10 @@ public sealed partial class EditorWindow : Window
             await BackgroundWork.Run(() =>
             {
                 var baked = BgraImage.Afterimage(output.Frames, 5, ct);
-                SaveOutputPng(baked, path, ct);
+                SaveOutputPng(baked, target, ct);
                 return true;
             }, ct);
-            ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(path)));
+            ShowOutputSuccess(copy: false, Loc.F(K.Editor.Exported, Path.GetFileName(target.Path)));
         });
-    }
-
-    static string EnsureExt(string path, string ext)
-        => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? path : path + ext;
-
-    static Microsoft.Win32.SaveFileDialog NewSaveDialog(string filter, string defaultName)
-    {
-        // 默认目录与「自动保存副本」保持一致：尊重用户自定义 AutoSavePath，非法/未设则回退 Pictures\NekoCapture
-        string dir = SaveService.ResolveFolder();
-        return new() { Filter = filter, FileName = defaultName, InitialDirectory = dir };
     }
 }

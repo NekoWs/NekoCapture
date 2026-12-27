@@ -15,7 +15,12 @@ internal static class ClipboardBroker
     static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(8);
     static readonly TimeSpan PreparationTimeout = TimeSpan.FromSeconds(20);
     static readonly CancellationTokenSource Shutdown = new();
-    static readonly object LogLock = new();
+    static readonly Lazy<Trace.LogWriter> FailureLog = new(() =>
+    {
+        var writer = new Trace.LogWriter(AppendFailures);
+        Trace.RegisterForExit(writer);
+        return writer;
+    });
     static readonly object WorkerLock = new();
     static Process? _worker;
     static bool _ready;
@@ -82,16 +87,33 @@ internal static class ClipboardBroker
         return result.Success;
     }
 
-    /// <summary>异步读取剪贴板图片，不在主体进程触发延迟渲染。</summary>
-    /// <param name="cancellation">取消等待或读取。</param>
-    /// <returns>读取成功的图片；超时、繁忙或没有图片时为空。</returns>
-    internal static async Task<CapturedFrame?> ReadImageAsync(CancellationToken cancellation)
+    /// <summary>发布由本次复制创建的临时录制，未授权或确认未发布时立即清理。</summary>
+    /// <param name="operation">录制或文件请求。</param>
+    /// <param name="path">专用于本次请求的临时文件。</param>
+    /// <param name="write">写入请求正文。</param>
+    /// <param name="cancellation">取消等待或正在执行的操作。</param>
+    /// <returns>是否收到了系统写入成功的回执。</returns>
+    internal static async Task<bool> WriteRecordingAsync(byte operation, string path, Action<BinaryWriter> write,
+        CancellationToken cancellation)
     {
-        var result = await ExchangeAsync(ClipboardWire.ReadImage, _ => { }, cancellation).ConfigureAwait(false);
-        return result.Success ? result.Frame : null;
+        var result = await ExchangeAsync(operation, write, cancellation).ConfigureAwait(false);
+        // 失去提交回执时，系统可能已经持有文件路径。留给常规过期清理，保证此时仍可粘贴。
+        if (!result.Success && !result.Uncertain && TempFiles.IsTemporaryRecording(path)) TempFiles.Drop(path);
+        return result.Success;
     }
 
-    static async Task<(bool Success, CapturedFrame? Frame)> ExchangeAsync(byte operation,
+    /// <summary>分开表示无法访问与成功读取但没有图像。</summary>
+    /// <param name="cancellation">取消等待或读取。</param>
+    /// <returns>是否完成读取及可用的图片。</returns>
+    internal static async Task<(bool Success, CapturedFrame? Frame)> ReadImageResultAsync(CancellationToken cancellation = default)
+    {
+        var result = await ExchangeAsync(ClipboardWire.ReadImage, _ => { }, cancellation).ConfigureAwait(false);
+        return (result.Success, result.Frame);
+    }
+
+    readonly record struct Result(bool Success, CapturedFrame? Frame = null, bool Uncertain = false);
+
+    static async Task<Result> ExchangeAsync(byte operation,
         Action<BinaryWriter> write, CancellationToken cancellation)
     {
         using var activity = BackgroundWork.Hold();
@@ -102,7 +124,7 @@ internal static class ClipboardBroker
             if (!await Queue.WaitAsync(AccessTimeout, token).ConfigureAwait(false))
             {
                 LogFailure(operation, "queue timed out");
-                return (false, null);
+                return default;
             }
             try
             {
@@ -110,22 +132,23 @@ internal static class ClipboardBroker
             }
             finally { Queue.Release(); }
         }
-        catch (OperationCanceledException) { return (false, null); }
+        catch (OperationCanceledException) { return default; }
         catch (Exception error)
         {
             LogFailure(operation, $"could not launch worker: {error.GetType().Name} (0x{error.HResult:X8})");
-            return (false, null);
+            return default;
         }
     }
 
-    static async Task<(bool Success, CapturedFrame? Frame)> RunWorkerAsync(byte operation,
+    static async Task<Result> RunWorkerAsync(byte operation,
         Action<BinaryWriter> write, CancellationToken cancellation)
     {
         Process? process = null;
         string stage = "startup";
         string? failure = null;
         bool cancelled = false;
-        bool completed = false;
+        bool completed = false, authorized = false;
+        long started = Stopwatch.GetTimestamp();
         try
         {
             process = await GetWorkerAsync(cancellation).ConfigureAwait(false);
@@ -146,33 +169,36 @@ internal static class ClipboardBroker
             if (operation != ClipboardWire.ReadImage)
             {
                 stage = "write clipboard";
+                authorized = true;
                 await RunStage(() =>
                 {
                     cancellation.ThrowIfCancellationRequested();
                     writer.Write(ClipboardWire.Commit);
                     writer.Flush();
-                    ReadCheckpoint(reader);
+                    ReadCheckpoint(reader, current => stage = current);
                 }, AccessTimeout, cancellation).ConfigureAwait(false);
             }
             completed = true;
-            return (true, frame);
+            return new Result(true, frame);
         }
         catch (OperationCanceledException)
         {
             cancelled = true;
-            return (false, null);
+            return new Result(false, Uncertain: authorized);
         }
         catch (TimeoutException)
         {
-            failure = $"{stage} timed out";
-            return (false, null);
+            failure = $"{stage} timed out ({Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms total)";
+            return new Result(false, Uncertain: authorized);
         }
         catch (Exception error)
         {
-            string reason = error is InvalidDataException ? error.Message : $"{error.GetType().Name} (0x{error.HResult:X8})";
+            if (error is WorkerFailure { Stage: "open clipboard" or "create clipboard owner" or "empty clipboard" })
+                authorized = false;
+            string reason = error is InvalidDataException or WorkerFailure ? error.Message : $"{error.GetType().Name} (0x{error.HResult:X8})";
             string exit = process is { HasExited: true } ? $", worker exit={process.ExitCode}" : "";
             failure = $"{stage}: {reason}{exit}";
-            return (false, null);
+            return new Result(false, Uncertain: authorized);
         }
         finally
         {
@@ -269,35 +295,42 @@ internal static class ClipboardBroker
         }
     }
 
-    static void ReadCheckpoint(BinaryReader reader)
+    sealed class WorkerFailure(string stage, int code, string type, string details)
+        : IOException($"worker {stage}: {type} (0x{code:X8}) {details}".TrimEnd())
+    {
+        /// <summary>失败时的系统调用阶段。</summary>
+        internal string Stage { get; } = stage;
+    }
+
+    static void ReadCheckpoint(BinaryReader reader, Action<string>? progress = null)
     {
         byte status = reader.ReadByte();
+        while (status == ClipboardWire.Progress && progress != null)
+        {
+            progress(reader.ReadString());
+            status = reader.ReadByte();
+        }
         if (status == ClipboardWire.Ok) return;
         if (status != ClipboardWire.Error) throw new InvalidDataException("Invalid clipboard worker response");
         string stage = reader.ReadString();
         int code = reader.ReadInt32();
         string type = reader.ReadString();
-        throw new InvalidDataException($"worker {stage}: {type} (0x{code:X8})");
+        throw new WorkerFailure(stage, code, type, reader.ReadString());
     }
 
     static void LogFailure(byte operation, string reason)
     {
         string message = $"clipboard operation={operation}: {reason}";
         Trace.Log(message);
-        try
-        {
-            lock (LogLock)
-            {
-                string directory = ProductPaths.SettingsDirectory;
-                Directory.CreateDirectory(directory);
-                string path = Path.Combine(directory, "clipboard.log");
-                string line = $"[{DateTimeOffset.Now:O}] {message}{Environment.NewLine}";
-                if (File.Exists(path) && new FileInfo(path).Length >= 128 * 1024) File.WriteAllText(path, line);
-                else File.AppendAllText(path, line);
-            }
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        catch (ArgumentException) { }
+        FailureLog.Value.Enqueue($"date={DateTimeOffset.Now:yyyy-MM-dd} {message}");
+    }
+
+    static void AppendFailures(string batch)
+    {
+        string directory = ProductPaths.SettingsDirectory;
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "clipboard.log");
+        if (File.Exists(path) && new FileInfo(path).Length >= 128 * 1024) File.WriteAllText(path, batch);
+        else File.AppendAllText(path, batch);
     }
 }

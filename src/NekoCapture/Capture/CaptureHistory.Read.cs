@@ -23,14 +23,14 @@ internal sealed partial class CaptureHistory
 
     /// <summary>原子保存所选的 SDR 或 HDR PNG。</summary>
     /// <param name="entry">截图条目。</param>
-    /// <param name="path">用户选择的目标路径。</param>
+    /// <param name="target">用户确认的目标文件与版本。</param>
     /// <param name="cancellation">复制的取消信号。</param>
     /// <param name="hdr">是否按原始 HDR 像素编码。</param>
     /// <returns>目标写入完成的任务。</returns>
-    internal async Task SaveStillAsAsync(Entry entry, string path, CancellationToken cancellation, bool hdr = false)
+    internal async Task SaveStillAsAsync(Entry entry, SaveService.SaveSelection target, CancellationToken cancellation, bool hdr = false)
     {
         using var activity = BackgroundWork.Hold();
-        string temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".nc-{Guid.NewGuid():N}.tmp");
+        string temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(target.Path))!, $".nc-{Guid.NewGuid():N}.tmp");
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -43,12 +43,11 @@ internal sealed partial class CaptureHistory
             else
             {
                 using var source = OpenFile(MediaPath(entry));
-                await using var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                await using var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                     bufferSize: 64 * 1024, useAsync: true);
-                await source.CopyToAsync(target, cancellation).ConfigureAwait(false);
+                await source.CopyToAsync(stream, cancellation).ConfigureAwait(false);
             }
-            cancellation.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
+            SaveService.PublishSaveTarget(temporary, target, cancellation);
         }
         finally { if (File.Exists(temporary)) Drop(temporary); }
     }

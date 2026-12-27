@@ -176,7 +176,7 @@ public sealed class OcrResultWindow : Window
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (e.IsRepeat && e.Key == Key.Escape || _selection.HandleKey(e.KeyboardDevice.Modifiers, e.Key))
+            if (e.IsRepeat && e.Key == Key.Escape || _selection.HandleKey(e.KeyboardDevice.Modifiers, e.Key, e.IsRepeat))
                 e.Handled = true;
         };
         SourceInitialized += (_, _) =>

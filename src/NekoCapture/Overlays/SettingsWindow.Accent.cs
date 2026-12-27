@@ -141,6 +141,7 @@ public sealed partial class SettingsWindow : Window
         view.Color = _accentOriginal;
         view.Changed += c => Theme.PreviewAccent(Color.FromRgb(c.R, c.G, c.B));
         popup.Closed += (_, _) => { if (ReferenceEquals(_accentPop, popup)) CommitPaletteAccent(); };
+        WireSettingsPopupEscape(popup);
         Fluent.OpenPopup(popup);
     }
 

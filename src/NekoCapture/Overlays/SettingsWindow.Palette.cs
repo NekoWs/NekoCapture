@@ -346,6 +346,7 @@ public sealed partial class SettingsWindow : Window
             view.Changed -= PreviewSwatch;
             if (ReferenceEquals(_palPop, popup)) CommitSwatch();
         };
+        WireSettingsPopupEscape(popup);
         Fluent.OpenPopup(popup);
     }
 

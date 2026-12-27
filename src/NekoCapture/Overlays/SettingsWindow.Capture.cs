@@ -95,13 +95,14 @@ public sealed partial class SettingsWindow : Window
                 System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
         }
 
-        var combo = Fluent.Ui(new ComboBox
+        var combo = new SettingsNumberCombo
         {
             Tag = tag,
             IsEditable = true,
             VerticalAlignment = VerticalAlignment.Center,
             ToolTip = tip,
-        });
+        };
+        Fluent.Ui(combo);
         foreach (var p in presets)
             combo.Items.Add(new ComboBoxItem { Content = Num(p.Value), ToolTip = Loc.T(p.Tip), Tag = p.Value });
 

@@ -8,6 +8,8 @@ public static partial class K
     {
         /// <summary>文字坐标就绪前的工具栏状态。</summary>
         public static readonly Str Recognizing = new("ocrResult.recognizing", "正在识别…", "Recognizing…");
+        /// <summary>等待剪贴板时的简短反馈。</summary>
+        public static readonly Str Copying = new("ocrResult.copying", "正在复制…", "Copying…");
         /// <summary>剪贴板未接受本次文字的简短反馈。</summary>
         public static readonly Str CopyFailed = new("ocrResult.copyFailed", "复制失败", "Copy failed");
         /// <summary>识别全文区域的名称。</summary>

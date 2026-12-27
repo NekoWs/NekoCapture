@@ -49,7 +49,16 @@ static partial class Program
         var preview = restored.ReadPreview(video);
         Require(preview.PixelWidth == first.W && preview.PixelHeight == first.H, "Recording preview must read its first frame after restart.");
         string png = Path.Combine(_output, "history-save.png");
-        restored.SaveStillAsAsync(still, png, CancellationToken.None).GetAwaiter().GetResult();
+        File.WriteAllText(png, "already here");
+        try
+        {
+            restored.SaveStillAsAsync(still, new(png, 1), default).GetAwaiter().GetResult();
+            throw new InvalidOperationException("History export overwrote an unconfirmed destination.");
+        }
+        catch (IOException) { }
+        Require(File.ReadAllText(png) == "already here" && Directory.GetFiles(_output, ".nc-*.tmp").Length == 0,
+            "A file created after the dialog must survive history export without leftover temporary files.");
+        restored.SaveStillAsAsync(still, SaveService.InspectTarget(png), CancellationToken.None).GetAwaiter().GetResult();
         Require(File.ReadAllBytes(png).SequenceEqual(File.ReadAllBytes(Path.Combine(directory, still.Id.ToString("N") + ".png"))),
             "History screenshot export must copy the original PNG.");
 
@@ -101,13 +110,13 @@ static partial class Program
             "History must restore the original signed FP16 pixel data.");
         Require(restored.ReadStill(entry, includeHdr: false).Hdr == null, "An SDR read must skip the HDR file.");
         string export = Path.Combine(_output, "history-hdr.png");
-        restored.SaveStillAsAsync(entry, export, default, hdr: true).GetAwaiter().GetResult();
+        restored.SaveStillAsAsync(entry, SaveService.InspectTarget(export), default, hdr: true).GetAwaiter().GetResult();
         var png = File.ReadAllBytes(export);
         Require(png.AsSpan().IndexOf("cICP"u8) >= 0, "History HDR export must include HDR color signaling.");
 
         try
         {
-            restored.SaveStillAsAsync(entry, export, new CancellationToken(true), hdr: true).GetAwaiter().GetResult();
+            restored.SaveStillAsAsync(entry, SaveService.InspectTarget(export), new CancellationToken(true), hdr: true).GetAwaiter().GetResult();
             throw new InvalidOperationException("Canceled export did not throw.");
         }
         catch (OperationCanceledException) { }

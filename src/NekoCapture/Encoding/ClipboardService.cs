@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using NekoCapture.Capture;
@@ -33,15 +32,13 @@ public static class ClipboardService
         catch (OperationCanceledException) { return false; }
         catch (Exception error) { Core.Trace.Log($"clipboard recording frame: {error}"); return false; }
 
-        string path = Path.Combine(Path.GetTempPath(), "NekoCapture", $"capture-{Guid.NewGuid():N}.gif");
-        bool success = await ClipboardBroker.WriteAsync(ClipboardWire.Capture, writer =>
+        string path = Core.TempFiles.PathOf($"capture-{Guid.NewGuid():N}.gif");
+        return await ClipboardBroker.WriteRecordingAsync(ClipboardWire.Capture, path, writer =>
         {
             writer.Write(path);
             ClipboardWire.WriteFrame(writer, frame);
             writer.Write(gifBytes.Length); writer.Write(gifBytes);
         }, cancellation).ConfigureAwait(false);
-        if (!success) try { File.Delete(path); } catch { }
-        return success;
     }
 
     /// <summary>异步复制静图，带 alpha 时同时提供透明 PNG 与白底位图。</summary>
@@ -55,12 +52,12 @@ public static class ClipboardService
             writer.Write(includePng); ClipboardWire.WriteFrame(writer, frame);
         }, cancellation);
 
-    /// <summary>将已编码的录制以文件形式放入剪贴板。</summary>
-    /// <param name="path">录制文件的绝对路径。调用方在写入成功后保留文件供粘贴。</param>
+    /// <summary>将已编码的临时录制以文件形式放入剪贴板。</summary>
+    /// <param name="path">本次复制专用的临时文件，交给剪贴板服务管理。</param>
     /// <param name="cancellation">取消排队或写入。</param>
     /// <returns>完整写入为真，繁忙、超时或取消为假。</returns>
-    internal static Task<bool> SetRecordingFileAsync(string path, CancellationToken cancellation) =>
-        ClipboardBroker.WriteAsync(ClipboardWire.RecordingFile, writer => writer.Write(path), cancellation);
+    internal static Task<bool> SetTemporaryRecordingFileAsync(string path, CancellationToken cancellation) =>
+        ClipboardBroker.WriteRecordingAsync(ClipboardWire.RecordingFile, path, writer => writer.Write(path), cancellation);
 
     /// <summary>异步复制文本。</summary>
     /// <param name="text">要复制的文本。</param>
@@ -88,8 +85,8 @@ public static class ClipboardService
     /// <summary>异步读取剪贴板图片，延迟渲染不占用主体线程。</summary>
     /// <param name="cancellation">取消排队或读取。</param>
     /// <returns>读取成功的图片；无图片、繁忙或超时为空。</returns>
-    public static Task<CapturedFrame?> ReadImageAsync(CancellationToken cancellation = default) =>
-        ClipboardBroker.ReadImageAsync(cancellation);
+    public static async Task<CapturedFrame?> ReadImageAsync(CancellationToken cancellation = default) =>
+        (await ClipboardBroker.ReadImageResultAsync(cancellation).ConfigureAwait(false)).Frame;
 
     /// <summary>组装三格式 DataObject（CF_HDROP 文件 + CF_DIB 位图 + 自定义 GIF 字节）。可独立测试。</summary>
     /// <param name="seq">捕获序列，取当前帧做位图形态。</param>

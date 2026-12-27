@@ -83,7 +83,6 @@ public sealed class AppHost
                 // 会话读不出来时不清理：保留集合会变成空的，最近一次录制可能被当成过期文件删掉。
                 string[] retained = CaptureController.ResidentFiles();
                 int removed = Core.TempFiles.SweepStale(retained);
-                Capture.FrameSpool.CleanupStale(retained);
                 CaptureController.SweepUnreferencedStills(retained);
                 Trace.Log($"temp sweep done removed={removed}");
             }

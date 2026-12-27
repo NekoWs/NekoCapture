@@ -111,6 +111,8 @@ public static partial class K
             "settings.deleteThisHotkey",
             "删除这条快捷键",
             "Delete this hotkey");
+        /// <summary>动作链里删除本步。</summary>
+        public static readonly Str DeleteAction = new("settings.deleteAction", "删除动作", "Delete action");
         public static readonly Str DraggingAPinSnapsIt = new("settings.draggingAPinSnapsIt", "拖动时对齐屏幕、窗口和其他贴图的边缘或中线", "Snap to screen, window, and pin edges or centers while dragging.");
         public static readonly Str DuringARecordingTheReal = new("settings.duringARecordingTheReal", "标出实际录制区域，边框不进入产物", "Outline the recording region without including the outline in the output.");
         public static readonly Str ComponentConnecting = new("settings.componentConnecting", "正在连接下载源…", "Connecting to download sources…");

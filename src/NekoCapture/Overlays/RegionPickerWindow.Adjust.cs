@@ -178,7 +178,7 @@ public sealed partial class RegionPickerWindow
         if (_handles[0] == null || _okButton == null) BuildAdjustChrome();
         // 调整态收掉放大镜：这时光标是在改框，不是取色；留着它挡在选区边上也碍事
         if (_loupe != null) _loupe.Visibility = Visibility.Collapsed;
-        if (_loupeHex != null) _loupeHexText = "";
+        _loupePixel = null;
         bool entering = _sel == null;
         _sel = sel;
         _hoverOutline = null;
