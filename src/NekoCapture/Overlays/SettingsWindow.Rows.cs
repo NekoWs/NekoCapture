@@ -180,12 +180,15 @@ public sealed partial class SettingsWindow : Window
         Fluent.Ui(combo);
         AutomationProperties.SetName(combo, label);
         AutomationProperties.SetHelpText(combo, hint);
-        foreach (int preset in new[] { 8, 20, AppSettings.DefaultVideoBitrateMbps, 80, 120, max })
+        string auto = Loc.T(K.Settings.VideoBitrateAuto);
+        combo.Items.Add(auto);
+        foreach (int preset in new[] { 2, 4, 8, 12, 20, 40, 80, 120, max })
             combo.Items.Add(preset.ToString());
-        var refresh = BindNumericField(combo, () => _settings.Current.VideoBitrateMbps,
-            value => _settings.Mutate(settings => settings.VideoBitrateMbps = (int)value),
-            text => int.TryParse(text, out int value) ? Math.Clamp(value, min, max) : null,
-            value => value.ToString("0"));
+        var refresh = BindNumericField(combo, () => _settings.Current.TargetVideoBitrateMbps ?? 0,
+            value => _settings.Mutate(settings => settings.TargetVideoBitrateMbps = value == 0 ? null : (int)value),
+            text => text.Trim().Equals(auto, StringComparison.OrdinalIgnoreCase) ? 0
+                : int.TryParse(text, out int value) ? Math.Clamp(value, min, max) : null,
+            value => value == 0 ? auto : value.ToString("0"));
         _repaint.Add(() =>
         {
             Fluent.StyleComboEditable(combo);

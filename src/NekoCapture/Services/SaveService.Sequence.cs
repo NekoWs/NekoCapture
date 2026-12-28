@@ -31,7 +31,7 @@ public static partial class SaveService
         using var reader = sequence.Frames as IDisposable;
         var settings = SettingsService.Shared?.Current;
         var matte = HexColor.Parse(settings?.VideoMatteColor ?? "#000000");
-        int bitrateMbps = settings?.VideoBitrateMbps ?? AppSettings.DefaultVideoBitrateMbps;
+        int? bitrateMbps = settings?.TargetVideoBitrateMbps;
         await BackgroundWork.Run(() =>
         {
             string folder = Path.GetDirectoryName(Path.GetFullPath(target.Path))!;
@@ -53,7 +53,7 @@ public static partial class SaveService
         var settings = SettingsService.Shared?.Current;
         var format = settings?.RecordFormat ?? AppSettings.DefaultRecordFormat;
         var matte = HexColor.Parse(settings?.VideoMatteColor ?? "#000000");
-        int bitrateMbps = settings?.VideoBitrateMbps ?? AppSettings.DefaultVideoBitrateMbps;
+        int? bitrateMbps = settings?.TargetVideoBitrateMbps;
         string stem = Stamp();
         return await BackgroundWork.Run(() =>
         {
@@ -71,7 +71,7 @@ public static partial class SaveService
     }
 
     private static string SaveRecordingFile(CapturedSequence sequence, string folder, RecordFormat format,
-        string? ffmpeg, Color? matte, int bitrateMbps, byte[]? gif, bool editorTiming, CancellationToken ct, Func<string, string> publish)
+        string? ffmpeg, Color? matte, int? bitrateMbps, byte[]? gif, bool editorTiming, CancellationToken ct, Func<string, string> publish)
     {
         var frames = sequence.Frames;
         if (frames.Count == 0) throw new ArgumentException("no frames", nameof(sequence));

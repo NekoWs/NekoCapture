@@ -44,6 +44,8 @@ static partial class Program
                 BinaryPrimitives.ReadUInt64BigEndian(bytes.AsSpan((int)header + 2 * blockSize + 14)) == 1340,
                 "Timestamped input must keep one frame per capture and retain its original time.");
         }
+        Require(VideoFrameTimeline.Create(source, 30, out var memory) != null && memory == null,
+            "Identical placeholder offsets on in-memory frames must never cause a frame to be skipped.");
         Require(VideoFrameTimeline.Create(new[] { source[0], source[1] }, 30) == null, "Regular cadence needs no mapping.");
         Require(VideoFrameTimeline.Create(new[] { source[0], Frame(2, 2, 101), source[1] }, 30)?.Select(run => run.SourceIndex)
             .SequenceEqual(new[] { 1, 2 }) == true, "A frame that arrives in an occupied slot must replace that slot.");
@@ -54,6 +56,37 @@ static partial class Program
         using var held = spool.OpenReader(end);
         Require(held.Count == 2 && held.Meta(1).TimeMs == end && held.Meta(1).Offset == held.Meta(0).Offset &&
             held[1].Bgra.SequenceEqual(source[0].Bgra), "Stopping on a static image must extend the last frame without writing pixels again.");
+        TestStaticVideoFrames();
+    }
+
+    static void TestStaticVideoFrames()
+    {
+        using var spool = new FrameSpool(Path.Combine(_output, "static.fcf"), 50);
+        foreach (int i in Enumerable.Range(0, 6))
+            spool.Add(Frame(64, 64, 100 + i * 20, i == 2 ? (byte)80 : (byte)255));
+        using var frames = spool.OpenReader();
+        const int side = 8, frameBytes = side * side * 4;
+        using var crop = BakedFrameList.Create(frames, 0, frames.Count, [], new RectI(4, 5, side, side));
+        var raw = VideoFrameTimeline.Create(crop, 50, out var distinct);
+        Require(raw == null && distinct?.Select(run => run.SourceIndex).SequenceEqual(new[] { 0, 2, 3, 5 }) == true,
+            "Skip only consecutive shared pixels, retaining changes, returns to the first image and the last timestamp.");
+        using var output = new MemoryStream();
+        var writer = new TimestampedVideoInput(output, 50);
+        writer.WriteHeader(side, side);
+        int header = (int)output.Length;
+        var progress = new FrameProgress();
+        VideoEncoder.Feed(crop, output, null, frameBytes, progress, default, timeline: distinct, timestamped: writer);
+        byte[] data = output.ToArray();
+        const int packet = 35 + frameBytes;
+        Require(progress.Values.SequenceEqual(new[] { 1, 3, 4, 6 }) && data.Length == header + 4 * packet
+            && BinaryPrimitives.ReadUInt64BigEndian(data.AsSpan(header + packet + 14)) == 400
+            && BinaryPrimitives.ReadUInt64BigEndian(data.AsSpan(header + 3 * packet + 14)) == 1000
+            && data[header + packet + 35 + 3] == 80,
+            "Timestamped export must report source positions and retain exact pixels, timing and total duration.");
+        using var fallback = new MemoryStream();
+        VideoEncoder.Feed(crop, fallback, null, frameBytes, null, default, timeline: raw);
+        Require(fallback.ToArray().SequenceEqual(crop.SelectMany(frame => frame.Bgra)),
+            "Fixed-rate fallback must keep every frame slot even when the timestamped input can skip duplicates.");
     }
 
     static void TestFrameStore()

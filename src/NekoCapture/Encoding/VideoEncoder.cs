@@ -159,9 +159,9 @@ public static class VideoEncoder
     /// <returns>ffmpeg 的参数串（不含可执行文件名），可直接给 ProcessStartInfo.Arguments。</returns>
     public static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha = false,
         bool mediaFoundation = false) =>
-        BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, AppSettings.DefaultVideoBitrateMbps, hardware: false);
+        BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, bitrateMbps: null);
 
-    /// <summary>构造使用指定目标码率的 FFmpeg 参数。</summary>
+    /// <summary>按编码器能力选择自动质量控制或手动目标码率。</summary>
     /// <param name="w">输入帧宽度。</param>
     /// <param name="h">输入帧高度。</param>
     /// <param name="fps">目标帧率。</param>
@@ -169,35 +169,48 @@ public static class VideoEncoder
     /// <param name="outPath">输出路径。</param>
     /// <param name="alpha">是否为 WebM 保留透明通道。</param>
     /// <param name="mediaFoundation">是否使用 Media Foundation 编码 MP4。</param>
-    /// <param name="bitrateMbps">目标码率，单位为 Mbps。</param>
+    /// <param name="bitrateMbps">手动目标码率，单位为 Mbps；空值按画面自动调整。</param>
+    /// <param name="hardware">使用 Media Foundation 硬件编码或 Quick Sync VP9。</param>
+    /// <param name="timestamped">使用带时间戳的 Matroska 输入。</param>
     /// <returns>供 FFmpeg 进程使用的参数。</returns>
     internal static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha,
-        bool mediaFoundation, int bitrateMbps) =>
-        BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, bitrateMbps, hardware: false);
-
-    private static string BuildArgs(int w, int h, double fps, VideoFormat fmt, string outPath, bool alpha,
-        bool mediaFoundation, int bitrateMbps, bool hardware, bool timestamped = false)
+        bool mediaFoundation, int? bitrateMbps, bool hardware = false, bool timestamped = false)
     {
         string fpsS = fps.ToString("0.###", CultureInfo.InvariantCulture);
-        int bitrate = Math.Clamp(bitrateMbps, AppSettings.VideoBitrateMinMbps, AppSettings.VideoBitrateMaxMbps) * 1_000_000;
+        string rate = RateControl(w, h, fps, fmt, bitrateMbps, mediaFoundation || hardware);
         string codec = fmt == VideoFormat.Mp4
             ? mediaFoundation
                 ? $"-c:v h264_mf -hw_encoding {(hardware ? 1 : 0)} -pix_fmt nv12 -movflags +faststart"
-                : "-c:v libx264 -pix_fmt yuv420p -preset ultrafast -movflags +faststart"
+                : "-c:v libx264 -pix_fmt yuv420p -preset superfast -bf 0 -movflags +faststart"
             : hardware
                 ? "-c:v vp9_qsv -preset veryfast -pix_fmt nv12"
-                : $"-c:v libvpx-vp9 -pix_fmt {(alpha ? "yuva420p -auto-alt-ref 0" : "yuv420p")} -row-mt 1 -cpu-used 8 -deadline realtime -lag-in-frames 0 -threads 8";
+                : $"-c:v libvpx-vp9 -pix_fmt {(alpha ? "yuva420p -auto-alt-ref 0" : "yuv420p")} -row-mt 1 -cpu-used 8 -deadline realtime -tune-content screen -lag-in-frames 0 -threads 8";
         string scale = $"scale={Math.Max(2, w & ~1)}:{Math.Max(2, h & ~1)}:out_color_matrix=bt709:out_range=tv";
         string pixelFormat = alpha ? "yuva420p" : mediaFoundation || hardware ? "nv12" : "yuv420p";
         string filters = $"{scale},format={pixelFormat}";
         string timing = timestamped ? " -fps_mode passthrough -enc_time_base demux" : "";
         const string color = "-colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv";
-        int x264Threads = (long)w * h >= 2560 * 1440 ? Math.Clamp(Environment.ProcessorCount / 2, 2, 4) : 2;
+        int x264Threads = Math.Clamp(Environment.ProcessorCount * 2 / 3, 2, (long)w * h >= 1280 * 720 ? 8 : 4);
         string threads = fmt == VideoFormat.Mp4 ? $" -threads {(mediaFoundation ? 2 : x264Threads)}" : "";
         string muxer = fmt == VideoFormat.Mp4 ? "mp4" : "webm";
         int filterThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
         string input = timestamped ? "-f matroska" : $"-f rawvideo -pix_fmt bgra -s {w}x{h} -framerate {fpsS}";
-        return $"-hide_banner -loglevel error -y -filter_threads {filterThreads} {input} -i pipe:0 -vf {filters}{timing} {codec}{threads} {color} -b:v {bitrate} -f {muxer} \"{outPath}\"";
+        return $"-hide_banner -loglevel error -y -filter_threads {filterThreads} {input} -i pipe:0 -vf {filters}{timing} {codec}{threads} {color} {rate} -f {muxer} \"{outPath}\"";
+    }
+
+    private static string RateControl(int w, int h, double fps, VideoFormat format, int? bitrateMbps, bool bitrateOnly)
+    {
+        if (bitrateMbps is int manual)
+            return $"-b:v {Math.Clamp(manual, AppSettings.VideoBitrateMinMbps, AppSettings.VideoBitrateMaxMbps) * 1_000_000}";
+
+        // 1080p60 以 8 Mbps 为基准。高帧率的相邻帧通常更相似，预算随帧率的平方根增长。
+        double area = (double)w * h / (1920 * 1080);
+        double scale = Math.Pow(area, 0.8) * Math.Sqrt(Math.Clamp(fps, 15, 120) / 60);
+        int budget = (int)Math.Clamp(Math.Round(8000 * scale), 600, 32000) * 1000;
+        if (bitrateOnly) return $"-b:v {budget}";
+        return format == VideoFormat.Mp4
+            ? $"-crf 21 -maxrate {budget} -bufsize {budget * 3 / 2}"
+            : $"-crf 30 -b:v {budget}";
     }
 
     /// <summary>
@@ -233,10 +246,10 @@ public static class VideoEncoder
     /// <param name="progress">按源帧报告进度。</param>
     /// <param name="ct">取消信号，取消时结束编码进程并删除临时文件。</param>
     /// <param name="matte">MP4 透明区域的填充色。</param>
-    /// <param name="bitrateMbps">目标视频码率，单位为 Mbps。</param>
+    /// <param name="bitrateMbps">手动目标码率，单位为 Mbps；空值按画面自动调整。</param>
     internal static void Encode(IReadOnlyList<CapturedFrame> frames, string ffmpegPath, string outPath,
         VideoFormat fmt, double fps, bool preserveTiming, IProgress<int>? progress = null,
-        CancellationToken ct = default, Color? matte = null, int bitrateMbps = AppSettings.DefaultVideoBitrateMbps)
+        CancellationToken ct = default, Color? matte = null, int? bitrateMbps = null)
     {
         if (frames.Count == 0) throw new ArgumentException("no frames");
         if (!File.Exists(ffmpegPath)) throw new FileNotFoundException("ffmpeg not found", ffmpegPath);
@@ -255,10 +268,12 @@ public static class VideoEncoder
         bool alpha = fmt == VideoFormat.WebM && hasAlpha;
         var fill = fmt == VideoFormat.Mp4 && hasAlpha ? matte : null;
 
-        var timeline = preserveTiming ? VideoFrameTimeline.Create(frames, fps) : null;
-        bool variableTiming = timeline != null;
+        List<VideoFrameTimeline.Run>? distinct = null;
+        var timeline = preserveTiming ? VideoFrameTimeline.Create(frames, fps, out distinct) : null;
+        bool variableTiming = timeline != null || distinct != null;
         bool mediaFoundation = fmt == VideoFormat.Mp4 && FfmpegCapabilities.UsesMediaFoundation(ffmpegPath, ct);
-        string? hardwareEncoder = mediaFoundation ? "h264_mf" : fmt == VideoFormat.WebM && !alpha ? "vp9_qsv" : null;
+        string? hardwareEncoder = mediaFoundation ? "h264_mf"
+            : fmt == VideoFormat.WebM && !alpha && Native.Win32.MayHaveIntelGraphics() ? "vp9_qsv" : null;
         string? hardwarePath = hardwareEncoder == null ? null : FfmpegLocator.FindHardware(ffmpegPath, hardwareEncoder, ct);
         if (hardwarePath != null)
         {
@@ -295,12 +310,12 @@ public static class VideoEncoder
         void Write(string path, bool hardware, bool timestamped)
         {
             var args = BuildArgs(w, h, fps, fmt, outPath, alpha, mediaFoundation, bitrateMbps, hardware, timestamped);
-            Core.Trace.Log($"video export format={fmt} hardware={hardware} timestamped={timestamped} fps={fps:0.###} bitrateMbps={bitrateMbps}");
+            Core.Trace.Log($"video export format={fmt} hardware={hardware} timestamped={timestamped} fps={fps:0.###} bitrateMbps={bitrateMbps?.ToString() ?? "auto"}");
             EncodeProcess(path, args, outPath, input =>
             {
                 var writer = timestamped ? new TimestampedVideoInput(input, fps) : null;
                 writer?.WriteHeader(w, h);
-                Feed(frames, input, fill, frameBytes, progress, ct, sampleBuffer, timestamped ? null : timeline, writer);
+                Feed(frames, input, fill, frameBytes, progress, ct, sampleBuffer, timestamped ? distinct : timeline, writer);
             }, ct);
         }
 
@@ -387,7 +402,7 @@ public static class VideoEncoder
     /// <param name="progress">报告已写入的帧数。</param>
     /// <param name="ct">取消信号，停止提交新帧并等待正在读取的帧结束。</param>
     /// <param name="sampleBuffer">可复用的透明度抽样缓冲。</param>
-    /// <param name="timeline">每张源帧在输出中的保持帧数；为空时逐帧写入。</param>
+    /// <param name="timeline">待提交的源帧索引和固定帧率下的保持次数；为空时逐帧写入。</param>
     /// <param name="timestamped">可选的时间戳写入器，直接保留每张源帧的时刻。</param>
     internal static void Feed(IReadOnlyList<CapturedFrame> frames, Stream stdin, Color? matte, int frameBytes,
         IProgress<int>? progress, CancellationToken ct, byte[]? sampleBuffer = null,
@@ -437,11 +452,12 @@ public static class VideoEncoder
                 int next = position + depth;
                 // 烘焙结果拥有独立像素，直通帧必须等写完才可复用缓冲。
                 if (next < count && buffer == null) Prefetch(next, null);
+                int source = timeline?[position].SourceIndex ?? position;
                 int repeats = timeline?[position].Count ?? 1;
                 if (timestamped != null)
                 {
                     ct.ThrowIfCancellationRequested();
-                    timestamped.WriteFrame(pixels.AsSpan(0, frameBytes), FrameMetadata.TimeAt(frames, position) - firstTime);
+                    timestamped.WriteFrame(pixels.AsSpan(0, frameBytes), FrameMetadata.TimeAt(frames, source) - firstTime);
                 }
                 else
                     for (int repeat = 0; repeat < repeats; repeat++)
@@ -450,7 +466,7 @@ public static class VideoEncoder
                         stdin.Write(pixels, 0, frameBytes);
                     }
                 if (next < count && buffer != null) Prefetch(next, buffer);
-                progress?.Report((timeline?[position].SourceIndex ?? position) + 1);
+                progress?.Report(source + 1);
             }
         }
         finally

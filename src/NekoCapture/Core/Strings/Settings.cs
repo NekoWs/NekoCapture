@@ -189,7 +189,10 @@ public static partial class K
         public static readonly Str RecordAtFullMonitorRefresh = new("settings.recordAtFullMonitorRefresh", "跟随刷新率", "Match refresh rate");
         public static readonly Str RecordingFormat = new("settings.recordingFormat", "录制格式", "Recording format");
         public static readonly Str VideoBitrate = new("settings.videoBitrate", "视频码率", "Video bitrate");
-        public static readonly Str VideoBitrateHint = new("settings.videoBitrateHint", "MP4 和 WebM 的目标码率，单位为 Mbps，范围为 {0}–{1}。", "Target bitrate for MP4 and WebM in Mbps. Enter a value from {0} to {1}.");
+        /// <summary>由编码器按画面决定码率的选项。</summary>
+        public static readonly Str VideoBitrateAuto = new("settings.videoBitrateAuto", "自动", "Auto");
+        /// <summary>说明视频码率的自动与手动设置。</summary>
+        public static readonly Str VideoBitrateHint = new("settings.videoBitrateHint", "自动按画面调整，减小文件体积。也可输入 {0}–{1} Mbps。", "Auto adjusts to the video for smaller files. Or enter {0}–{1} Mbps.");
         public static readonly Str RecordingFrameRate = new(
             "settings.recordingFrameRate",
             "录制帧率",

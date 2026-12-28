@@ -14,15 +14,22 @@ static partial class Program
 {
     static void TestRecordExport()
     {
+        TestVideoRateControl();
         var settings = SettingsService.Shared ?? new SettingsService();
         var originalFormat = settings.Current.RecordFormat;
+        var originalRate = settings.Current.TargetVideoBitrateMbps;
+        int originalManual = settings.Current.VideoBitrateMbps;
         string originalLanguage = Loc.IsEnglish ? Loc.PrefEn : Loc.PrefZh;
         try
         {
             foreach (string language in new[] { Loc.PrefZh, Loc.PrefEn })
             {
                 Loc.Apply(language);
-                settings.Mutate(current => current.RecordFormat = RecordFormat.Gif);
+                settings.Mutate(current =>
+                {
+                    current.RecordFormat = RecordFormat.Gif;
+                    current.TargetVideoBitrateMbps = null;
+                });
                 var window = new SettingsWindow(settings, animateEntrance: false);
                 using var source = new HwndSource(new HwndSourceParameters("Recording export test", 700, 530)
                 {
@@ -34,6 +41,9 @@ static partial class Program
                     window.Build("record-export");
                     var root = (FrameworkElement)window.Content;
                     window.Content = null;
+                    // HwndSource 的尺寸是物理像素，设置窗口的最小宽度使用 WPF 逻辑单位。
+                    root.Width = window.MinWidth;
+                    root.Height = 530;
                     source.RootVisual = root;
                     root.UpdateLayout();
                     var page = VisualChildren(root).OfType<StackPanel>().Single(panel => Equals(panel.Tag, "record-export"));
@@ -45,6 +55,15 @@ static partial class Program
                         .Single(text => text.Text == Loc.T(K.Settings.BorderFillColor));
 
                     AwaitFrame(() => selection.IsLoaded && !selection.Bounds.IsEmpty);
+                    var bitrate = VisualChildren(page).OfType<ComboBox>().Single(combo => Equals(combo.Tag, "video-bitrate"));
+                    string auto = Loc.T(K.Settings.VideoBitrateAuto);
+                    Require(bitrate.Text == auto, "The localized automatic bitrate must be shown for a new profile.");
+                    bitrate.SelectedItem = "40";
+                    AwaitFrame(() => settings.Current.TargetVideoBitrateMbps == 40 && bitrate.Text == "40");
+                    bitrate.SelectedItem = auto;
+                    AwaitFrame(() => settings.Current.TargetVideoBitrateMbps == null && bitrate.Text == auto);
+                    Require(bitrate.IsLoaded && VisualChildren(page).Contains(bitrate),
+                        "Selecting a different bitrate must keep the editable control in the page.");
                     Rect initial = selection.Bounds;
                     Click(mp4);
                     Require(settings.Current.RecordFormat == RecordFormat.Mp4 && selection.IsMoving && selection.Bounds == initial,
@@ -80,9 +99,36 @@ static partial class Program
         }
         finally
         {
-            settings.Mutate(current => current.RecordFormat = originalFormat);
+            settings.Mutate(current =>
+            {
+                current.RecordFormat = originalFormat;
+                current.VideoBitrateMbps = originalManual;
+                current.TargetVideoBitrateMbps = originalRate;
+            });
             Loc.Apply(originalLanguage);
         }
+    }
+
+    private static void TestVideoRateControl()
+    {
+        string mp4 = VideoEncoder.BuildArgs(1920, 1080, 60, VideoFormat.Mp4, "target");
+        string vp9 = VideoEncoder.BuildArgs(1920, 1080, 60, VideoFormat.WebM, "target", alpha: true);
+        Require(mp4.Contains(" -crf ") && mp4.Contains(" -maxrate 8000000 ") && mp4.Contains(" -bufsize ")
+            && !mp4.Contains(" -b:v "), "Automatic H.264 must use capped quality control.");
+        Require(vp9.Contains(" -crf ") && vp9.Contains(" -b:v 8000000 ") && vp9.Contains(" -tune-content screen ")
+            && vp9.Contains(" -pix_fmt yuva420p -auto-alt-ref 0 "), "Automatic VP9 must keep transparency and screen tuning.");
+        foreach (bool mf in new[] { false, true })
+        {
+            string hardware = VideoEncoder.BuildArgs(1920, 1080, 60, mf ? VideoFormat.Mp4 : VideoFormat.WebM,
+                "target", false, mf, null, hardware: true);
+            Require(hardware.Contains(" -b:v 8000000 ") && !hardware.Contains(" -crf ") && !hardware.Contains(" -tune-content "),
+                "Hardware encoders must receive a bitrate without software quality options.");
+        }
+        int Rate(int width, int height, double fps) => int.Parse(VideoEncoder.BuildArgs(width, height, fps,
+            VideoFormat.WebM, "target").Split(" -b:v ")[1].Split(' ')[0]);
+        Require(Rate(640, 360, 30) < Rate(1920, 1080, 30) && Rate(1920, 1080, 30) < Rate(1920, 1080, 60)
+            && Rate(1920, 1080, 60) < Rate(3840, 2160, 60) && Rate(3840, 2160, 240) <= 32000000,
+            "Automatic bitrate must scale with resolution and frame rate within a bounded budget.");
     }
 
     private static void AssertComponentLayout(FrameworkElement root)
@@ -101,7 +147,7 @@ static partial class Program
         var button = VisualChildren(row).OfType<Button>().Single();
         var statusBounds = new Rect(status.TranslatePoint(new Point(), row), status.RenderSize);
         Require(statusBounds.Width > 0 && statusBounds.Right <= row.ActualWidth + 0.5 && statusBounds.Bottom <= row.ActualHeight + 0.5,
-            "The component status must fit inside its row.");
+            $"Component {row.Tag} status {statusBounds} must fit inside its row {row.RenderSize}.");
         if (button.IsVisible)
         {
             var buttonBounds = new Rect(button.TranslatePoint(new Point(), row), button.RenderSize);

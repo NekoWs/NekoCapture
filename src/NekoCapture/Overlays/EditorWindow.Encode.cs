@@ -23,7 +23,7 @@ public sealed partial class EditorWindow : Window
             using var lease = frames as IDisposable;
             var settings = _settings.Current;
             var matte = HexColor.Parse(settings.VideoMatteColor);
-            int bitrateMbps = settings.VideoBitrateMbps;
+            int? bitrateMbps = settings.TargetVideoBitrateMbps;
             bool encodingFrames = true;
             var progress = new ExportProgress(frames.Count, done => Dispatcher.BeginInvoke(() =>
             {

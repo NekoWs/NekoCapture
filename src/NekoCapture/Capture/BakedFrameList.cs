@@ -153,8 +153,9 @@ internal sealed class BakedFrameList : IReadOnlyList<CapturedFrame>, IDisposable
         try
         {
             var meta = FrameMetadata.At(_state.Source, _start + index);
+            // 同一快照内标注和裁剪固定，保留源偏移可识别复用同一画面的相邻帧。
             return _state.Crop is { } crop
-                ? new(0, meta.TimeMs, crop.W, crop.H, checked(crop.W * crop.H * 4)) : meta;
+                ? new(meta.Offset, meta.TimeMs, crop.W, crop.H, checked(crop.W * crop.H * 4)) : meta;
         }
         finally { Release(); }
     }

@@ -21,13 +21,21 @@ static partial class Program
     static void TestSettingsStorage()
     {
         var defaults = JsonSerializer.Deserialize<AppSettings>("{}")!;
-        Require(defaults.RecordFormat == RecordFormat.WebM && defaults.FollowMonitorRefresh && defaults.VideoBitrateMbps == 40,
-            "Missing recording settings must use WebM, follow the display refresh rate, and target 40 Mbps.");
+        Require(defaults.RecordFormat == RecordFormat.WebM && defaults.FollowMonitorRefresh && defaults.TargetVideoBitrateMbps == null,
+            "Missing recording settings must use WebM, follow the display refresh rate, and adjust bitrate automatically.");
+        var implicitDefault = JsonSerializer.Deserialize<AppSettings>("""{"VideoBitrateMbps":40}""")!;
+        var custom = JsonSerializer.Deserialize<AppSettings>("""{"VideoBitrateMbps":12}""")!;
+        Require(implicitDefault.TargetVideoBitrateMbps == null && custom.TargetVideoBitrateMbps == 12,
+            "Profiles without a mode must keep custom targets while adopting automatic bitrate for the default.");
+        implicitDefault.TargetVideoBitrateMbps = 40;
+        Require(implicitDefault.Clone().TargetVideoBitrateMbps == 40, "An explicit 40 Mbps selection must survive serialization.");
+        custom.TargetVideoBitrateMbps = null;
+        Require(custom.Clone().TargetVideoBitrateMbps == null, "Selecting automatic must override the stored manual value.");
         Require(!defaults.RecordWindowClean,
             "A profile without a window-only choice must record the selected screen region.");
         var previousProfile = JsonSerializer.Deserialize<AppSettings>(
             """{"ShowRecordingIndicator":false,"ShowRecordingBorder":false,"Fps":60}""")!;
-        Require(!previousProfile.ShowRecordingBorder && previousProfile.Fps == 60 && previousProfile.VideoBitrateMbps == 40
+        Require(!previousProfile.ShowRecordingBorder && previousProfile.Fps == 60 && previousProfile.TargetVideoBitrateMbps == null
             && !JsonSerializer.Serialize(previousProfile).Contains("ShowRecordingIndicator", StringComparison.Ordinal),
             "The retired REC setting must be ignored while the outline and frame rate still load.");
         var settings = new SettingsService();
@@ -49,7 +57,7 @@ static partial class Program
             value.Fps = 60;
             value.FollowMonitorRefresh = false;
             value.RecordFormat = RecordFormat.Gif;
-            value.VideoBitrateMbps = 72;
+            value.TargetVideoBitrateMbps = 72;
             value.ShowRecordingBorder = false;
             value.RecordWindowClean = true;
         });
@@ -58,7 +66,7 @@ static partial class Program
         Require(restored.UiLanguage == Loc.PrefEn && restored.SnapDwellMs == 135 && restored.TrimControlBorder && restored.Fps == 60,
             "Settings changed after writing and reloading the profile.");
         Require(restored.DragPreviewBorder, "The preview border setting must be persisted.");
-        Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh && restored.VideoBitrateMbps == 72,
+        Require(restored.RecordFormat == RecordFormat.Gif && !restored.FollowMonitorRefresh && restored.TargetVideoBitrateMbps == 72,
             "Explicit recording format, frame rate and bitrate must survive reloading.");
         foreach (var invalidBitrate in new[] { (Input: 0, Expected: 1), (Input: 999, Expected: 200) })
         {
@@ -73,9 +81,10 @@ static partial class Program
                  })
         {
             string arguments = VideoEncoder.BuildArgs(1920, 1080, 60, format, "test-video",
-                alpha, mediaFoundation, restored.VideoBitrateMbps);
+                alpha, mediaFoundation, restored.TargetVideoBitrateMbps);
             Require(arguments.Contains(" -b:v 72000000 ", StringComparison.Ordinal) &&
-                    arguments.Split(" -b:v ").Length == 2, "Each FFmpeg encoder must receive the chosen bitrate exactly once.");
+                    arguments.Split(" -b:v ").Length == 2 && !arguments.Contains(" -crf "),
+                "Each FFmpeg encoder must receive the chosen bitrate exactly once, without automatic quality control.");
         }
         Require(!restored.ShowRecordingBorder, "The outline setting must be persisted.");
         Require(restored.RecordWindowClean, "An explicit window-only choice must be preserved.");
