@@ -9,17 +9,18 @@ public sealed partial class SettingsWindow
 {
     private WrapPanel? _behaviorBreadcrumbs;
     private TextBlock? _behaviorActionTitle;
-    private readonly List<string> _behaviorCrumbs = new();
+    private readonly List<(string Id, string Port)> _behaviorCrumbs = new();
 
     private void RenderBehaviorBreadcrumbs(BehaviorNode node)
     {
         if (_behaviorBreadcrumbs is not { } breadcrumbs || _behaviorActionTitle is not { } title) return;
         var graph = _settings.Current.Gestures.Graph;
-        title.Text = GestureActions.LabelOf(node.Action);
+        title.Text = Loc.F(K.Common.LabelWithContext, GestureActions.LabelOf(node.Action), Loc.T(K.Behaviors.Events));
         int ancestorCount = _behaviorPath.Count - 1;
         breadcrumbs.Visibility = ancestorCount == 0 ? Visibility.Collapsed : Visibility.Visible;
         int common = 0;
-        while (common < _behaviorCrumbs.Count && common < ancestorCount && _behaviorCrumbs[common] == _behaviorPath[common])
+        while (common < _behaviorCrumbs.Count && common < ancestorCount && graph.Node(_behaviorPath[common]) is { } ancestor
+            && _behaviorCrumbs[common] == (ancestor.Id, SelectedPort(ancestor, GestureActions.PortsOf(ancestor.Action))))
             common++;
         int keep = Math.Max(0, common * 2 - 1);
         if (breadcrumbs.Children.Count > keep)
@@ -34,10 +35,12 @@ public sealed partial class SettingsWindow
                 breadcrumbs.Children.Add(separator);
             }
             string id = _behaviorPath[i];
-            string label = GestureActions.LabelOf(graph.Node(id)?.Action);
+            if (graph.Node(id) is not { } parent) return;
+            string port = SelectedPort(parent, GestureActions.PortsOf(parent.Action));
+            string label = Loc.F(K.Common.LabelWithContext, GestureActions.LabelOf(parent.Action), PortTitle(parent, port));
             int depth = i + 1;
             breadcrumbs.Children.Add(BehaviorButton(label, () => NavigateBehaviorPath(depth)));
-            _behaviorCrumbs.Add(id);
+            _behaviorCrumbs.Add((id, port));
         }
     }
 }

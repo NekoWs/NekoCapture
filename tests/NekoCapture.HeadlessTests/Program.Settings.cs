@@ -39,6 +39,18 @@ static partial class Program
             && !JsonSerializer.Serialize(previousProfile).Contains("ShowRecordingIndicator", StringComparison.Ordinal),
             "The retired REC setting must be ignored while the outline and frame rate still load.");
         var settings = new SettingsService();
+        Require(new[] { defaults, previousProfile, settings.Current }.All(s => s.ScreenshotHistoryEnabled && s.RecordingHistoryEnabled
+            && s.ScreenshotHistoryLimit == 20 && s.RecordingHistoryLimit == 10),
+            "New settings and missing history fields must retain 20 screenshots and 10 recordings by default.");
+        var shotsOff = JsonSerializer.Deserialize<AppSettings>("""{"ScreenshotHistoryEnabled":false}""")!;
+        var recordingsOff = JsonSerializer.Deserialize<AppSettings>("""{"RecordingHistoryEnabled":false}""")!;
+        Require(!shotsOff.ScreenshotHistoryEnabled && shotsOff.RecordingHistoryEnabled &&
+            recordingsOff.ScreenshotHistoryEnabled && !recordingsOff.RecordingHistoryEnabled,
+            "A missing history field must not undo an explicit choice for the other type.");
+        settings.Mutate(value => value.ScreenshotHistoryEnabled = value.RecordingHistoryEnabled = false);
+        Require(new SettingsService().Current is { ScreenshotHistoryEnabled: false, RecordingHistoryEnabled: false },
+            "Both history choices must stay off when loaded from disk.");
+        settings.Mutate(value => value.ScreenshotHistoryEnabled = value.RecordingHistoryEnabled = true);
         Require(defaults.HotkeyBoost && previousProfile.HotkeyBoost && settings.Current.HotkeyBoost,
             "快捷键呼出加速应在新配置和未指定该选项的已有配置中默认开启。");
         Require(Path.GetFullPath(SettingsService.FilePath) == Path.Combine(_output, "profile", "settings.json"),
@@ -260,16 +272,26 @@ static partial class Program
                 var initialTitle = title.TranslatePoint(new Point(), root);
                 var previous = buttons.Single(button => Equals(button.Content, Loc.T(K.Help.PrevArrow)));
                 var next = buttons.Single(button => Equals(button.Content, Loc.T(K.Help.NextArrow)));
+                bool hasBehaviorGuide = false;
                 for (int step = 0; step < 20 && Equals(next.Content, Loc.T(K.Help.NextArrow)); step++)
                 {
                     Click(next);
                     root.Measure(size);
                     root.Arrange(new Rect(size));
                     root.UpdateLayout();
+                    if (VisualChildren(root).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, "guide-behaviors")) is { } link)
+                    {
+                        hasBehaviorGuide = true;
+                        Require(!guide.Topmost && link.ActualWidth > 0 && link.IsEnabled,
+                            "Opening behavior settings should not leave the guide above the target window.");
+                        var page = RenderIcons(root, (int)size.Width, (int)size.Height);
+                        BgraImage.SavePng(BgraImage.FromSource(page)!, Path.Combine(_output, $"ux-guide-{language}.png"));
+                    }
                     var currentTitle = title.TranslatePoint(new Point(), root);
                     Require(Math.Abs(currentTitle.Y - initialTitle.Y) < 0.5 && currentTitle.X == initialTitle.X,
                         $"Changing guide pages must keep the introduction anchored ({language}): {initialTitle} to {currentTitle}.");
                 }
+                Require(hasBehaviorGuide, "The behavior example must include a link to its settings page.");
                 Require(Equals(next.Content, Loc.T(K.Common.Done)), "The guide must reach the final step.");
                 for (int step = 0; step < 20 && previous.IsEnabled; step++) Click(previous);
                 Require(!previous.IsEnabled, "The guide must return to the opening step.");

@@ -29,6 +29,7 @@ public sealed partial class SettingsWindow
             BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
             Padding = new Thickness(6), Margin = new Thickness(3, 0, 3, 0) });
         button.Template = BehaviorButtonTemplate(Theme.CardBg, false, Theme.TextDim);
+        button.IsEnabledChanged += (_, _) => button.Opacity = button.IsEnabled ? 1 : 0.4;
         System.Windows.Automation.AutomationProperties.SetName(button, Loc.T(tip));
         button.Click += (_, _) => click();
         return button;

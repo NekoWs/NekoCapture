@@ -68,7 +68,16 @@ public sealed partial class EditorWindow
         }
         _trimSummary = WorkspaceLabel(Loc.T(K.Editor.FullRecording), 11);
         _trimSummary.Margin = new Thickness(6, 0, 6, 0);
-        panel.Children.Add(_trimSummary);
+        var footer = new DockPanel();
+        footer.Children.Add(_trimSummary);
+        var hint = WorkspaceLabel(Loc.T(K.Editor.TimelineHint), 11);
+        hint.Foreground = Theme.TextDimBrush;
+        hint.Margin = new Thickness(10, 0, 6, 0);
+        hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        hint.TextAlignment = TextAlignment.Right;
+        System.Windows.Automation.AutomationProperties.SetName(hint, hint.Text);
+        footer.Children.Add(hint);
+        panel.Children.Add(footer);
         return panel;
     }
 

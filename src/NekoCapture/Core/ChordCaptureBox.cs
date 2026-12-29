@@ -9,16 +9,17 @@ using K = NekoCapture.Core.K;
 namespace NekoCapture.Core;
 
 /// <summary>
-/// 键位录入框：点一下，按下新键即改键，按 Esc 取消这个键位。
+/// 键位录入框：点一下，按下新键即改键，按 Esc 取消录入并保留原键。
 /// 常态显示键帽，录入态显示提示，边框在录入态转成强调色。
 /// 录入期间吞掉所有按键，窗口自己的 Esc 关闭与 Tab 焦点移动都不会被触发。
-/// 绑的是全局热键时，宿主订阅 <see cref="CaptureBegan"/> 在录入期间暂停全局钩子，
-/// 否则正要录的那个组合键会被自家钩子先吞掉。
+/// 各录入框独立暂停全局手势，结束时保留托盘选择的暂停状态。
 /// </summary>
 public sealed partial class ChordCaptureBox : Border
 {
     readonly Grid _host = new();
-    bool _capturing;
+    volatile bool _capturing;
+    int _captureGeneration;
+    IDisposable? _inputPause;
     string _chord = "";
 
     /// <summary>录入期间自己记的修饰键状态。吞键之后 Ctrl/Shift/Win 不会进系统的输入队列，
@@ -32,14 +33,14 @@ public sealed partial class ChordCaptureBox : Border
     /// <summary>录入中途失焦：既没改键也没解绑，这一笔不算。新加的键位框据此把自己收回去。</summary>
     public event Action? Cancelled;
 
-    /// <summary>进入录入态。全局热键的宿主借此暂停键盘钩子。</summary>
+    /// <summary>进入录入态，已经暂停全局手势匹配。</summary>
     public event Action? CaptureBegan;
 
     /// <summary>离开录入态，无论改键、解绑还是失焦。与 <see cref="CaptureBegan"/> 成对。</summary>
     public event Action? CaptureEnded;
 
     /// <summary>是否正在等键。宿主窗口的「Esc 关窗」挂在前置（隧道）事件上，比本控件先收到按键，
-    /// 需要据此放行：正在等键时这一记 Esc 是解绑这个键位，不是关窗。</summary>
+    /// 录入时由此控件处理 Esc，取消本次录入。</summary>
     /// <value>录入态为 true。</value>
     public bool Capturing => _capturing;
 
@@ -76,7 +77,7 @@ public sealed partial class ChordCaptureBox : Border
         // 点在框上就是来改键的：这一击吃掉，别冒泡到整行去展开。
         // 必须显式吃掉：BeginCapture 会重画子元素，冒泡到父级时原始命中元素已从树里摘下，
         // 父级按祖先链判断「是不是点在框里」会判成不是。
-        MouseLeftButtonUp += (_, e) => { if (_capturing) EndCapture(); else BeginCapture(); e.Handled = true; };
+        MouseLeftButtonUp += (_, e) => { if (_capturing) CancelIfCapturing(); else BeginCapture(); e.Handled = true; };
         KeyDown += (_, e) =>
         {
             if (!_capturing && e.Key is Key.Space or Key.Enter) { BeginCapture(); e.Handled = true; }
@@ -94,6 +95,8 @@ public sealed partial class ChordCaptureBox : Border
     public void BeginCapture()
     {
         if (_capturing) return;
+        _captureGeneration++;
+        _inputPause = Services.HotkeyManager.PauseForInput();
         _capturing = true;
         _heldMods = Services.HotkeyManager.ReadMods();   // 开始录入前就按住的修饰键也算数
         CaptureBegan?.Invoke();
@@ -108,7 +111,9 @@ public sealed partial class ChordCaptureBox : Border
     {
         if (!_capturing) return;
         _capturing = false;
-        Services.HotkeyManager.CaptureSink = null;
+        if (Services.HotkeyManager.CaptureSink == OnGlobalKey) Services.HotkeyManager.CaptureSink = null;
+        _inputPause?.Dispose();
+        _inputPause = null;
         CaptureEnded?.Invoke();
         Render();
     }
@@ -121,7 +126,7 @@ public sealed partial class ChordCaptureBox : Border
         Cancelled?.Invoke();
     }
 
-    /// <summary>钩子送来的一个键：修饰键只记账，Esc 解绑，其余连同自记的修饰键状态定成一个键位。
+    /// <summary>钩子送来的一个键：修饰键只记账，Esc 取消录入，其余连同自记的修饰键状态定成一个键位。
     /// 返回 true 表示这一击归录入框——吞掉之后前台与系统都收不到，Win+Shift+S 不会再弹系统截图工具。
     /// 修饰键自己也要吞：放行的话 Win 松开会弹开始菜单，而吞掉之后系统的输入队列里就没有它了，
     /// 所以状态只能在这里自己记（<see cref="_heldMods"/>），不能再去问 <c>GetAsyncKeyState</c>。</summary>
@@ -144,7 +149,7 @@ public sealed partial class ChordCaptureBox : Border
         }
         // 主键的抬起只吞不落账：吞掉按下之后，抬起漏出去会变成「只抬起没按下」的畸形键
         if (!isDown) return true;
-        if (vk == 0x1B) { Commit(""); return true; }
+        if (vk == 0x1B) { QueueCaptureResult(null); return true; }
         var key = KeyInterop.KeyFromVirtualKey((int)vk);
         if (key == Key.None) return true;
         var wpfMods = ModifierKeys.None;
@@ -152,25 +157,29 @@ public sealed partial class ChordCaptureBox : Border
         if ((_heldMods & GestureCore.ModifierKeys.Alt) != 0) wpfMods |= ModifierKeys.Alt;
         if ((_heldMods & GestureCore.ModifierKeys.Shift) != 0) wpfMods |= ModifierKeys.Shift;
         if ((_heldMods & GestureCore.ModifierKeys.Win) != 0) wpfMods |= ModifierKeys.Windows;
-        Commit(EditorChord.FromKey(wpfMods, key).ToString());
+        QueueCaptureResult(EditorChord.FromKey(wpfMods, key).ToString());
         return true;
     }
 
-    /// <summary>录成一枚键位。钩子回调里只记账并把收尾投递到 UI 线程：
-    /// 宿主拿到键位会落盘、重装全局钩子，那是不能在钩子回调里做的事（在钩子内部卸钩会把它自己打断）。</summary>
-    /// <param name="chord">键位串；空串=解绑。</param>
-    void Commit(string chord)
+    // 钩子线程只投递结果。失焦或重新录入后，过期结果不能改写当前键位。
+    void QueueCaptureResult(string? chord)
     {
-        Services.HotkeyManager.CaptureSink = null;
-        _chord = chord;
-        // 钩子线程 → UI 线程：回调里只做一次 BeginInvoke，绝不在输入链上落盘或重装钩子
-        var dispatcher = Dispatcher;
-        if (dispatcher != null) dispatcher.BeginInvoke(new Action(() =>
+        int generation = _captureGeneration;
+        if (Services.HotkeyManager.CaptureSink == OnGlobalKey) Services.HotkeyManager.CaptureSink = null;
+        Dispatcher.BeginInvoke(new Action(() =>
         {
-            Picked?.Invoke(chord);
-            EndCapture();
+            if (!_capturing || generation != _captureGeneration) return;
+            if (chord == null) CancelIfCapturing();
+            else ApplyChord(chord);
         }));
-        else { Picked?.Invoke(chord); EndCapture(); }
+    }
+
+    void ApplyChord(string chord)
+    {
+        _chord = chord;
+        if (_capturing) EndCapture();
+        else Render();
+        Picked?.Invoke(chord);
     }
 
     void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -178,6 +187,11 @@ public sealed partial class ChordCaptureBox : Border
         if (!_capturing)
         {
             if (e.Key is Key.Space or Key.Enter) { BeginCapture(); e.Handled = true; }
+            else if (e.Key == Key.Delete && e.KeyboardDevice.Modifiers == ModifierKeys.None && _chord.Length != 0)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) ApplyChord("");
+            }
             return;
         }
         e.Handled = true;   // 录入态吞掉一切：窗口的 Esc 关闭、Tab 换焦点都不该在这时候发生
@@ -192,12 +206,8 @@ public sealed partial class ChordCaptureBox : Border
         // 只按下修饰键不算录成，等主键
         if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift
             or Key.LeftAlt or Key.RightAlt or Key.System or Key.LWin or Key.RWin) return;
-        if (k == Key.Escape) { _chord = ""; Picked?.Invoke(""); EndCapture(); return; }
-        // 先认下这一笔再发事件：框自己显示的就是它报出去的那个键位。
-        // 只把新值交给宿主而自己还留着原值，改完框里仍是原键帽——用户以为没生效。
-        _chord = EditorChord.FromKey(e.KeyboardDevice.Modifiers, k).ToString();
-        Picked?.Invoke(_chord);
-        EndCapture();
+        if (k == Key.Escape) { CancelIfCapturing(); return; }
+        ApplyChord(EditorChord.FromKey(e.KeyboardDevice.Modifiers, k).ToString());
     }
 
     void Render()
@@ -205,13 +215,26 @@ public sealed partial class ChordCaptureBox : Border
         _host.Children.Clear();
         if (_capturing)
         {
-            _host.Children.Add(new TextBlock
+            var recording = new StackPanel { Orientation = Orientation.Horizontal };
+            recording.Children.Add(new TextBlock
             {
                 Text = Loc.T(K.Hotkeys.PressANewKeyEsc),
                 FontSize = 12,
                 Foreground = new SolidColorBrush(Fluent.AccentText()),
                 VerticalAlignment = VerticalAlignment.Center,
             });
+            if (_chord.Length != 0)
+            {
+                var clear = Fluent.Ui(new Button
+                {
+                    Content = Loc.T(K.Hotkeys.ClearKey), ToolTip = Loc.T(K.Hotkeys.ClearKeyHint),
+                    Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(7, 0, 0, 0),
+                    FontSize = 12, Focusable = false, Tag = "clear-chord",
+                });
+                clear.Click += (_, e) => { e.Handled = true; ApplyChord(""); };
+                recording.Children.Add(clear);
+            }
+            _host.Children.Add(recording);
         }
         else if (_chord.Length == 0)
         {

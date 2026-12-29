@@ -10,44 +10,60 @@ namespace NekoCapture.Overlays;
 /// <summary>共享行为入口、动作卡片与逐层事件出口的编辑。</summary>
 public sealed partial class SettingsWindow
 {
-    StackPanel? _behaviorPanel, _behaviorDetails, _behaviorDetailsHost;
-    StackPanel? _behaviorHeader, _behaviorContent, _behaviorBranchContent;
+    StackPanel? _behaviorDetails, _behaviorDetailsHost, _behaviorContent, _behaviorBranchContent;
     string _behaviorFlow = "";
     readonly List<string> _behaviorPath = new();
     readonly List<ChainEditor> _behaviorEditors = new();
     ChainEditor? _behaviorRootEditor;
-    TabControl? _behaviorFlowTabs, _behaviorBranchTabs;
-    (string Id, string Name)[] _behaviorTabEntries = Array.Empty<(string, string)>();
+    TabControl? _behaviorBranchTabs;
     string[] _behaviorRenderedPath = Array.Empty<string>();
     bool _behaviorTabSync;
     string _behaviorBranchNode = "", _behaviorBranchPort = "";
 
     void BuildBehaviors(StackPanel panel)
     {
-        _behaviorPanel = panel;
-        _behaviorHeader = new StackPanel();
-        _behaviorContent = new StackPanel();
-        panel.Children.Add(_behaviorHeader); panel.Children.Add(_behaviorContent);
-        _behaviorFlowTabs = null;
+        _behaviorContent = panel;
         RenderBehaviors();
     }
 
     void RenderBehaviors()
     {
-        if (_behaviorPanel == null || _behaviorHeader == null || _behaviorContent == null) return;
-        var cfg = _settings.Current.Gestures;
-        var graph = cfg.Graph;
+        if (_behaviorContent == null) return;
+        var graph = _settings.Current.Gestures.Graph;
         var flow = graph.Flow(_behaviorFlow) ?? graph.Flows.FirstOrDefault();
         _behaviorFlow = flow?.Id ?? "";
-        RefreshSettingsPageTitle();
-        var entries = graph.Flows.Select(entry => (entry.Id, cfg.FlowName(entry))).ToArray();
-        if (_behaviorFlowTabs == null || !_behaviorTabEntries.SequenceEqual(entries))
+        ClearPageEntrance(_behaviorContent);
+        _behaviorContent.Children.Clear(); _behaviorEditors.Clear();
+        ResetBehaviorDetails();
+        _behaviorDetailsHost = null;
+        if (flow == null) { BuildSharedBehaviorList(_behaviorContent); return; }
+        var body = new StackPanel();
+        BuildBehaviorTools(body, flow);
+        _orderHint = WorkflowNote("");
+        body.Children.Add(_orderHint);
+        if (_behaviorPath.Count == 0 && flow.Steps.FirstOrDefault() is { } first) _behaviorPath.Add(first);
+        _behaviorRootEditor = BehaviorChain(() => flow.Steps, list => flow.Steps = list, null);
+        body.Children.Add(_behaviorRootEditor.Root);
+        if (flow.Steps.Count == 0)
         {
-            _behaviorTabEntries = entries;
-            RenderBehaviorHeader();
+            var examples = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var choose = AboutButton(K.Behaviors.UseStarter);
+            choose.HorizontalAlignment = HorizontalAlignment.Left;
+            choose.Margin = new Thickness(2, 4, 0, 0);
+            choose.Tag = "behavior-example-open";
+            choose.Click += (_, _) =>
+            {
+                choose.Visibility = Visibility.Collapsed;
+                examples.Children.Add(BehaviorTemplates(flow));
+            };
+            body.Children.Add(choose);
+            body.Children.Add(examples);
         }
-        UpdateBehaviorTab(_behaviorFlowTabs!, graph.Flows.IndexOf(flow!));
-        RenderBehaviorTabContent(_behaviorContent, () => RenderBehaviorBody(flow));
+        BuildBehaviorFooter(body, flow);
+        _behaviorContent.Children.Add(AboutCard(body));
+        _behaviorDetailsHost = new StackPanel();
+        _behaviorContent.Children.Add(_behaviorDetailsHost);
+        RenderBehaviorDetails();
     }
 
     void RenderBehaviorTabContent(Panel host, Action render)
@@ -58,99 +74,44 @@ public sealed partial class SettingsWindow
             AnimatePageEntrance(host);
     }
 
-    void RenderBehaviorHeader()
-    {
-        if (_behaviorHeader == null) return;
-        var cfg = _settings.Current.Gestures;
-        var graph = cfg.Graph;
-        _behaviorHeader.Children.Clear();
-        var tabs = new DockPanel { Margin = new Thickness(0, 4, 0, 12), LastChildFill = true };
-        var add = BehaviorButton(Loc.T(K.Behaviors.Add), () =>
-        {
-            var entry = new BehaviorFlow();
-            _settings.Current.Gestures.Graph.Flows.Add(entry); _behaviorFlow = entry.Id; _behaviorPath.Clear();
-            CommitBehaviorGraph(); RenderBehaviors();
-        }, backing: Theme.WindowBgSolid);
-        add.BorderBrush = Theme.StrokeSoftBrush;
-        add.VerticalAlignment = VerticalAlignment.Top;
-        DockPanel.SetDock(add, Dock.Right); tabs.Children.Add(add);
-        var (rail, headerTabs) = BehaviorTabs(graph.Flows.Select(entry => (cfg.FlowName(entry), (Action)(() =>
-            {
-                if (_behaviorFlow == entry.Id) return;
-                _behaviorFlow = entry.Id; _behaviorPath.Clear(); RenderBehaviors();
-            }))), graph.Flows.FindIndex(entry => entry.Id == _behaviorFlow));
-        _behaviorFlowTabs = headerTabs;
-        rail.Margin = new Thickness(0, 0, 8, 0);
-        tabs.Children.Add(rail);
-        _behaviorHeader.Children.Add(tabs);
-    }
-
-    void RenderBehaviorBody(BehaviorFlow? flow)
-    {
-        if (_behaviorContent == null) return;
-        _behaviorContent.Children.Clear(); _behaviorEditors.Clear();
-        ResetBehaviorDetails();
-        var cfg = _settings.Current.Gestures;
-        var graph = cfg.Graph;
-        if (flow == null) { _behaviorDetailsHost = null; return; }
-        if (!graph.IsValid(flow.Id))
-            _behaviorContent.Children.Add(new TextBlock { Text = Loc.T(K.Behaviors.Invalid),
-                Foreground = new SolidColorBrush(Theme.Danger), TextWrapping = TextWrapping.Wrap,
-                FontSize = 13, Margin = new Thickness(2, 0, 2, 10) });
-        var body = new StackPanel();
-        var header = new DockPanel { Margin = new Thickness(2, 0, 2, 10), LastChildFill = true };
-        var right = new WrapPanel { MaxWidth = 230, VerticalAlignment = VerticalAlignment.Center };
-        var chainTitle = WorkflowHeading(Loc.T(K.Hotkeys.ChainTitle));
-        var nameHost = new ContentControl { Content = chainTitle, VerticalAlignment = VerticalAlignment.Center };
-        right.Children.Add(SettingsListAction("edit", K.Behaviors.Rename, () =>
-            nameHost.Content = RenameBox(cfg.FlowName(flow), text =>
-            {
-                flow.Name = text.Trim();
-                CommitBehaviorGraph();
-                RefreshSettingsPageTitle();
-                nameHost.Content = chainTitle;
-            }, () => nameHost.Content = chainTitle)));
-        right.Children.Add(BehaviorIcon("trash", K.Behaviors.Delete, () =>
-        {
-            graph.Flows.Remove(flow);
-            _behaviorPath.Clear(); _behaviorFlow = "";
-            CommitBehaviorGraph();
-            NavigateSettings(_settingsPages.ContainsKey(_flowReturnPage) ? _flowReturnPage : "behaviors", true);
-        }));
-        DockPanel.SetDock(right, Dock.Right); header.Children.Add(right);
-        header.Children.Add(nameHost); body.Children.Add(header);
-        var rootEditor = BehaviorChain(() => flow.Steps, list => flow.Steps = list, null);
-        _behaviorRootEditor = rootEditor;
-        body.Children.Add(rootEditor.Root);
-        _behaviorContent.Children.Add(AboutCard(body));
-        _behaviorDetailsHost = new StackPanel();
-        _behaviorContent.Children.Add(_behaviorDetailsHost);
-        if (_behaviorPath.Count == 0 && flow.Steps.FirstOrDefault() is { } first) _behaviorPath.Add(first);
-        rootEditor.Render();
-        RenderBehaviorDetails();
-    }
-
     ChainEditor BehaviorChain(Func<List<string>> get, Action<List<string>> set, BehaviorNode? owner)
     {
         var graph = _settings.Current.Gestures.Graph;
         var editor = new ChainEditor(() => get().ToArray(), _ => ActionCatalog(), values =>
         {
-            bool added = owner == null && values.Length > get().Count;
-            var steps = values.Select(id => graph.Node(id)?.Id ?? AddBehaviorNode(id).Id).ToList();
-            set(steps);
-            CommitBehaviorGraph();
-            RefreshSettingsPageTitle();
-            if (added)
+            var previous = get();
+            if (previous.SequenceEqual(values)) return;
+            bool added = values.Length > previous.Count;
+            bool emptyChange = owner == null && (values.Length == 0 || previous.Count == 0);
+            if (added && (values.Length > 2048 || graph.Nodes.Count + (values[^1] == GestureActions.Select ? 3 : 1) > BehaviorGraph.MaxNodes
+                || owner != null && _behaviorPath.Count + (values[^1] == GestureActions.Select ? 1 : 0) > 32))
             {
-                _behaviorPath.Clear();
-                _behaviorPath.Add(steps[^1]);
-                RenderBehaviorDetails();
+                _flowNotice?.Children.Add(WorkflowNote(Loc.T(K.Behaviors.TooLarge), true));
+                return;
             }
-            else if (_behaviorPath.Any(id => graph.Node(id) == null))
+            ChangeBehavior(() =>
             {
-                _behaviorPath.RemoveAll(id => graph.Node(id) == null);
+                var steps = values.Select(id => graph.Node(id)?.Id ?? AddBehaviorNode(id).Id).ToList();
+                set(steps);
+                if (owner == null)
+                {
+                    if (added || !_behaviorPath.Any() || !steps.Contains(_behaviorPath[0]))
+                    {
+                        _behaviorPath.Clear();
+                        if (steps.Count > 0) _behaviorPath.Add(added ? steps[^1] : steps[0]);
+                    }
+                }
+                else if (added && graph.Node(steps[^1])?.Action == GestureActions.CallBehavior)
+                    _behaviorPath.Add(steps[^1]);
+            });
+            if (emptyChange) RenderBehaviors();
+            else
+            {
                 RenderBehaviorDetails();
+                RefreshBranchLabels();
+                RefreshActionGuidance();
             }
+            if (added && values[^1] == GestureActions.CallBehavior) RevealActionSettings();
         }, id => GestureActions.LabelOf(graph.Node(id)?.Action), index =>
         {
             var list = get(); if (index < 0 || index >= list.Count) return;
@@ -163,10 +124,13 @@ public sealed partial class SettingsWindow
                 if (at >= 0) _behaviorPath.RemoveRange(at + 1, _behaviorPath.Count - at - 1);
             }
             _behaviorPath.Add(list[index]); RenderBehaviorDetails();
+            RevealActionSettings();
             foreach (var view in _behaviorEditors.ToArray()) view.Render();
-        }, id => _behaviorPath.Contains(id));
+        }, id => _behaviorPath.Contains(id), () => SuggestedActions(graph, get(), owner),
+            owner != null ? K.Behaviors.AddFollow : get().Count == 0 ? K.Behaviors.AddFirst : K.Behaviors.AddMain);
         _behaviorEditors.Add(editor);
-        editor.Root.ToolTip = get().Count == 0 ? Loc.T(K.Hotkeys.DefaultNothing) : Loc.T(K.Behaviors.Description);
+        editor.Root.Margin = new Thickness(0, owner == null && get().Count == 0 ? 12 : 0, 0, 0);
+        editor.Root.Tag = owner == null ? "behavior-root" : "behavior-steps:" + owner.Id;
         return editor;
     }
 
@@ -203,6 +167,7 @@ public sealed partial class SettingsWindow
         }
         if (_behaviorRenderedPath.SequenceEqual(_behaviorPath) && _behaviorBranchContent != null)
         {
+            RenderBehaviorBreadcrumbs(node);
             RenderBehaviorBranch(node); return;
         }
         int direction = _behaviorPath.Count < _behaviorRenderedPath.Length ? -1 : 1;
@@ -233,6 +198,8 @@ public sealed partial class SettingsWindow
 
     void ResetBehaviorDetails()
     {
+        _actionGuidance = null;
+        _modeOverrides = null;
         _behaviorDetails = null;
         _behaviorBreadcrumbs = null;
         _behaviorActionTitle = null;
@@ -249,37 +216,80 @@ public sealed partial class SettingsWindow
         if (_behaviorDetails.Children.Count > 2)
             _behaviorDetails.Children.RemoveRange(2, _behaviorDetails.Children.Count - 2);
         _behaviorEditors.RemoveAll(e => !ReferenceEquals(e, _behaviorRootEditor));
-        if (node.Action == GestureActions.Select)
-        {
-            _behaviorDetails.Children.Add(ToggleRow("capture", Loc.T(K.Behaviors.ShowSwitch),
-                Loc.T(K.Actions.ScopeSelectDesc), node.ShowModeSwitch, value =>
-                { node.ShowModeSwitch = value; CommitBehaviorGraph(); }));
-            _behaviorDetails.Children.Add(BehaviorModeRow(node));
-        }
+        if (new BehaviorEditing(_settings.Current.Gestures).SharedStep(node.Id))
+            _behaviorDetails.Children.Add(WorkflowNote(Loc.T(K.Behaviors.SharedAction)));
+        if (ActionPrerequisite(node) is { } warning) _behaviorDetails.Children.Add(WorkflowNote(warning, true));
+        var definition = GestureActions.All.FirstOrDefault(action => action.Name == node.Action);
+        if (definition.Name != null && node.Action != GestureActions.Select)
+            _behaviorDetails.Children.Add(WorkflowNote(definition.Description));
+        if (node.Action is GestureActions.SavePng or GestureActions.SaveResult && _settings.Current.AutoSaveCopy)
+            _behaviorDetails.Children.Add(WorkflowNote(Loc.T(K.Behaviors.AutoCopyWarning)));
         if (node.Action == GestureActions.CallBehavior)
-            _behaviorDetails.Children.Add(BehaviorEntryRow(node.TargetId, id => { node.TargetId = id; CommitBehaviorGraph(); }));
-        _behaviorDetails.Children.Add(BehaviorExposureSettings(node));
+        {
+            var blocked = new BehaviorEditing(_settings.Current.Gestures).CircularTargets(node);
+            _behaviorDetails.Children.Add(BehaviorEntryRow(node.TargetId, id => ChangeBehavior(() => node.TargetId = id), blocked));
+        }
         var ports = GestureActions.PortsOf(node.Action);
-        var events = WorkflowHeading(Loc.T(K.Behaviors.Events));
-        events.Margin = new Thickness(0, 14, 0, 5);
-        _behaviorDetails.Children.Add(events);
-        string selected = _behaviorPorts.TryGetValue(node.Id, out string? value) && ports.Contains(value) ? value : ports[0];
+        string selected = SelectedPort(node, ports);
         var (rail, tabs) = BehaviorTabs(ports.Select(port => (GestureActions.PortLabel(node.Action, port), (Action)(() =>
             { _behaviorPorts[node.Id] = port; RenderBehaviorDetails(); }))), Array.IndexOf(ports, selected));
         _behaviorBranchTabs = tabs;
-        rail.Margin = new Thickness(0, 4, 0, 8);
+        tabs.Tag = "behavior-ports";
+        rail.Margin = new Thickness(0, 6, 0, 4);
         _behaviorDetails.Children.Add(rail);
         _behaviorBranchContent = new StackPanel();
         _behaviorBranchNode = _behaviorBranchPort = "";
         _behaviorDetails.Children.Add(_behaviorBranchContent);
         RenderBehaviorBranch(node);
+        if (node.Action == GestureActions.Select)
+        {
+            _modeOverrides = WorkflowNote("");
+            _modeOverrides.Tag = "behavior-mode-overrides";
+            _behaviorDetails.Children.Add(_modeOverrides);
+            RefreshModeOverrides(node);
+            _behaviorDetails.Children.Add(ToggleRow("capture", Loc.T(K.Behaviors.ShowSwitch),
+                Loc.T(K.Triggers.ModeSwitchHint), node.ShowModeSwitch, value =>
+                {
+                    ChangeBehavior(() => node.ShowModeSwitch = value);
+                    RefreshPortHint(node);
+                }));
+            _behaviorDetails.Children.Add(BehaviorModeRow(node));
+        }
+        _behaviorDetails.Children.Add(BehaviorExposureSettings(node));
+    }
+
+    string SelectedPort(BehaviorNode node, string[] ports) =>
+        _behaviorPorts.TryGetValue(node.Id, out string? selected) && ports.Contains(selected) ? selected : DefaultPort(node);
+
+    void RefreshBranchLabels()
+    {
+        if (_behaviorBranchTabs == null || _settings.Current.Gestures.Graph.Node(_behaviorBranchNode) is not { } node) return;
+        string[] ports = GestureActions.PortsOf(node.Action);
+        for (int i = 0; i < ports.Length; i++)
+        {
+            var item = (TabItem)_behaviorBranchTabs.Items[i];
+            string label = GestureActions.PortLabel(node.Action, ports[i]);
+            int count = node.Branches.GetValueOrDefault(ports[i])?.Count ?? 0;
+            item.Header = count == 0 ? label : $"{label}  {count}";
+            item.Tag = ports[i];
+            item.ToolTip = PortHint(node, ports[i]);
+            System.Windows.Automation.AutomationProperties.SetName(item, label);
+        }
+    }
+
+    void RefreshPortHint(BehaviorNode node)
+    {
+        RefreshModeOverrides(node);
+        if (_behaviorBranchNode == node.Id && _behaviorBranchContent?.Children[0] is TextBlock note)
+            note.Text = PortHint(node, _behaviorBranchPort);
+        RefreshBranchLabels();
     }
 
     void RenderBehaviorBranch(BehaviorNode node)
     {
         if (_behaviorBranchContent == null || _behaviorBranchTabs == null) return;
         var ports = GestureActions.PortsOf(node.Action);
-        string selected = _behaviorPorts.TryGetValue(node.Id, out var value) && ports.Contains(value) ? value : ports[0];
+        string selected = SelectedPort(node, ports);
         int target = Array.IndexOf(ports, selected);
         UpdateBehaviorTab(_behaviorBranchTabs, target);
         if (_behaviorBranchNode == node.Id && _behaviorBranchPort == selected) return;
@@ -288,14 +298,22 @@ public sealed partial class SettingsWindow
         {
             _behaviorBranchContent.Children.Clear();
             _behaviorEditors.RemoveAll(e => !ReferenceEquals(e, _behaviorRootEditor));
-            if (!node.Branches.ContainsKey(selected)) node.Branches[selected] = new();
-            var chain = BehaviorChain(() => node.Branches[selected], list => node.Branches[selected] = list, node);
+            RefreshBranchLabels();
+            _behaviorBranchContent.Children.Add(WorkflowNote(PortHint(node, selected)));
+            var chain = BehaviorChain(() => node.Branches.GetValueOrDefault(selected) ?? new(),
+                list => node.Branches[selected] = list, node);
             _behaviorBranchContent.Children.Add(chain.Root);
+            _actionGuidance = new StackPanel();
+            _behaviorBranchContent.Children.Add(_actionGuidance);
+            RefreshActionGuidance();
             if (selected is BehaviorPorts.Cancel or BehaviorPorts.Failed)
                 _behaviorBranchContent.Children.Add(ToggleRow("chevron-right", Loc.T(K.Behaviors.Continue),
-                    Loc.T(K.Hotkeys.RunsInOrderDragToReorder), selected == BehaviorPorts.Failed ? node.ContinueOnFailure : node.ContinueOnCancel,
-                    enabled => { if (selected == BehaviorPorts.Failed) node.ContinueOnFailure = enabled; else node.ContinueOnCancel = enabled;
-                        CommitBehaviorGraph(); }));
+                    Loc.T(K.Behaviors.ContinueHint), selected == BehaviorPorts.Failed ? node.ContinueOnFailure : node.ContinueOnCancel,
+                    enabled => ChangeBehavior(() =>
+                    {
+                        if (selected == BehaviorPorts.Failed) node.ContinueOnFailure = enabled;
+                        else node.ContinueOnCancel = enabled;
+                    })));
         });
     }
 
@@ -313,21 +331,30 @@ public sealed partial class SettingsWindow
     {
         var cfg = _settings.Current.Gestures;
         cfg.Graph.Collect();
+        var retained = cfg.Graph.Nodes.Select(node => node.Id).ToHashSet();
+        foreach (var binding in cfg.Bindings)
+            foreach (string id in binding.Overrides.Keys.Where(id => !retained.Contains(id)).ToArray())
+                binding.Overrides.Remove(id);
         _settings.Mutate(s => s.Gestures = cfg);
         AppHost.Current.InstallHotkeys();
-        if (!cfg.Graph.IsValid()) NoticeToast.Show(Loc.T(K.Behaviors.Invalid));
     }
 
-    FrameworkElement BehaviorEntryRow(string selected, Action<string> save) =>
-        LabeledRow(Loc.T(K.Behaviors.Entry), BehaviorEntryPicker(selected, save), Loc.T(K.Behaviors.Description));
+    FrameworkElement BehaviorEntryRow(string selected, Action<string> save, HashSet<string>? blocked = null) =>
+        LabeledRow(Loc.T(K.Behaviors.Entry), BehaviorEntryPicker(selected, save, blocked), Loc.T(K.Triggers.TargetHint));
 
-    ComboBox BehaviorEntryPicker(string selected, Action<string> save)
+    ComboBox BehaviorEntryPicker(string selected, Action<string> save, HashSet<string>? blocked = null)
     {
         var cfg = _settings.Current.Gestures;
         var combo = Fluent.Ui(new ComboBox { MaxWidth = 260, HorizontalAlignment = HorizontalAlignment.Left });
         combo.Items.Add(new ComboBoxItem { Content = Loc.T(K.Behaviors.Empty), Tag = "" });
         foreach (var flow in cfg.Graph.Flows)
-            combo.Items.Add(new ComboBoxItem { Content = cfg.FlowName(flow), Tag = flow.Id });
+        {
+            bool cycle = blocked?.Contains(flow.Id) == true;
+            var item = new ComboBoxItem { Content = cfg.FlowName(flow), Tag = flow.Id, IsEnabled = !cycle,
+                ToolTip = cycle ? Loc.T(K.Behaviors.CallLoop) : SequenceSummary(cfg, flow) };
+            ToolTipService.SetShowOnDisabled(item, true);
+            combo.Items.Add(item);
+        }
         combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == selected) ?? combo.Items[0];
         combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is ComboBoxItem { Tag: string id }) save(id); };
         return combo;
@@ -336,7 +363,12 @@ public sealed partial class SettingsWindow
     FrameworkElement BehaviorModeRow(BehaviorNode node)
     {
         var combo = ModeCombo(node.RecordMode ? BehaviorPorts.Record : BehaviorPorts.Still, false, mode =>
-        { node.RecordMode = mode == BehaviorPorts.Record; CommitBehaviorGraph(); });
+        {
+            ChangeBehavior(() => node.RecordMode = mode == BehaviorPorts.Record);
+            _behaviorPorts[node.Id] = mode;
+            RenderBehaviorBranch(node);
+            RefreshPortHint(node);
+        });
         return LabeledRow(Loc.T(K.Behaviors.InitialMode), combo, Loc.T(K.Actions.ScopeSelectDesc));
     }
 

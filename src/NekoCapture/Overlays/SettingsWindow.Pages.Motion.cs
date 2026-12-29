@@ -133,7 +133,7 @@ public sealed partial class SettingsWindow
         _settingsScroller.ScrollToVerticalOffset(_settingsScroll.GetValueOrDefault(id));
         Dispatcher.BeginInvoke(() =>
         {
-            if (generation != _pageMotionGeneration || !IsLoaded) return;
+            if (generation != _pageMotionGeneration || !body.IsLoaded) return;
             _settingsScrollPending = false;
             afterLayout?.Invoke(body);
         }, DispatcherPriority.Loaded);

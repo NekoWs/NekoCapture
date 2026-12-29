@@ -14,7 +14,7 @@ namespace NekoCapture.Overlays;
 /// 右侧正文只讲这一步（几行短句，细节进悬停气泡），右下角 上一页/下一页 翻页。
 /// 标注工具目录的唯一数据源是 <see cref="ToolCatalog"/>，本页不另存一份，故不会与编辑器漂移。
 /// </summary>
-public sealed class HelpWindow : Window
+public sealed partial class HelpWindow : Window
 {
     static int _lastStep;   // 主题切换重建窗口时停留在原步骤；跨次打开也沿用（学到哪下次从哪继续）
 
@@ -28,12 +28,17 @@ public sealed class HelpWindow : Window
 
     /// <summary>
     /// 打开使用指南：已开则激活既有窗口——同屏至多一张指南，重复触发不叠窗。
-    /// 必须在 UI 线程调用；无边框 Topmost 窗，Show 后 Activate 会取前台焦点。
+    /// 在 UI 线程激活普通工具窗，便于切回设置对照操作。
     /// </summary>
     public static void ShowOrFocus()
     {
         foreach (Window w in Application.Current.Windows)
-            if (w is HelpWindow h) { h.Activate(); return; }
+            if (w is HelpWindow h)
+            {
+                if (h.WindowState == WindowState.Minimized) h.WindowState = WindowState.Normal;
+                h.Activate();
+                return;
+            }
         var w2 = new HelpWindow();
         w2.Build();
         w2.Show();
@@ -82,7 +87,7 @@ public sealed class HelpWindow : Window
         AllowsTransparency = true;
         Background = Brushes.Transparent;
         ShowInTaskbar = true;   // 用户主动打开的一扇窗：任务栏要有它，被别的窗盖住也切得回来
-        Topmost = true;
+        Topmost = false;
         Title = "NekoCapture Help";
         Width = 660;
         Height = 430;   // 固定高度：翻页时窗口不跳，正文超高在右栏内滚
@@ -352,154 +357,4 @@ public sealed class HelpWindow : Window
                 : "").ToList();
     }
     #endregion
-
-    #region 步骤内容（一步只讲一件事，细节进气泡）
-    void BuildSteps()
-    {
-        _steps = new()
-        {
-            ("\uE945", Loc.T(K.Help.QuickStart), p =>
-            {
-                KV(p, KeysFor(GestureActions.Select, GestureActions.SelectOnly), Loc.T(K.Help.SetTheCaptureRegionDrag), keys: true);
-                KV(p, KeysFor(GestureActions.GrabStill, GestureActions.GrabWindow, GestureActions.CaptureFrame), Loc.T(K.Help.CaptureTheShotLands), keys: true);
-                KV(p, Loc.T(K.Help.EditorOutputActions), Loc.T(K.Help.InTheEditorDoneCopies));
-                KV(p, EditorKeysFor("close"), Loc.T(K.Help.CloseEditor), keys: true);
-                KV(p, EditorKeysFor("help"), Loc.T(K.Help.ThisGuideIsAlwaysOne), keys: true);
-                Note(p, Loc.T(K.Help.EveryKeyIsADefault));
-            }),
-
-            ("\uE7A8", Loc.T(K.Help.ChooseTheRegion), p =>
-            {
-                KV(p, Loc.T(K.Help.DragABox), Loc.T(K.Help.AnyRectangleTheWheelResizes));
-                KV(p, Loc.T(K.Help.Hover), Loc.T(K.Help.SnapsToTheWholeWindow));
-                KV(p, "Enter / Esc", Loc.T(K.Help.ConfirmRegionCancel), keys: true);
-                KV(p, Loc.T(K.Help.ClearTheRegion), Loc.T(K.Help.InTheTrayMenuGoes));
-                Note(p, Loc.T(K.Help.SettingsCanKeepTheRegion));
-            }),
-
-            ("\uE7B5", Loc.T(K.Common.Capture), p =>
-            {
-                KV(p, Loc.T(K.Help.TriggerCaptures), Loc.T(K.Help.WithARegionItCaptures));
-                KV(p, Loc.T(K.Help.AfterCapture), Loc.T(K.Help.SetPerHotkeyFloatingCard));
-                KV(p, Loc.T(K.Help.FloatingCard), Loc.T(K.Help.ClickItToOpen));
-                KV(p, Loc.T(K.Help.Sound), Loc.T(K.Help.OffFlickYourOwnOgg));
-                Note(p, Loc.T(K.Help.AfterCaptureIsSetPer));
-            }),
-
-            ("\uE714", Loc.T(K.Common.Recording), p =>
-            {
-                KV(p, KeysFor(GestureActions.RecordToggle, GestureActions.RecordStart, GestureActions.RecordStop), Loc.T(K.Help.RecordStartStop), keys: true);
-                KV(p, Loc.T(K.Help.FrameRate), Loc.T(K.Help.ManualFollowMonitorRefreshRecords));
-                KV(p, Loc.T(K.Help.Format), Loc.T(K.Help.GifPlaysEverywhereMp4Webm));
-                KV(p, Loc.T(K.Help.AfterRecording), Loc.T(K.Help.OpensInTheEditor));
-                Note(p, Loc.T(K.Help.TheRecordingBorder));
-            }),
-
-            ("\uE70F", Loc.T(K.Common.Editor), p =>
-            {
-                KV(p, EditorKeysFor("play-toggle", "frame-prev", "frame-next"), Loc.T(K.Help.PlayAndPauseStep), keys: true);
-                KV(p, Loc.T(K.Help.EditorWheel), Loc.T(K.Help.ZoomToInspectPixels));
-                KV(p, Loc.T(K.Help.RecordingTimeline), Loc.T(K.Editor.TimelineHint));
-                KV(p, EditorKeysFor("trim-a", "trim-b"), Loc.T(K.Help.TrimTheHead), keys: true);
-                KV(p, Loc.T(K.Help.EditorOutputActions), Loc.T(K.Help.DoneCopiesTheClipCancel));
-                KV(p, EditorKeysFor("close"), Loc.T(K.Help.CloseEditor), keys: true);
-                KV(p, EditorKeysFor("save-frame", "save-recording"), Loc.T(K.Help.SaveTheCurrentFrameAs), keys: true);
-                Note(p, Loc.T(K.Help.FilmStripHint));
-            }),
-
-            ("\uE71C", Loc.T(K.Help.EditorDrawing), Tools),
-
-            ("\uE718", Loc.T(K.Common.Pin), p =>
-            {
-                KV(p, EditorKeysFor("pin-frame"), Loc.T(K.Help.PinsTheCurrentFrameFrom), keys: true);
-                KV(p, Loc.T(K.Help.Wheel), Loc.T(K.Help.ZoomThePinChangeOpacity));
-                KV(p, Loc.T(K.Help.Drag), Loc.T(K.Help.PinSnappingLinesThePin));
-                KV(p, Loc.T(K.Help.ArrowKeys), Loc.T(K.Help.NudgeThePinOnePixel));
-                KV(p, Loc.T(K.Help.EscRightClick), Loc.T(K.Help.CloseTheMenuSavesReads));
-                Note(p, Loc.T(K.Help.TheSnappingSwitchLives));
-            }),
-
-            ("\uE8C1", Loc.T(K.Common.RecognizeText), p =>
-            {
-                KV(p, EditorKeysFor("ocr"), Loc.T(K.Help.RecognizeTheCurrentFrameResults), keys: true);
-                KV(p, Loc.T(K.Help.RightClickAPin), Loc.T(K.Help.PinsCanBeRead));
-                Note(p, Loc.T(K.Help.UsesTheBuiltInWindows));
-            }),
-
-            ("\uE713", Loc.T(K.Help.MoreToTry), p =>
-            {
-                KV(p, Loc.T(K.Common.DelayedCapture), Loc.T(K.Help.CountsDownBeforeShootingSo));
-                KV(p, Loc.T(K.Common.ScrollingCapture), Loc.T(K.Help.StitchesALongPage));
-                KV(p, Loc.T(K.Help.DoubleClickTheCanvas), Loc.T(K.Help.JumpsBetweenActualAnd));
-                KV(p, Loc.T(K.Help.KeySettings), Loc.T(K.Help.GlobalHotkeysAndTheEditor));
-                KV(p, Loc.T(K.Help.TrayMenu), Loc.T(K.Help.PauseGesturesClearRegionSettings));
-                KV(p, Loc.T(K.Common.Appearance), Loc.T(K.Help.TheThemeFollowsTheSystem));
-                Note(p, Loc.T(K.Help.ThisPageIsOnly));
-            }),
-        };
-    }
-
-    /// <summary>「工具」这一页：绘图工具排成两张一行的卡片，图标 + 名字 + 键位。
-    /// 每个工具那句长说明进 tooltip：一列长句把这一页撑成一屏滚动，扫一眼反而抓不到重点。</summary>
-    /// <param name="p">这一页的正文面板。</param>
-    void Tools(StackPanel p)
-    {
-        var grid = new UniformGrid { Columns = 2 };
-        foreach (var t in ToolCatalog.Tools) grid.Children.Add(ToolCard(t));
-        p.Children.Add(grid);
-        p.Children.Add(new TextBlock
-        {
-            Text = Loc.F(K.Help.PressTheToolKeyAgain, EditorKeysFor("tool.X")),
-            FontSize = 11.5,
-            Foreground = Theme.TextDimBrush,
-            Margin = new Thickness(2, 8, 0, 0),
-            TextWrapping = TextWrapping.Wrap,
-        });
-    }
-
-    /// <summary>一张工具卡：图标、名字、绑到的键。悬停填色，长说明在 tooltip。</summary>
-    /// <param name="t">目录里的一条工具。</param>
-    /// <returns>卡片。</returns>
-    static Border ToolCard(ToolInfo t)
-    {
-        string key = EditorKeyParts("tool." + t.Key)[0];
-        var head = new StackPanel { Orientation = Orientation.Horizontal };
-        var icon = Fluent.Vector(t.Icon, 16, Theme.AccentBrush);
-        icon.Width = 24;
-        head.Children.Add(icon);
-        head.Children.Add(new TextBlock
-        {
-            Text = Loc.T(t.Tip),
-            FontSize = 12.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Theme.TextBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-        // 没绑键就只写名字：名字后面挂一个空位比什么都不写更乱
-        if (key.Length > 0)
-            head.Children.Add(new TextBlock
-            {
-                Text = key,
-                FontSize = 11,
-                Foreground = Theme.TextDimBrush,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 0, 0),
-            });
-        var card = new Border
-        {
-            Margin = new Thickness(2),
-            Padding = new Thickness(9, 7, 9, 7),
-            CornerRadius = new CornerRadius(6),
-            BorderBrush = Theme.StrokeSoftBrush,
-            BorderThickness = new Thickness(1),
-            Background = Brushes.Transparent,
-            Child = head,
-            ToolTip = Loc.T(t.Help),
-        };
-        Fluent.ChipHover(card);
-        return card;
-    }
-    #endregion
-
 }

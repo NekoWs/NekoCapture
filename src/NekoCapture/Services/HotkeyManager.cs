@@ -54,10 +54,6 @@ public sealed partial class HotkeyManager : IDisposable
     public static Func<uint, GestureCore.ModifierKeys, bool>? ArmedRecordKey
     { get => _armedRecordKey; set { _armedRecordKey = value; SessionsChanged(); } }
     readonly HashSet<uint> _armedRecordKeyUps = new();
-    /// <summary>暂停用户手势并放行其按键；已有捕获会话的确认与取消仍生效。
-    /// 由托盘切换，仅影响当前进程。</summary>
-    public static bool Paused { get => _paused; set { _paused = value; ResidentBridge.PublishPause(value); } }
-
     /// <value>钩子句柄非零即已装。<see cref="Paused"/> 只让钩子放行，不改本值——暂停态下钩子仍在。</value>
     public bool Installed => _hook != IntPtr.Zero;
 
@@ -169,7 +165,7 @@ public sealed partial class HotkeyManager : IDisposable
         // Paused 时不喂：用户暂停全局热键=要求不拦截任何键，手势层同样避让。
         // 返回值=是否吞键：命中带具体键的组合键即吞，纯修饰键组合与未命中不吞。
         bool gestureSwallow = false;
-        if (!Paused && KeySink != null) gestureSwallow = KeySink(vk, isDown, mods, info.time);
+        if (!GestureInputPaused && KeySink != null) gestureSwallow = KeySink(vk, isDown, mods, info.time);
 
         if (gestureSwallow) { Core.Trace.Log("gesture swallow"); return true; }
         return false;

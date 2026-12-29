@@ -148,6 +148,16 @@ static partial class Program
         replaced.Finish(() => edits++);
         Require(dismissed == 1 && edits == 0, "A queued command belonging to a replaced toast must be discarded.");
 
+        int directCopies = 0;
+        var (withoutKey, _) = CaptureToast.CreateCard(null, 430, "", new CaptureToast.Actions(() => { }),
+            () => edits++, () => directCopies++);
+        RenderIcons(withoutKey, 430, 180);
+        var direct = CaptureFeedbackChildren<Button>(withoutKey).Single(button =>
+            AutomationProperties.GetName(button) == Loc.T(K.Common.Copy));
+        InvokeClick(direct);
+        Require(directCopies == 1 && ((StackPanel)direct.Content).Children.Count == 1,
+            "Removing the shortcut must keep a clickable copy action without empty keycaps.");
+
         int read = 0;
         var fresh = new CaptureToast.Actions(() => dismissed++);
         var thumbnail = Services.BgraImage.ToSource(Services.BgraImage.Preview(OcrFixture(), 56, 44));

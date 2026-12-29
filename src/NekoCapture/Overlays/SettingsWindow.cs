@@ -72,7 +72,13 @@ public sealed partial class SettingsWindow : Window
         if (AppHost.Current.Controller?.UpdateReserved == true) return;
         var existing = Find();
         // 已经开着一扇窗：只把它激活，并按这次请求切到那一页（提权交接回来说的就是「系统」）
-        if (existing != null) { existing.Activate(); existing.GotoPage(page); return; }
+        if (existing != null)
+        {
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            existing.GotoPage(page);
+            return;
+        }
         var w = new SettingsWindow();
         w.Build(page);
         w.Show();
@@ -147,6 +153,7 @@ public sealed partial class SettingsWindow : Window
         {
             if (InCapturingBox(e.OriginalSource as DependencyObject)) return;
             if (SettingsCompositionOwnsKey(e)) return;
+            if (BehaviorHistoryKey(e)) { e.Handled = true; return; }
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             if (key == Key.Escape)
             {
@@ -162,7 +169,8 @@ public sealed partial class SettingsWindow : Window
                 if (!GoBackInSettings()) Fluent.CloseWithFade(this);
                 e.Handled = true;
             }
-            else if (key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)
+            else if (key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt
+                && !(e.OriginalSource is Border { Tag: string tag } && tag.StartsWith("behavior-step:", StringComparison.Ordinal)))
             {
                 e.Handled = GoBackInSettings();
             }

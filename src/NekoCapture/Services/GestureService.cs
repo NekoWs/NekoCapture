@@ -75,8 +75,19 @@ public sealed class GestureService : IDisposable
         if (ResidentBridge.IsWorker) return false;
         long tick = GestureClock.Expand(time, Environment.TickCount64);
         bool candidate;
-        lock (_engineGate) candidate = down ? _engine.OnKeyDown((int)vk, mods, tick) : _engine.OnKeyUp((int)vk, mods, tick);
+        lock (_engineGate)
+        {
+            if (HotkeyManager.GestureInputPaused) return false;
+            candidate = down ? _engine.OnKeyDown((int)vk, mods, tick) : _engine.OnKeyUp((int)vk, mods, tick);
+        }
         return _swallow && candidate;
+    }
+
+    /// <summary>暂停时取消尚未决出的长按与连击，恢复时从下一次按下开始匹配。</summary>
+    internal void ResetInput()
+    {
+        lock (_engineGate) _engine.ResetInput();
+        _syntheticEngine.ResetInput();
     }
 
     /// <summary>将测试输入送入独立手势状态，复用同一配置和动作执行器。</summary>
@@ -87,7 +98,7 @@ public sealed class GestureService : IDisposable
     /// <returns>测试输入是否匹配绑定。</returns>
     public bool FeedSyntheticKey(uint vk, bool down, GC.ModifierKeys mods, long time)
     {
-        if (Environment.GetEnvironmentVariable("NC_TEST_NO_FG") != "1") return false;
+        if (HotkeyManager.GestureInputPaused || Environment.GetEnvironmentVariable("NC_TEST_NO_FG") != "1") return false;
         return down ? _syntheticEngine.OnKeyDown((int)vk, mods, time) : _syntheticEngine.OnKeyUp((int)vk, mods, time);
     }
 
@@ -107,7 +118,7 @@ public sealed class GestureService : IDisposable
 
     IntPtr MouseProc(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode < 0) return Win32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        if (nCode < 0 || HotkeyManager.GestureInputPaused) return Win32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
         try
         {
             int msg = wParam.ToInt32();
@@ -144,7 +155,13 @@ public sealed class GestureService : IDisposable
     {
         if (_tick != null) return;
         _tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-        _tick.Tick += (_, _) => { long now = Environment.TickCount64; lock (_engineGate) _engine.Tick(now); _syntheticEngine.Tick(now); };
+        _tick.Tick += (_, _) =>
+        {
+            if (HotkeyManager.GestureInputPaused) return;
+            long now = Environment.TickCount64;
+            lock (_engineGate) _engine.Tick(now);
+            _syntheticEngine.Tick(now);
+        };
         _tick.Start();
     }
     void StopTick() { _tick?.Stop(); _tick = null; }

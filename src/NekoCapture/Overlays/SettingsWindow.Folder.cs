@@ -1,9 +1,13 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using NekoCapture.Core;
 using NekoCapture.Native;
+using NekoCapture.Services;
 
 namespace NekoCapture.Overlays;
 
@@ -14,13 +18,15 @@ public sealed partial class SettingsWindow
     /// 空着就跟随默认「图片\NekoCapture」；回车或走开落定，Esc 作废。</summary>
     FrameworkElement PathRow()
     {
+        var body = new StackPanel();
         var g = Row();
+        body.Children.Add(g);
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 图标按钮列
         g.Children.Add(SettingIcon("folder", Loc.T(K.Settings.SaveFolderAutoSavedCopies)));
 
         var box = Fluent.Ui(new TextBox
         {
-            FontSize = 12,
+            Tag = "settings-save-folder", FontSize = 12,
             Foreground = Theme.TextBrush,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -32,6 +38,8 @@ public sealed partial class SettingsWindow
         // 整窗关了输入法（避免拼音拦快捷键），但这是一个要打字的框：文件夹名可能是中文，
         // 只给这个框把输入法放回来——键位录入框不是文本控件，不受影响。
         InputMethod.SetIsInputMethodEnabled(box, true);
+        AutomationProperties.SetName(box, Loc.T(K.Settings.SaveFolderAutoSavedCopies));
+        AutomationProperties.SetHelpText(box, Loc.T(K.SettingsNavigation.FolderHelp));
         // 空路径不是「没设置」，是「跟随默认」：占位文字把默认位置直接写出来，不必点开才知道存到哪
         var hint = new TextBlock
         {
@@ -60,9 +68,22 @@ public sealed partial class SettingsWindow
         };
         Grid.SetColumn(field, 1);
         g.Children.Add(field);
-        var browse = Fluent.VectorButton("folder-open", Loc.T(K.Settings.Change), 30, 14);
+        var browse = Fluent.VectorButton("folder-open", Loc.T(K.SettingsNavigation.BrowseFolder), 30, 14);
         Grid.SetColumn(browse, 2);
         g.Children.Add(browse);
+        body.Children.Add(UiNote(Loc.T(K.SettingsNavigation.FolderHelp)));
+        var buttons = new WrapPanel { Margin = new Thickness(32, 8, 0, 6) };
+        var open = AboutButton(K.SettingsNavigation.OpenOutput);
+        open.Tag = "settings-open-folder";
+        var reset = AboutButton(K.SettingsNavigation.RestoreLocation);
+        reset.Tag = "settings-reset-folder";
+        reset.Margin = new Thickness(8, 0, 0, 0);
+        buttons.Children.Add(open);
+        buttons.Children.Add(reset);
+        body.Children.Add(buttons);
+        var problem = UiNote(Loc.T(K.SettingsNavigation.MissingFolder));
+        problem.Visibility = Visibility.Collapsed;
+        body.Children.Add(problem);
 
         void PaintHint() =>
             // 聚焦时收起：光标会压在提示文字上，两串字叠在一起谁都读不清
@@ -73,6 +94,9 @@ public sealed partial class SettingsWindow
             var p = _settings.Current.AutoSavePath;
             box.Text = string.IsNullOrWhiteSpace(p) ? "" : p;
             PaintHint();
+            reset.IsEnabled = box.Text.Length != 0;
+            open.ToolTip = box.Text.Length == 0 ? SaveService.DefaultFolder : box.Text;
+            problem.Visibility = Visibility.Collapsed;
         }
 
         void Commit()
@@ -98,6 +122,35 @@ public sealed partial class SettingsWindow
             if (e.Key == Key.Enter) { Commit(); box.SelectAll(); e.Handled = true; }
             // Esc 作废：把框里的字放回当前配置，设置一个字都不动
             else if (e.Key == Key.Escape) { Refresh(); e.Handled = true; }
+        };
+
+        reset.Click += (_, _) => { box.Clear(); Commit(); };
+        open.Click += async (_, _) =>
+        {
+            if (!open.IsEnabled) return;
+            open.IsEnabled = false;
+            string current = box.Text;
+            try
+            {
+                // 仅打开已有目录，不因查看位置创建文件夹，也不在界面线程等待断开的网络盘。
+                string? target = await Task.Run(() =>
+                {
+                    string path = current.Length == 0 ? SaveService.DefaultFolder : Path.GetFullPath(current);
+                    return Directory.Exists(path) ? path : null;
+                }).WaitAsync(TimeSpan.FromSeconds(2));
+                if (!IsActive || !open.IsVisible || box.Text != current) return;
+                if (target == null) { problem.Visibility = Visibility.Visible; return; }
+                var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+                    { UseShellExecute = false, ArgumentList = { target } };
+                using var process = Process.Start(start);
+                problem.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex) when (ex is IOException or ArgumentException or TimeoutException or UnauthorizedAccessException
+                or System.ComponentModel.Win32Exception or NotSupportedException or InvalidOperationException)
+            {
+                if (box.Text == current) problem.Visibility = Visibility.Visible;
+            }
+            finally { open.IsEnabled = true; }
         };
 
         browse.Click += async (_, _) =>
@@ -133,6 +186,6 @@ public sealed partial class SettingsWindow
             finally { browse.IsEnabled = true; }
         };
         Refresh();
-        return g;
+        return body;
     }
 }

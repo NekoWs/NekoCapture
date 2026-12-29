@@ -27,6 +27,9 @@ public static partial class SaveService
     /// <returns>保存是否成功。</returns>
     public static Task<bool> SavePngAsync(CapturedFrame frame) => BackgroundWork.Run(() => SavePng(frame));
 
+    /// <summary>默认保存位置。仅取得路径，不创建目录。</summary>
+    internal static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "NekoCapture");
+
     /// <summary>解析保存目录：设置指定路径优先（自动建目录），空或非法回退 图片\NekoCapture。</summary>
     /// <returns>绝对路径，目录已尽力创建。设置里的路径建不出来（非法字符 / 无写权限）时
     /// 直接回退默认目录——绝不因设置炸掉捕获；默认目录本身建不出来也照样返回，写盘失败由调用方吞掉。</returns>
@@ -38,7 +41,7 @@ public static partial class SaveService
             try { Directory.CreateDirectory(custom); return custom; }
             catch { /* 非法/不可写路径 → 回退默认，绝不因设置炸掉捕获 */ }
         }
-        var def = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "NekoCapture");
+        var def = DefaultFolder;
         try { Directory.CreateDirectory(def); } catch { }
         return def;
     }

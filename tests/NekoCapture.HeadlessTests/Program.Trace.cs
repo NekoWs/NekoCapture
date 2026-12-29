@@ -46,7 +46,13 @@ static partial class Program
             waiting.Mark("hdrSessionCreated");
             Require(SpinWait.SpinUntil(() =>
             {
-                try { return File.ReadAllText(path).Contains("result=waiting"); }
+                try
+                {
+                    // 观察后台输出时允许追加与轮转，避免测试自己挡住同一批计时记录。
+                    using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(file);
+                    return reader.ReadToEnd().Contains("result=waiting");
+                }
                 catch (IOException) { return false; }
             }, 5000), "Blocked capture produced no partial timing.");
             waiting.BeginShow();

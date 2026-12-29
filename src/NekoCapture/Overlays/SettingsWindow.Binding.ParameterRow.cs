@@ -45,8 +45,10 @@ public sealed partial class SettingsWindow
                     value => Write(value == BehaviorPorts.Record));
             else
             {
-                var entry = (Grid)BehaviorEntryRow(Read().GetString() ?? "", value => Write(value));
-                combo = entry.Children.OfType<ComboBox>().Single(); entry.Children.Remove(combo);
+                var cfg = _settings.Current.Gestures;
+                var effective = new GestureConfig { Graph = cfg.BindingGraph(binding) };
+                combo = BehaviorEntryPicker(Read().GetString() ?? "", value => Write(value),
+                    new BehaviorEditing(effective).CircularTargets(node));
             }
             combo.VerticalAlignment = VerticalAlignment.Center;
             field = LabeledRow(Loc.T(parameter.Label), combo, Loc.T(parameter.Hint));

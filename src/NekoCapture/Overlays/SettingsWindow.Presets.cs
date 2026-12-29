@@ -13,6 +13,7 @@ public sealed partial class SettingsWindow
     readonly Dictionary<string, Button> _presetCards = new();
     TextBlock? _customSchemeSummary;
     string _paintedPreset = "";
+    StackPanel? _presetWarning;
 
     FrameworkElement BuildBehaviorPresets()
     {
@@ -33,6 +34,8 @@ public sealed partial class SettingsWindow
             grid.Children.Add(card); _presetCards[id] = card;
         }
         body.Children.Add(grid);
+        _presetWarning = new StackPanel();
+        body.Children.Add(_presetWarning);
         body.Children.Add(new TextBlock { Text = Loc.T(K.Hotkeys.PresetHint), Foreground = Theme.TextDimBrush,
             FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, SettingsCardGap, 0, 0) });
         SyncBehaviorPresets();
@@ -79,16 +82,29 @@ public sealed partial class SettingsWindow
         AutomationProperties.SetName(button, Loc.T(BehaviorPresets.Label(id)));
         button.Resources["preset-hover"] = new SolidColorBrush(Theme.Hover);
         StyleSettingsCard(button, outerSpacing: false);
-        button.Click += (_, _) => ApplyBehaviorPreset(id);
+        button.Click += (_, _) =>
+        {
+            _presetWarning?.Children.Clear();
+            var cfg = _settings.Current.Gestures;
+            if (cfg.ActivePreset == id) return;
+            if (cfg.ActivePreset != BehaviorPresets.Custom || _presetWarning == null) { ApplyBehaviorPreset(id); return; }
+            var confirm = AboutButton(K.Behaviors.ChoosePreset);
+            confirm.Tag = "preset-confirm";
+            confirm.Click += (_, _) => { _presetWarning.Children.Clear(); ApplyBehaviorPreset(id); };
+            var cancel = AboutButton(K.Common.Cancel);
+            cancel.Margin = new Thickness(8, 0, 0, 0);
+            cancel.Click += (_, _) => _presetWarning.Children.Clear();
+            _presetWarning.Children.Add(WorkflowNote(Loc.F(K.Common.LabelWithContext, Loc.T(BehaviorPresets.Label(id)),
+                Loc.T(K.Behaviors.SwitchWarning))));
+            _presetWarning.Children.Add(new WrapPanel { Children = { confirm, cancel } });
+            _presetWarning.BringIntoView();
+        };
         return button;
     }
 
     FrameworkElement PresetFlowRow(string chord, string result)
     {
-        var grid = new Grid { Margin = new Thickness(0, 3, 0, 0) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var grid = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
         grid.Children.Add(Keycaps.Row(chord, new KeycapTheme { Face = Theme.RowBg, Text = Theme.Text,
             Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 9.5 }));
         _repaint.Add(() =>
@@ -99,10 +115,12 @@ public sealed partial class SettingsWindow
         });
         var arrow = Fluent.Vector("chevron-right", 9, Theme.TextDimBrush);
         arrow.Margin = new Thickness(4, 0, 4, 0);
-        Grid.SetColumn(arrow, 1); grid.Children.Add(arrow);
+        var summary = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        summary.Children.Add(arrow);
         var text = new TextBlock { Text = result, FontSize = 11, Foreground = Theme.TextBrush,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) };
-        Grid.SetColumn(text, 2); grid.Children.Add(text);
+        summary.Children.Add(text);
+        grid.Children.Add(summary);
         return grid;
     }
 
@@ -136,7 +154,8 @@ public sealed partial class SettingsWindow
         if (cfg.ActivePreset == id) return;
         _settings.Mutate(settings => settings.Gestures.SelectPreset(id));
         InvalidateSettingsBindings();
-        _behaviorFlow = ""; _behaviorPath.Clear();
+        _removedTrigger = null;
+        _behaviorFlow = ""; StartBehaviorEdit();
         AppHost.Current.InstallHotkeys();
         if (_hotList != null) TransitionPresetBindings(_hotList, RebuildHotkeys);
         RenderBehaviors();

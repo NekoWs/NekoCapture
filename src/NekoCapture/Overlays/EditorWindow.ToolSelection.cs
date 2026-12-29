@@ -24,6 +24,7 @@ public sealed partial class EditorWindow
         if (_toolSelection.Fill is not SolidColorBrush brush || brush.Color != fill)
             _toolSelection.Fill = new SolidColorBrush(fill);
         if (selected != null) selected.Foreground = new SolidColorBrush(Fluent.AccentTextOn(fill));
+        if (_highlightedTool != selected && selected?.IsLoaded == true) selected.BringIntoView();
         _highlightedTool = selected;
         PlaceToolSelection(animate: true);
     }

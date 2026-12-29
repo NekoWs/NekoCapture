@@ -260,8 +260,7 @@ public sealed class CaptureToast : Window
 
         var acts = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         acts.Children.Add(ActionChip(Loc.T(K.Editor.Annotate), "Enter", () => actions.Finish(onEdit)));
-        if (copyChord.Length > 0)
-            acts.Children.Add(ActionChip(Loc.T(K.Common.Copy), copyChord, () => actions.Finish(onCopy)));
+        acts.Children.Add(ActionChip(Loc.T(K.Common.Copy), copyChord, () => actions.Finish(onCopy)));
         acts.Children.Add(ActionChip(Loc.T(K.Common.Close), "Esc", () => actions.Finish()));
 
         var stack = new StackPanel { Margin = new Thickness(10, 9, 10, 9) };
@@ -334,9 +333,9 @@ public sealed class CaptureToast : Window
             FontSize = 12.5,
             Foreground = Theme.TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
+            Margin = new Thickness(0, 0, keys.Length == 0 ? 0 : 6, 0),
         });
-        row.Children.Add(Keycaps.ChordRow(keys, Fluent.KeycapTheme(11), KeySeparators));
+        if (keys.Length != 0) row.Children.Add(Keycaps.ChordRow(keys, Fluent.KeycapTheme(11), KeySeparators));
         var chip = Fluent.Ui(new Button
         {
             Padding = new Thickness(10, 4, 10, 4),

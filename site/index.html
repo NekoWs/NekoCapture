@@ -54,7 +54,7 @@
   </div>
 </section>
 <section class="workflow-section" id="workflows"><div class="container">
-  <div class="section-heading"><p class="eyebrow">你的快捷键，你的工作方式</p><h2>从一个入口，<br>走自己的流程。</h2><p>直接应用预设，也可以继续修改。快捷键连接行为入口，选区上的截图与录制按钮，决定接下来走哪个分支。</p></div>
+  <div class="section-heading"><p class="eyebrow">你的快捷键，你的工作方式</p><h2>从一个入口，<br>走自己的流程。</h2><p>先选一个常用流程，比如「选区截图并复制」，再关联快捷键。也可以打开现有的「捕获」行为，为截图和录制分别设置后续动作。</p></div>
   <div class="workflow-layout" data-tabs>
     <div role="tablist" aria-label="快捷键预设" class="preset-tabs" aria-orientation="vertical">
       <button type="button" role="tab" id="preset-tab-0" aria-controls="preset-0" aria-selected="true" class="preset is-active"><strong>双快捷键</strong><span>截图和录制，各有一个入口。</span></button>
@@ -92,8 +92,8 @@
       <button type="button" role="tab" id="screen-tab-3" aria-controls="screen-3" aria-selected="false" tabindex="-1" class="screen-tab">桌面贴图</button>
     </div>
     <div class="gallery-panels">
-      <figure id="screen-0" role="tabpanel" aria-labelledby="screen-tab-0" class="screen-panel is-active"><div class="screen-image"><img src="assets/shots/gesture.png" alt="行为设置页，包含选区和截图、录制、取消选区与失败分支" width="950" height="825" loading="lazy" decoding="async"></div><figcaption>拖动动作卡片排序，为截图、录制、取消和失败分别配置动作。</figcaption></figure>
-      <figure id="screen-1" role="tabpanel" aria-labelledby="screen-tab-1" class="screen-panel" hidden><div class="screen-image"><img src="assets/shots/settings.png" alt="快捷键设置页，展示预设卡片和按键配置" width="950" height="825" loading="lazy" decoding="async"></div><figcaption>内置三种预设与自定义方案，按键和手势各自设置。</figcaption></figure>
+      <figure id="screen-0" role="tabpanel" aria-labelledby="screen-tab-0" class="screen-panel is-active"><div class="screen-image"><img src="assets/shots/gesture.png" alt="行为设置页，包含选区和截图、录制、取消选区与失败分支" width="950" height="825" loading="lazy" decoding="async"></div><figcaption>在「截图」下点「添加复制」就能自动复制。点「查看完整流程」可以跳到录制停止或编辑器输出后的步骤。</figcaption></figure>
+      <figure id="screen-1" role="tabpanel" aria-labelledby="screen-tab-1" class="screen-panel" hidden><div class="screen-image"><img src="assets/shots/settings.png" alt="触发设置页，展示按键和对应的执行步骤" width="950" height="825" loading="lazy" decoding="async"></div><figcaption>每个快捷键都能预览执行结果。想单独调整其中一个，可以为它创建独立副本。</figcaption></figure>
       <figure id="screen-2" role="tabpanel" aria-labelledby="screen-tab-2" class="screen-panel" hidden><div class="screen-image"><img src="assets/shots/editor.png" alt="NekoCapture 标注与录制编辑器" width="1250" height="900" loading="lazy" decoding="async"></div><figcaption>绘制工具与录制时间轴，在同一个编辑器里。</figcaption></figure>
       <figure id="screen-3" role="tabpanel" aria-labelledby="screen-tab-3" class="screen-panel" hidden><div class="screen-image"><img src="assets/shots/pin.png" alt="固定在桌面上的参考贴图" width="1143" height="553" loading="lazy" decoding="async"></div><figcaption>让参考图留在桌面上，随时缩放和查看。</figcaption></figure>
     </div>
@@ -106,9 +106,10 @@
 </div></section>
 <section class="section container faq-section" id="faq"><h2>开始前，你可能想问</h2><div class="faq-list">
   <details><summary>支持哪些系统？<span aria-hidden="true">+</span></summary><p>支持 Windows 10 2004 及以上和 Windows 11，适用于 x64。主程序需要 .NET 8 或更新的 Desktop Runtime，安装器会检测并按需下载。</p></details>
-  <details><summary>MP4 与 WebM 需要额外组件吗？<span aria-hidden="true">+</span></summary><p>截图和 GIF 导出无需额外组件。在「设置 → 录制 → 导出」选择 MP4 或 WebM 后，软件会提示下载缺少的组件，并显示进度。</p></details>
+  <details><summary>MP4 与 WebM 需要额外组件吗？<span aria-hidden="true">+</span></summary><p>截图和 GIF 导出无需额外组件。在「设置 → 录制 → 格式与导出」选择 MP4 或 WebM 后，软件会提示下载缺少的组件，并显示进度。</p></details>
+  <details><summary>截图和录制会留在电脑上吗？<span aria-hidden="true">+</span></summary><p>默认在本机保留最近 20 张截图和 10 段录制的原件。按 Ctrl+Alt+Shift+H 可以查看或移除记录。要更改数量或停止保留，在设置中搜索「截图历史」或「录制历史」。关闭后，已有记录仍会保留。</p></details>
   <details><summary>截图和文字识别需要联网吗？<span aria-hidden="true">+</span></summary><p>捕获、编辑和文字识别在本机执行。检查更新、下载视频组件或首次下载 PaddleOCR 模型时需要联网。</p></details>
-  <details><summary>可以重新配置快捷键和后续动作吗？<span aria-hidden="true">+</span></summary><p>可以。快捷键负责连接行为入口，截图、录制、停止、取消和失败等事件都能配置后续动作，预设修改后自动保存到自定义方案。</p></details>
+  <details><summary>可以重新配置快捷键和后续动作吗？<span aria-hidden="true">+</span></summary><p>可以。在设置中搜索「截图后自动复制」，直接修改当前快捷键的动作。也可以到「触发与行为 → 行为」选择模板或编辑现有行为。拖动步骤改变顺序，用 Ctrl+Z 撤销当前行为页内的修改。</p></details>
 </div></section>
 <section class="download-section" id="download"><div class="container download-inner"><div><p class="eyebrow">NEKOCAPTURE FOR WINDOWS</p><h2>下一张截图，<br>顺手一点。</h2><p>从一个快捷键开始，把屏幕上的内容，变成你需要的样子。</p></div><div class="download-actions"><a class="button button-primary download-link" href="https://github.com/NekoWs/NekoCapture/releases/latest">下载 Windows 版</a><p class="release-status" aria-live="polite" data-prefix="最新版本" data-suffix="Windows x64 安装包">Windows 10 / 11 · x64</p><p class="download-note">免费开源 · GPL-3.0</p><a class="text-link source-link" href="https://github.com/NekoWs/NekoCapture">查看源代码</a></div></div></section>
 </main>

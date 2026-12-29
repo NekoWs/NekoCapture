@@ -106,6 +106,9 @@ public partial class App : Application
             e.Handled = true; // 单点异常不拖垮整个应用
         };
 
+        bool startPaused = !Services.ResidentBridge.IsWorker &&
+            e.Args.Any(a => string.Equals(a, "--pause-toggle", StringComparison.OrdinalIgnoreCase));
+        if (startPaused) Services.HotkeyManager.Paused = true;
         try { Services.AppHost.Current.Startup(); }
         catch (Exception error) when (error is System.IO.InvalidDataException or System.Text.Json.JsonException
             or System.IO.IOException or UnauthorizedAccessException)
@@ -154,7 +157,7 @@ public partial class App : Application
                 var st = Services.AppHost.Current.Settings;
                 bool firstRun = !st.Current.FirstRunHintShown;
                 if (firstRun) st.Mutate(s => s.FirstRunHintShown = true);
-                Overlays.WelcomeToast.Show(st.Current.Gestures.CaptureKeyText(), st.Current.Gestures.RecordKeyText());
+                Overlays.WelcomeToast.Show(st.Current.Gestures.CaptureKeyText(), st.Current.Gestures.RecordKeyText(), firstRun);
             }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
         // 调试/常驻入口：NekoCapture.exe --settings | --help | --edit-last
@@ -188,9 +191,9 @@ public partial class App : Application
         if (e.Args.Any(a => string.Equals(a, "--pin-clip", StringComparison.OrdinalIgnoreCase)))
             _ = Dispatcher.BeginInvoke(new Action(async () => { await Services.AppHost.Current.Controller.PinFromClipboardAsync(); }),
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        // 切换「暂停全局热键」（托盘同一入口；也便于用户用 Windows 快捷方式/脚本绑一个暂停热键）
-        if (e.Args.Any(a => string.Equals(a, "--pause-toggle", StringComparison.OrdinalIgnoreCase)))
-            _ = Dispatcher.BeginInvoke(() => Services.AppHost.Current.Tray.TogglePause(),
+        // 首次启动在安装热键前已进入暂停状态，这里只显示反馈。
+        if (startPaused)
+            _ = Dispatcher.BeginInvoke(() => Services.AppHost.Current.Tray.Notify(Core.Loc.T(Core.K.Tray.PausedCaptureHotkeysAreReleased)),
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         // 对当前范围 OCR（手势「识别文字」同一入口，也便于脚本/e2e 调用）
         if (e.Args.Any(a => string.Equals(a, "--ocr", StringComparison.OrdinalIgnoreCase)))
@@ -484,7 +487,7 @@ public partial class App : Application
         // 只在测试专用开关下受理：用户环境永不置位 NC_TEST_NO_FG，发行出去的进程不接受任何合成键。
         if (Environment.GetEnvironmentVariable("NC_TEST_NO_FG") != "1") { Core.Trace.Log("sink→synthetic refused"); return; }
         var gestures = Services.AppHost.Current.Gestures;
-        if (gestures == null || Services.HotkeyManager.Paused) return;
+        if (gestures == null || Services.HotkeyManager.GestureInputPaused) return;
         uint vk = (uint)(w.ToInt64() & 0xFF);
         var mods = (GestureCore.ModifierKeys)((w.ToInt64() >> 8) & 0xF);
         int holdMs = Math.Max(0, (int)l.ToInt64());

@@ -23,6 +23,8 @@ public sealed partial class SettingsWindow
             {
                 content.Children.Clear();
                 if (!expanded) return;
+                content.Children.Add(WorkflowNote(Loc.T(K.Triggers.ParametersHint)));
+                content.Children.Add(WorkflowNote(Loc.T(K.Behaviors.ResetWarning)));
                 var cfg = _settings.Current.Gestures;
                 var exposed = BehaviorParameters.Exposed(node, cfg.Bindings).Select(parameter => parameter.Id).ToHashSet();
                 foreach (var parameter in parameters)
@@ -30,7 +32,11 @@ public sealed partial class SettingsWindow
                     var check = Fluent.Ui(new CheckBox { Content = Loc.T(parameter.Label), IsChecked = exposed.Contains(parameter.Id),
                         ToolTip = Loc.T(parameter.Hint), Foreground = Theme.TextBrush, FontSize = 13,
                         MinHeight = 36, Margin = new Thickness(0, 3, 0, 3), Tag = "settings-action-expose:" + parameter.Id });
-                    void Save(bool enabled) { BehaviorParameters.SetExposure(cfg, node, parameter.Id, enabled); CommitBehaviorGraph(); }
+                    void Save(bool enabled)
+                    {
+                        ChangeBehavior(() => BehaviorParameters.SetExposure(cfg, node, parameter.Id, enabled));
+                        RefreshModeOverrides(node);
+                    }
                     check.Checked += (_, _) => Save(true); check.Unchecked += (_, _) => Save(false);
                     content.Children.Add(check);
                 }

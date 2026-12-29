@@ -70,6 +70,22 @@ internal sealed partial class CaptureHistory
         Publish(_entries);
     });
 
+    /// <summary>串行移除已确认的单条历史。等待期间即使列表顺序变化，也不改动其他条目。</summary>
+    /// <param name="selected">确认时选中的原始条目。</param>
+    /// <returns>该条目的目录记录已移除时为真。</returns>
+    internal async Task<bool> RemoveAsync(Entry selected)
+    {
+        bool removed = false;
+        await Enqueue(() =>
+        {
+            if (!Array.Exists(_entries, entry => ReferenceEquals(entry, selected)) || !Remove(selected)) return;
+            Volatile.Write(ref _entries, _entries.Where(entry => !ReferenceEquals(entry, selected)).ToArray());
+            removed = true;
+            Changed?.Invoke();
+        }).ConfigureAwait(false);
+        return removed;
+    }
+
     /// <summary>以可直接导出的透明 PNG 保存截图。</summary>
     /// <param name="frame">调用期间和排队期间只读的捕获像素。</param>
     /// <param name="alpha">复制时是否提供透明 PNG。</param>

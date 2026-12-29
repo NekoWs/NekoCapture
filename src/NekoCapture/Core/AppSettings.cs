@@ -29,12 +29,12 @@ public sealed class AppSettings
     /// <summary>每类捕获的最多保留数量。</summary>
     public const int CaptureHistoryMaxLimit = 100;
 
-    /// <summary>是否将新的截图写入捕获档案。</summary>
-    public bool ScreenshotHistoryEnabled { get; set; }
+    /// <summary>是否将新截图保留在本机历史中。未指定时开启。</summary>
+    public bool ScreenshotHistoryEnabled { get; set; } = true;
     /// <summary>最多保留的截图数量。</summary>
     public int ScreenshotHistoryLimit { get; set; } = 20;
-    /// <summary>是否将新的录制写入捕获档案。</summary>
-    public bool RecordingHistoryEnabled { get; set; }
+    /// <summary>是否将新录制保留在本机历史中。未指定时开启。</summary>
+    public bool RecordingHistoryEnabled { get; set; } = true;
     /// <summary>最多保留的录制数量。</summary>
     public int RecordingHistoryLimit { get; set; } = 10;
 

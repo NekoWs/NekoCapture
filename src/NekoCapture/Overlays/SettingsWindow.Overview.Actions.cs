@@ -37,7 +37,7 @@ public sealed partial class SettingsWindow
                 Margin = new Thickness(suffix.Length > 0 ? 8 : 0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(hint, 1); row.Children.Add(hint);
             var rename = SettingsListAction("edit", renameLabel ?? K.Hotkeys.RenameThisHotkey, () =>
-                host.Content = RenameBox(read(), value => { save(value.Trim()); ShowName(); }, ShowName));
+                host.Content = RenameBox(read(), value => { save(value.Trim()); ShowName(); }, ShowName, renameLabel));
             rename.Margin = new Thickness(4, 0, 0, 0);
             Grid.SetColumn(rename, 2); row.Children.Add(rename); host.Content = row;
         }
@@ -83,9 +83,10 @@ public sealed partial class SettingsWindow
     {
         var cfg = _settings.Current.Gestures;
         var flow = cfg.Graph.Flow(binding.EntryId);
-        string summary = flow == null ? Loc.T(K.Behaviors.Empty) : Loc.F(K.Hotkeys.ConnectedBehavior, cfg.FlowName(flow));
+        string summary = flow == null ? Loc.T(K.Behaviors.Empty) : SequenceSummary(cfg, flow, binding);
         var entry = SettingsEntry(HotkeyDisplayName(binding), "", "keyboard", () => OpenSettingsBinding(binding));
         entry.Tag = "settings-overview";
+        AutomationProperties.SetAutomationId(entry, "trigger:" + binding.Id);
         var label = (StackPanel)((Grid)entry.Content).Children[1]; label.Children.RemoveAt(0);
         var name = SettingsOverviewName(() => HotkeyDisplayName(binding), value =>
         {
@@ -100,8 +101,11 @@ public sealed partial class SettingsWindow
         workflow.Margin = new Thickness(0, 0, 7, 0);
         target.Children.Add(workflow);
         target.Children.Add(new TextBlock { Text = summary, Foreground = Theme.TextBrush, FontSize = 13,
-            TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = summary, VerticalAlignment = VerticalAlignment.Center });
+            TextWrapping = TextWrapping.Wrap, ToolTip = summary, VerticalAlignment = VerticalAlignment.Center });
         label.Children.Add(target);
+        var status = WorkflowNote("", true);
+        status.Margin = new Thickness(0, 4, 0, 0);
+        label.Children.Add(status);
         var actions = SettingsOverviewActions(entry);
         void PaintEnabled() => label.Opacity = binding.Enabled ? 1 : 0.60;
         var delete = SettingsListAction("trash", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding));
@@ -121,7 +125,9 @@ public sealed partial class SettingsWindow
         var stroke = new SolidColorBrush(Theme.StrokeSoft); entry.BorderBrush = stroke;
         void PaintConflict()
         {
-            bool conflict = _settings.Current.Gestures.ConflictIds().Contains(binding.Id);
+            status.Text = BindingStatus(binding);
+            status.Visibility = status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            bool conflict = _triggerConflicts.ContainsKey(binding.Id);
             entry.ToolTip = conflict ? Loc.T(K.Hotkeys.AnotherHotkeyAlreadyUsesThis) : null;
             stroke.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(conflict ? Theme.Danger : Theme.StrokeSoft,
                 TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
@@ -130,49 +136,35 @@ public sealed partial class SettingsWindow
         return entry;
     }
 
-    private Button BuildBehaviorOverviewEntry(BehaviorFlow flow)
+    private Button BuildBehaviorOverviewEntry(BehaviorFlow flow, BehaviorEditing index)
     {
         var cfg = _settings.Current.Gestures;
-        string[] steps = flow.Steps.Select(id => cfg.Graph.Node(id)).OfType<BehaviorNode>()
-            .Select(node => GestureActions.LabelOf(node.Action)).ToArray();
         var entry = SettingsEntry(cfg.FlowName(flow), "", "workflow", () => OpenSettingsFlow(flow.Id));
         entry.Tag = "settings-overview";
-        var label = (StackPanel)((Grid)entry.Content).Children[1]; label.Children.RemoveAt(0);
-        label.Children.Insert(0, SettingsOverviewName(() => cfg.FlowName(flow), value =>
+        AutomationProperties.SetAutomationId(entry, "behavior:" + flow.Id);
+        var label = (StackPanel)((Grid)entry.Content).Children[1];
+        label.Children.RemoveAt(0);
+        label.Children.Add(SettingsOverviewName(() => cfg.FlowName(flow), value =>
         {
-            flow.Name = value; CommitBehaviorGraph(); RebuildHotkeys();
+            flow.Name = value; CommitBehaviorGraph();
             AutomationProperties.SetName(entry, cfg.FlowName(flow));
         }, renameLabel: K.Behaviors.Rename));
-        var sequence = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
-        for (int i = 0; i < steps.Length; i++)
-        {
-            var step = OverviewStep(steps[i]);
-            if (i == 0)
-            {
-                sequence.Children.Add(step);
-                continue;
-            }
-            var arrow = Fluent.Vector("chevron-right", 11, Theme.TextBrush);
-            arrow.Margin = new Thickness(6, 0, 6, 0);
-            sequence.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { arrow, step } });
-        }
-        if (steps.Length == 0) sequence.Children.Add(OverviewStep(Loc.T(K.Behaviors.NoActions)));
-        label.Children.Add(sequence);
+        var summary = WorkflowNote(SequenceSummary(cfg, flow));
+        summary.Foreground = Theme.TextBrush;
+        label.Children.Add(summary);
+        string usage = BehaviorUseLabel(index, flow);
+        var users = WorkflowNote(usage);
+        users.TextWrapping = TextWrapping.NoWrap;
+        users.TextTrimming = TextTrimming.CharacterEllipsis;
+        users.ToolTip = usage;
+        users.Margin = new Thickness(0, 2, 0, 0);
+        label.Children.Add(users);
+        if (!cfg.Graph.IsValid(flow.Id)) label.Children.Add(WorkflowNote(Loc.T(K.Behaviors.Invalid), true));
         var actions = SettingsOverviewActions(entry);
-        var delete = SettingsListAction("trash", K.Behaviors.Delete, () =>
-        {
-            cfg.Graph.Flows.Remove(flow); _behaviorPath.Clear(); _behaviorFlow = "";
-            CommitBehaviorGraph(); RebuildHotkeys(); RenderBehaviors();
-            RemoveSettingsListRow(entry);
-        });
-        delete.Tag = "settings-behavior-delete:" + flow.Id; actions.Children.Add(delete);
+        var copy = SettingsListAction("copy", K.Behaviors.Duplicate, () => DuplicateBehavior(flow));
+        copy.Tag = "settings-behavior-copy:" + flow.Id;
+        actions.Children.Add(copy);
         actions.Children.Add(OverviewEditCue());
         return entry;
     }
-
-    private static TextBlock OverviewStep(string text) => new()
-    {
-        Text = text, Foreground = Theme.TextBrush, FontSize = 13,
-        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 180,
-    };
 }

@@ -31,18 +31,24 @@ public static partial class K
             "tray.noRegionDoubleClick",
             "未保存选区",
             "No saved region");
-        public static readonly Str PausedCaptureHotkeysAreReleased = new(
-            "tray.pausedCaptureHotkeysAreReleased",
-            "已暂停：截图热键暂时让位给其他软件，回到这里可恢复",
-            "Paused: capture hotkeys are released to other apps. Come back here to resume.");
+        /// <summary>主动暂停全局快捷键的反馈。</summary>
+        public static readonly Str PausedCaptureHotkeysAreReleased = new("tray.pausedCaptureHotkeysAreReleased", "快捷键已暂停，可在设置窗口或托盘右键菜单中恢复。", "Shortcuts paused. Resume them in Settings or the tray menu.");
+        /// <summary>托盘暂停入口。</summary>
+        internal static readonly Str PauseKeys = new("tray.pauseKeys", "暂停全局快捷键", "Pause global shortcuts");
+        /// <summary>托盘恢复入口。</summary>
+        internal static readonly Str ResumeKeys = new("tray.resumeKeys", "恢复全局快捷键", "Resume global shortcuts");
+        /// <summary>设置窗口的运行状态。</summary>
+        internal static readonly Str PauseStatus = new("tray.pauseStatus", "全局快捷键已暂停", "Global shortcuts paused");
+        /// <summary>设置窗口的全局快捷键恢复操作。</summary>
+        internal static readonly Str Resume = new("tray.resume", "立即恢复", "Resume");
         public static readonly Str PinFromClipboard = new("tray.pinFromClipboard", "从剪贴板贴图", "Pin From Clipboard");
         public static readonly Str RegionFps = new(
             "tray.regionFps",
             "范围 {0}×{1} · {2}fps",
             "Region {0}×{1} · {2} fps");
-        public static readonly Str ResumedCaptureHotkeysAreActive = new(
-            "tray.resumedCaptureHotkeysAreActive",
-            "已恢复：截图热键重新生效",
-            "Resumed: capture hotkeys are active again");
+        /// <summary>主动恢复全局快捷键的反馈。</summary>
+        public static readonly Str ResumedCaptureHotkeysAreActive = new("tray.resumedCaptureHotkeysAreActive", "已恢复全局快捷键", "Global shortcuts resumed");
+        /// <summary>托盘菜单编辑提示。</summary>
+        internal static readonly Str EditHint = new("tray.editHint", "拖动菜单项调整顺序。点击右箭头可编辑动作、开关和单独设置。", "Drag items to reorder. Use the arrow to edit actions, enable an item or customize its settings.");
     }
 }

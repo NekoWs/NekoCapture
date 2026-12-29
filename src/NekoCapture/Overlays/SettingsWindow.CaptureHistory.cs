@@ -55,6 +55,7 @@ public sealed partial class SettingsWindow
         Grid.SetColumn(combo, 2);
         row.Children.Add(combo);
         page.Children.Add(row);
+        page.Children.Add(UiNote(hint));
         Cardify(page);
 
         var openHistory = AboutButton(K.Actions.OpenHistoryLabel);

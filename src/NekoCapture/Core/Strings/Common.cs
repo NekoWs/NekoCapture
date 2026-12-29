@@ -9,6 +9,8 @@ public static partial class K
     /// <summary>两个界面以上共用的文案的文案。</summary>
     public static partial class Common
     {
+        /// <summary>录像的剪贴板格式。</summary>
+        internal static readonly Str CopyRecording = new("history.copyRecording", "复制为 GIF", "Copy as GIF");
         public static readonly Str Copy = new("pin.copy", "复制", "Copy");
         public static readonly Str Save = new("editor.saveOutput", "保存", "Save");
         /// <summary>使用新文件名保存产物。</summary>

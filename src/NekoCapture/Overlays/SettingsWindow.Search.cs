@@ -12,10 +12,10 @@ namespace NekoCapture.Overlays;
 public sealed partial class SettingsWindow
 {
     private sealed record SettingsSearchItem(string Page, Str Title, string SearchTitle, string[] Aliases,
-        string Location, string SearchLocation);
+        string Location, string SearchLocation, string? ItemId = null, string? Display = null);
     private readonly List<SettingsSearchItem> _settingsSearchIndex = new();
     private bool _settingsSearchSync;
-    private bool? _settingsSearchPaused;
+    private IDisposable? _settingsSearchPause;
     private string? _settingsSearchReturn;
     private string _settingsSearchResultSignature = "";
     private bool SettingsSearchActive => !string.IsNullOrWhiteSpace(_settingsSearchBox?.Text);
@@ -27,7 +27,7 @@ public sealed partial class SettingsWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var icon = Fluent.Vector("search", 14, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, 8, 0);
         icon.VerticalAlignment = VerticalAlignment.Center; grid.Children.Add(icon);
-        var field = new Grid(); Grid.SetColumn(field, 1); grid.Children.Add(field);
+        var field = new Grid { ClipToBounds = true, Margin = new Thickness(0, 0, 3, 0) }; Grid.SetColumn(field, 1); grid.Children.Add(field);
         _settingsSearchBox = Fluent.Ui(new TextBox { Background = Brushes.Transparent, Foreground = Theme.TextBrush,
             CaretBrush = Theme.TextBrush, SelectionBrush = Theme.AccentBrush, SelectionOpacity = 0.3, SelectionTextBrush = Theme.TextBrush,
             BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(0, 3, 0, 3), VerticalContentAlignment = VerticalAlignment.Center });
@@ -52,10 +52,13 @@ public sealed partial class SettingsWindow
         };
         clear.Click += (_, _) => { _settingsSearchBox.Clear(); _settingsSearchBox.Focus(); };
         void ReleaseSearchKeys()
-        { if (_settingsSearchPaused is bool paused) { _settingsSearchPaused = null; HotkeyManager.Paused = paused; } }
+        {
+            _settingsSearchPause?.Dispose();
+            _settingsSearchPause = null;
+        }
         frame.IsKeyboardFocusWithinChanged += (_, _) =>
         {
-            if (frame.IsKeyboardFocusWithin) { _settingsSearchPaused ??= HotkeyManager.Paused; HotkeyManager.Paused = true; }
+            if (frame.IsKeyboardFocusWithin) _settingsSearchPause ??= HotkeyManager.PauseForInput();
             else ReleaseSearchKeys();
         };
         Closed += (_, _) => ReleaseSearchKeys();
@@ -140,14 +143,17 @@ public sealed partial class SettingsWindow
             foreach (string query in queries)
             {
                 if (item.SearchTitle.Contains(query, StringComparison.Ordinal)) total += 100;
-                else if (item.Aliases.Any(alias => alias.Contains(query, StringComparison.Ordinal))) total += 70;
+                else if (item.Aliases.Any(alias => alias.Contains(query, StringComparison.Ordinal)))
+                    total += item.Page == "flow" && queries.Length > 1 ? 100 : 70;
                 else if (item.SearchLocation.Contains(query, StringComparison.Ordinal)) total += 25;
                 else return 0;
             }
             return total;
         }
-        return _settingsSearchIndex.Select(item => (Item: item, Score: Score(item))).Where(item => item.Score > 0)
-            .OrderByDescending(item => item.Score).Select(item => item.Item).DistinctBy(item => (item.Page, item.Title.Id));
+        return _settingsSearchIndex.Concat(_workflowSearch).Select(item => (Item: item, Score: Score(item))).Where(item => item.Score > 0)
+            .OrderByDescending(item => item.Score)
+            .ThenByDescending(item => item.Item.Page == "flow" && (queries.Length > 1 || queries[0].Length > 3))
+            .Select(item => item.Item).DistinctBy(item => (item.Page, item.Title.Id, item.ItemId)).Take(60);
     }
 
     private void RenderSettingsSearch()
@@ -161,20 +167,23 @@ public sealed partial class SettingsWindow
         if (entering)
         {
             _settingsSearchReturn = _currentSettingsPage;
+            BuildWorkflowSearch();
             SaveSettingsScroll();
             CloseSettingsPopups();
             _settingsPages["search"] = new("search", null, "search", K.SettingsNavigation.Search, Str.Empty, "search", _cat, _ => { });
         }
         var body = GetSettingsBody("search");
         var matches = FindSettingsMatches().ToArray();
-        string signature = string.Join("|", matches.Select(item => item.Page + ":" + item.Title.Id));
+        string signature = string.Join("|", matches.Select(item => item.Page + ":" + item.Title.Id + ":" + item.ItemId));
         if (!entering && signature == _settingsSearchResultSignature) return;
         _settingsSearchResultSignature = signature;
         body.Children.Clear();
         foreach (var item in matches)
         {
             var page = _settingsPages[item.Page];
-            var result = SettingsEntry(Loc.T(item.Title), item.Location, page.Icon, () => OpenSettingsSearchResult(item));
+            var result = SettingsEntry(item.Display ?? Loc.T(item.Title), item.Location, page.Icon, () => OpenSettingsSearchResult(item));
+            if (item.Page == "new-behavior") result.Tag = "search:template:" + item.Title.Id;
+            else if (item.ItemId != null) result.Tag = "search:" + item.Page + ":" + item.ItemId;
             int index = body.Children.Count;
             result.PreviewKeyDown += (_, e) =>
             {
@@ -201,6 +210,27 @@ public sealed partial class SettingsWindow
 
     private void OpenSettingsSearchResult(SettingsSearchItem item)
     {
+        if (item.Title == K.Behaviors.Templates)
+        {
+            AddSettingsBehavior();
+            return;
+        }
+        if (item.ItemId != null)
+        {
+            if (item.Page == "behaviors") OpenSettingsFlow(item.ItemId);
+            else if (_settings.Current.Gestures.Bindings.FirstOrDefault(binding => binding.Id == item.ItemId) is { } binding)
+            {
+                if (item.Page == "flow") OpenCaptureBranch(binding);
+                else OpenSettingsBinding(binding);
+            }
+            _settingsHeader.Focus();
+            return;
+        }
+        if (item.Page == "new-behavior")
+        {
+            _flowReturnPage = "behaviors";
+            _settingsScroll.Remove(item.Page);
+        }
         NavigateSettings(item.Page, true, body =>
         {
             string title = Loc.T(item.Title);

@@ -252,11 +252,16 @@ public sealed partial class EditorWindow
         surface.Children.Add(tools);
         tools.LayoutUpdated += (_, _) => PlaceToolSelection(_toolSelection.IsMoving);
         RefreshToolHighlight();
-        return new ScrollViewer
+        var scroll = new ScrollViewer
         {
-            Content = surface, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            Content = surface, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Padding = new Thickness(0, 0, 4, 0), Margin = new Thickness(0, 0, -4, 0),
+            Tag = "editor-tool-scroll",
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.VerticalOnly,
         };
+        Fluent.OverlayScroll(scroll);
+        scroll.Loaded += (_, _) => _highlightedTool?.BringIntoView();
+        return scroll;
     }
 
     FrameworkElement BuildStatusBar()
@@ -265,6 +270,7 @@ public sealed partial class EditorWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _dimensionsLabel = WorkspaceLabel("");
         _dimensionsLabel.Margin = new Thickness(4, 0, 14, 0);
         grid.Children.Add(_dimensionsLabel);
@@ -272,6 +278,9 @@ public sealed partial class EditorWindow
         _hud.Margin = new Thickness(0);
         Grid.SetColumn(_hud, 1);
         grid.Children.Add(_hud);
+        var handoff = BehaviorOutputRow();
+        Grid.SetColumn(handoff, 2);
+        grid.Children.Add(handoff);
         var zoom = new StackPanel { Orientation = Orientation.Horizontal };
         var zoomOut = TextButton(K.Commands.ZoomOutName, () => ZoomStep(1 / 1.25), "zoom-out");
         zoomOut.Content = Fluent.Vector("minus", 13); zoomOut.Padding = new Thickness(5, 0, 5, 0);
@@ -281,7 +290,7 @@ public sealed partial class EditorWindow
         zoomIn.Content = Fluent.Vector("plus", 13); zoomIn.Padding = new Thickness(5, 0, 5, 0);
         foreach (var button in new[] { zoomOut, _zoomButton, zoomIn })
         { button.Height = 26; button.BorderThickness = new Thickness(0); zoom.Children.Add(button); }
-        Grid.SetColumn(zoom, 2);
+        Grid.SetColumn(zoom, 3);
         grid.Children.Add(zoom);
         return grid;
     }

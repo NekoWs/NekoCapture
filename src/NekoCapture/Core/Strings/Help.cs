@@ -10,7 +10,8 @@ public static partial class K
     public static partial class Help
     {
         public static readonly Str AfterCapture = new("help.afterCapture", "截图后", "After capture");
-        public static readonly Str AfterCaptureIsSetPer = new("help.afterCaptureIsSetPer", "快捷键进入行为，选区上方按钮决定截图或录制分支。点击动作卡片配置事件出口，录制停止、编辑器保存和关闭后分别执行所配动作。", "Shortcuts enter behaviors. The selection switch chooses the screenshot or recording branch. Open action cards to configure exits after recording stops or the editor saves or closes.");
+        /// <summary>单次调整的一条实际路径。</summary>
+        public static readonly Str AfterCaptureIsSetPer = new("help.afterCaptureIsSetPer", "只改一个快捷键时，先在它的详情里创建副本。打开共享行为会同时改动其他共用的入口。", "To change just one shortcut, make a copy in its details first. Editing the shared behavior affects all its triggers.");
         public static readonly Str AfterRecording = new("help.afterRecording", "录完", "After recording");
         public static readonly Str AnyRectangleTheWheelResizes = new(
             "help.anyRectangleTheWheelResizes",
@@ -50,7 +51,8 @@ public static partial class K
             "编辑器 · 绘制",
             "Editor · Drawing");
         public static readonly Str EscRightClick = new("help.escRightClick", "Esc / 右键", "Esc / right-click");
-        public static readonly Str EveryKeyIsADefault = new("help.everyKeyIsADefault", "这里显示当前键位，可在「设置 → 触发」修改。", "These are your current shortcuts. Change them under Settings → Triggers.");
+        /// <summary>当前快捷键及其设置入口。</summary>
+        public static readonly Str EveryKeyIsADefault = new("help.everyKeyIsADefault", "这里显示当前键位，可在「设置 → 触发与行为」修改。", "These are your current shortcuts. Change them under Settings → Triggers & behaviors.");
         public static readonly Str FloatingCard = new("help.floatingCard", "悬浮窗", "Floating card");
         public static readonly Str Format = new("help.format", "格式", "Format");
         public static readonly Str FrameRate = new("help.frameRate", "帧率", "Frame rate");
@@ -58,10 +60,8 @@ public static partial class K
             "help.gifPlaysEverywhereMp4Webm",
             "GIF 可直接导出；MP4 / WebM 可在「设置 · 录制」安装视频组件",
             "GIF works directly; install the video component in Settings · Recording for MP4 / WebM");
-        public static readonly Str GlobalHotkeysAndTheEditor = new(
-            "help.globalHotkeysAndTheEditor",
-            "全局快捷键与编辑器里的键都在「设置 · 触发」这一页改",
-            "Global hotkeys and the editor's keys are all rebound on the Settings · Triggers page");
+        /// <summary>全局与编辑器快捷键的设置入口。</summary>
+        public static readonly Str GlobalHotkeysAndTheEditor = new("help.globalHotkeysAndTheEditor", "在「触发与行为」中修改全局快捷键和编辑器快捷键。", "Change global and editor shortcuts under Triggers & behaviors.");
         public static readonly Str Hover = new("help.hover", "悬停", "Hover");
         public static readonly Str InTheEditorDoneCopies = new("help.inTheEditorDoneCopies", "顶部「复制」可复制截图，「保存」可另存图片", "Use Copy to copy the image or Save to write it to a file");
         /// <summary>引导中指向编辑器的输出按钮。</summary>
@@ -92,10 +92,8 @@ public static partial class K
             "关闭 / 轻弹 / 自定义 ogg·wav，可试听",
             "Off / flick / your own ogg·wav, with a preview");
         public static readonly Str OpensInTheEditor = new("help.opensInTheEditor", "内置录制预设在停录后打开编辑器，可在其中选择复制或导出", "The recording presets open the editor when recording stops, where you can copy or export the result");
-        public static readonly Str PauseGesturesClearRegionSettings = new(
-            "help.pauseGesturesClearRegionSettings",
-            "暂停手势 / 清除范围 / 设置…",
-            "Pause gestures / clear region / Settings…");
+        /// <summary>托盘菜单中的常驻操作。</summary>
+        public static readonly Str PauseGesturesClearRegionSettings = new("help.pauseGesturesClearRegionSettings", "暂停或恢复全局快捷键、打开设置、退出", "Pause or resume global shortcuts, open Settings or quit");
         public static readonly Str PinsCanBeRead = new(
             "help.pinsCanBeRead",
             "也能对贴图识字",
@@ -123,7 +121,8 @@ public static partial class K
             "help.saveTheCurrentFrameAs",
             "存当前帧 PNG / 导出 MP4·WebM·GIF",
             "Save the current frame as PNG / export MP4·WebM·GIF");
-        public static readonly Str SetPerHotkeyFloatingCard = new("help.setPerHotkeyFloatingCard", "在「设置 → 触发 → 行为」添加提示、编辑、复制、保存或贴图动作", "Add preview, edit, copy, save, or pin actions under Settings → Triggers → Behaviors");
+        /// <summary>截图结束后可添加的常用动作。</summary>
+        public static readonly Str SetPerHotkeyFloatingCard = new("help.setPerHotkeyFloatingCard", "在「设置 → 触发与行为 → 行为」添加提示、编辑、复制、保存或贴图动作", "Add preview, edit, copy, save, or pin actions under Settings → Triggers & behaviors → Behaviors");
         public static readonly Str SetTheCaptureRegionDrag = new(
             "help.setTheCaptureRegionDrag",
             "设置捕获范围 · 拖框或点窗口",
@@ -183,5 +182,19 @@ public static partial class K
             "help.zoomToInspectPixels",
             "缩放；1:1 看像素",
             "Zoom; 1:1 to inspect pixels");
+        /// <summary>触发与行为的关系。</summary>
+        internal static readonly Str BehaviorBasics = new("help.behaviorBasics", "按键和托盘决定何时开始，行为决定接下来做什么。", "A shortcut or tray action decides when to start. A behavior says what to do next.");
+        /// <summary>创建选区截图并复制的操作示例。</summary>
+        internal static readonly Str CustomFlow = new("help.customFlow", "在「行为」点「新建行为」，选择「选区截图并复制」，再点「关联快捷键」并按下组合键。", "Open Behaviors, select New behavior, then Capture and copy. Select Link shortcut and press the keys.");
+        /// <summary>选择对应后续动作的操作示例。</summary>
+        internal static readonly Str EditSteps = new("help.editSteps", "在设置里搜索「截图后自动复制」，点带快捷键的结果，再点「添加复制」。也可以打开「查看完整流程」选择要修改的步骤。", "Search Settings for “auto copy screenshot”, choose the result with your shortcut, then select Add copy. View full sequence opens any step for editing.");
+        /// <summary>介绍执行顺序。</summary>
+        internal static readonly Str FlowOrder = new("help.flowOrder", "主步骤依次执行。每一步先完成对应的后续动作，再执行下一步。", "Main steps run in order. Each finishes its follow-up actions before the next step starts.");
+        /// <summary>从帮助进入设置。</summary>
+        internal static readonly Str GoBehavior = new("help.goBehavior", "打开行为设置", "Open behavior settings");
+        /// <summary>撤销与重做。</summary>
+        internal static readonly Str RecoverFlow = new("help.recoverFlow", "在本次行为编辑中，Ctrl+Z 撤销，Ctrl+Y 重做。", "Use Ctrl+Z to undo and Ctrl+Y to redo while editing a behavior.");
+        /// <summary>捕获历史入口。</summary>
+        internal static readonly Str HistoryUse = new("help.historyUse", "截图和录制历史默认开启，可在对应设置中分别关闭或调整保留数量。", "Both histories are on by default. Change each limit or turn it off in its settings.");
     }
 }

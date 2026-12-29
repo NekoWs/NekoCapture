@@ -48,6 +48,7 @@ public sealed partial class TrayService : IDisposable
         // 悬停提示动态反映当前热键/范围/fps：改键或换范围后无需打开菜单即可确认状态
         _onSettingsChanged = () => Dispatch(() => { if (!_disposed) { UpdateTip(); RefreshTrayClicks(); _menuTriggersDirty = true; QueueMenuWarmup(); } });
         _host.Settings.Changed += _onSettingsChanged;
+        HotkeyManager.PauseChanged += RefreshPause;
         _onPalette = () => Dispatch(RebuildIcons);
         Theme.Changed += _onPalette;
         UpdateTip(); QueueMenuWarmup();
@@ -67,6 +68,14 @@ public sealed partial class TrayService : IDisposable
         ResidentBridge.RefreshTray();
         prevOn.Dispose();
         prevPaused.Dispose();
+        QueueMenuWarmup();
+    }
+
+    private void RefreshPause()
+    {
+        if (_disposed) return;
+        UpdateTip();
+        _menuTriggersDirty = true;
         QueueMenuWarmup();
     }
 
@@ -104,14 +113,14 @@ public sealed partial class TrayService : IDisposable
     /// <param name="msg">气泡正文，单行短文本；停留 4 秒后自动消失，不阻塞调用。</param>
     public void Notify(string msg) => Dispatch(() => Overlays.NoticeToast.Show(msg));
 
-    /// <summary>通过 `--pause-toggle` IPC 切换全局热键暂停状态。</summary>
+    /// <summary>托盘菜单与命令行共用的全局快捷键暂停开关。</summary>
     /// <returns>切换后的暂停态：true = 已暂停（钩子不喂手势、不吞任何键），false = 恢复正常工作。</returns>
     public bool TogglePause()
     {
-        bool on = !Services.HotkeyManager.Paused;
-        Services.HotkeyManager.Paused = on;
-        UpdateTip();
-        Notify(on ? Loc.T(K.Tray.PausedCaptureHotkeysAreReleased) : Loc.T(K.Tray.ResumedCaptureHotkeysAreActive));
+        bool on = !HotkeyManager.Paused;
+        HotkeyManager.Paused = on;
+        Notify(Loc.T(on ? K.Tray.PausedCaptureHotkeysAreReleased :
+            _host.Settings.Current.Gestures.Enabled ? K.Tray.ResumedCaptureHotkeysAreActive : K.Behaviors.Paused));
         return on;
     }
 
@@ -134,6 +143,7 @@ public sealed partial class TrayService : IDisposable
         if (_disposed) return;
         _disposed = true; _trayClickTimer.Stop(); ReleaseMenu();
         _host.Settings.Changed -= _onSettingsChanged;
+        HotkeyManager.PauseChanged -= RefreshPause;
         Theme.Changed -= _onPalette;
         _icon.Visible = false;
         _icon.Dispose();

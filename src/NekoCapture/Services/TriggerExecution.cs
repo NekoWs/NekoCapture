@@ -13,7 +13,7 @@ internal static class TriggerExecution
         var config = host.Settings.Current.Gestures;
         if (!config.Enabled) return;
         var binding = config.Bindings.FirstOrDefault(b => b.Id == id && b.Enabled && b.Source != TriggerSources.Keyboard);
-        if (binding == null || !TriggerSources.All.Contains(binding.Source)) return;
+        if (binding == null || !TriggerSources.All.Contains(binding.Source) || !config.RunnableFlow(binding)) return;
         var graph = config.BindingGraph(binding);
         host.Controller.BeginBehavior(graph, binding.EntryId, binding.Id);
     }
@@ -24,7 +24,7 @@ internal static class TriggerExecution
     internal static (string Single, string Double) TrayClicks(GestureConfig config)
     {
         GestureBindingDto? First(string source) => config.Enabled ? config.Bindings.OrderBy(b => b.Priority)
-            .FirstOrDefault(b => b.Enabled && b.Source == source && config.Graph.IsValid(b.EntryId) && config.Graph.Flow(b.EntryId) != null) : null;
+            .FirstOrDefault(b => b.Enabled && b.Source == source && config.RunnableFlow(b)) : null;
         return (First(TriggerSources.TrayClick)?.Id ?? "", First(TriggerSources.TrayDoubleClick)?.Id ?? "");
     }
 }

@@ -129,6 +129,7 @@ public sealed partial class EditorWindow
         _canvas.IsHitTestVisible = !active && _tool != Tool.Browse;
         if (_playPanel != null) _playPanel.IsEnabled = !active;
         _moreButton!.IsEnabled = !active;
+        if (_acceptEdits != null) _acceptEdits.IsEnabled = !active && !_encoding;
         foreach (var (button, command, _, _) in _workspaceButtons)
             if (command != null && command != "ocr" && !command.StartsWith("zoom-", StringComparison.Ordinal))
                 button.IsEnabled = !active;

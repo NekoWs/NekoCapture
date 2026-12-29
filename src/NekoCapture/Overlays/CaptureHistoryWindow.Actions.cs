@@ -125,9 +125,15 @@ internal sealed partial class CaptureHistoryWindow
 
     private void UpdateButtons()
     {
-        bool busy = _operation != null;
+        bool confirming = _removalTarget != null;
+        bool busy = _operation != null || _removing || confirming;
         _list.IsEnabled = _filter.IsEnabled = !busy;
         _save.IsEnabled = _copy.IsEnabled = _edit.IsEnabled = !busy && _selection != null;
-        _cancel.Visibility = busy ? Visibility.Visible : Visibility.Hidden;
+        _remove.IsEnabled = !busy && _selection != null;
+        _remove.Visibility = _selection != null && !confirming ? Visibility.Visible : Visibility.Collapsed;
+        _removalPrompt.Visibility = confirming ? Visibility.Visible : Visibility.Collapsed;
+        _status.Visibility = _selection != null && !confirming ? Visibility.Visible : Visibility.Collapsed;
+        _cancel.Visibility = _operation != null ? Visibility.Visible : Visibility.Collapsed;
+        _save.Visibility = _copy.Visibility = _edit.Visibility = _selection == null || confirming ? Visibility.Collapsed : Visibility.Visible;
     }
 }

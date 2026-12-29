@@ -27,7 +27,7 @@ public sealed partial class SettingsWindow
     private static readonly (string Id, Str Title, string Icon)[] SettingsNavRoots =
     {
         ("overview", K.SettingsNavigation.Overview, "home"),
-        ("hotkeys", K.Settings.Hotkeys, "keyboard"),
+        ("hotkeys", K.SettingsNavigation.TriggersAndBehaviors, "keyboard"),
         ("tray", K.Tray.Title, "tray"),
         ("capture", K.Common.Capture, "crop"),
         ("record", K.Common.Recording, "video"),
@@ -42,9 +42,10 @@ public sealed partial class SettingsWindow
         var (bar, close) = Fluent.VectorTitleBar("crop", Loc.T(K.Common.Settings), Loc.T(K.Common.Close));
         close.Click += (_, _) => Fluent.CloseWithFade(this);
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(close, true);
-        DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar);
+        var windowHeader = new Grid { Children = { bar, BuildPausedShortcuts() } };
+        DockPanel.SetDock(windowHeader, Dock.Top); dock.Children.Add(windowHeader);
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Loc.IsEnglish ? 214 : 190) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
         layout.ColumnDefinitions.Add(new ColumnDefinition());
         var side = new DockPanel { Margin = new Thickness(12, 14, 10, 10) };

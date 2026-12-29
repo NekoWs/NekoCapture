@@ -16,7 +16,7 @@ public static partial class K
         /// <summary>说明哪些预览可以拖动边框，以及如何完成选区。</summary>
         public static readonly Str DragPreviewBorderHint = new("settings.dragPreviewBorderHint", "可直接拖动吸附目标或上次选区的预览边框，调整后确认。", "Drag the preview border of a snapped target or the last selection, then confirm the adjusted region.");
         /// <summary>历史收集开关的默认状态与关闭行为。</summary>
-        public static readonly Str CaptureHistoryToggleHint = new("settings.captureHistoryToggleHint", "默认关闭。关闭后停止收集，仍可查看已有历史。", "Off by default. Turning it off stops collecting new entries. Existing entries remain available.");
+        public static readonly Str CaptureHistoryToggleHint = new("settings.captureHistoryToggleHint", "默认开启，在本机保留编辑前的原件。打码不会修改原件。关闭后停止添加，已有历史仍可查看。", "On by default. History keeps originals on this device, even after you redact them in the editor. Turning history off stops new entries and keeps existing ones.");
         /// <summary>历史保留数量的设置标签。</summary>
         public static readonly Str CaptureHistoryLimit = new("settings.captureHistoryLimit", "最多保留条数", "Maximum entries");
         /// <summary>历史保留数量的输入范围与裁剪规则。</summary>

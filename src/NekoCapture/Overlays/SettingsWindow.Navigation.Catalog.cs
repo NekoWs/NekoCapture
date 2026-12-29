@@ -62,19 +62,17 @@ public sealed partial class SettingsWindow
         {
             _settingsPages[id] = new(id, parent, root, title, summary, iconId, category, build, name);
             if (!_settingsTabsOf.TryGetValue(root, out var list)) _settingsTabsOf[root] = list = new();
-            if (id != "flow" && !list.Contains(id)) list.Add(id);   // 行为详情不是分页条上的兄弟页
+            if (!IsDetailPage(id) && !list.Contains(id)) list.Add(id);   // 行为详情不是分页条上的兄弟页
         }
         Page("overview", null, "overview", K.SettingsNavigation.Overview, Str.Empty, "home", -1, BuildSettingsOverview);
         Page("hotkeys", null, "hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.HotkeysHint, "keyboard", 0, BuildHotkeys);
+        Page("behaviors", "hotkeys", "hotkeys", K.Behaviors.Title, K.SettingsNavigation.SharedHint, "workflow", 1, BuildSharedBehaviorList);
         Page("presets", "hotkeys", "hotkeys", K.SettingsNavigation.Presets, K.SettingsNavigation.PresetsHint, "presets", 0,
             p => p.Children.Add(BuildBehaviorPresets()));
         Page("ui-keys", "hotkeys", "hotkeys", K.SettingsNavigation.UiKeys, K.SettingsNavigation.UiKeysHint, "keyboard", 0, BuildInterfaceKeys);
-        Page("behaviors", "hotkeys", "hotkeys", K.Behaviors.Title, K.SettingsNavigation.SharedHint, "workflow", 1, BuildSharedBehaviorList);
-        Page("flow", "behaviors", "hotkeys", K.SettingsNavigation.Execute, K.SettingsNavigation.ExecuteHint, "workflow", 1, p =>
-        {
-            BuildBehaviors(p);
-            if (_behaviorHeader != null) _behaviorHeader.Visibility = System.Windows.Visibility.Collapsed;
-        }, () => _settings.Current.Gestures.Graph.Flow(_behaviorFlow) is { } flow
+        Page("new-behavior", "behaviors", "hotkeys", K.Behaviors.Add, Str.Empty, "workflow", 1, BuildBehaviorChooser);
+        Page("flow", "behaviors", "hotkeys", K.SettingsNavigation.Execute, K.SettingsNavigation.ExecuteHint, "workflow", 1,
+            BuildBehaviors, () => _settings.Current.Gestures.Graph.Flow(_behaviorFlow) is { } flow
             ? _settings.Current.Gestures.FlowName(flow) : Loc.T(K.Behaviors.Title));
         Page("tray", null, "tray", K.Tray.Title, K.SettingsNavigation.TrayHint, "tray", 11, BuildTrayPage);
         Page("selection", null, "capture", K.SettingsNavigation.Selection, K.SettingsNavigation.SelectionHint, "crop", 2, BuildSelectionSettings);
@@ -105,7 +103,10 @@ public sealed partial class SettingsWindow
             p.Children.Add(UiNote(Loc.T(K.SettingsNavigation.SharedFiles)));
             p.Children.Add(ToggleRow("save", Loc.T(K.Settings.AutoSaveACopy), Loc.T(K.Settings.AfterACaptureOnTop),
                 _settings.Current.AutoSaveCopy, v => _settings.Mutate(s => s.AutoSaveCopy = v)));
-            p.Children.Add(PathRow()); Cardify(p);
+            p.Children.Add(UiNote(Loc.T(K.SettingsNavigation.CopiesHelp)));
+            Cardify(p);
+            p.Children.Add(SectionHeader(Loc.T(K.Settings.SaveFolderAutoSavedCopies)));
+            p.Children.Add(SettingsCard(PathRow()));
         });
         Page("screenshot-history", "selection", "capture", K.Common.ScreenshotHistory, K.SettingsNavigation.ScreenshotHistoryHint,
             "capture", 2, BuildScreenshotHistorySettings);
@@ -119,7 +120,6 @@ public sealed partial class SettingsWindow
         Page("record-export", "record-start", "record", K.SettingsNavigation.Export, K.SettingsNavigation.ExportHint, "export", 3, p =>
         {
             p.Children.Add(RecordFormatRow());
-            p.Children.Add(VideoBitrateRow());
             Cardify(p);
             p.Children.Add(VideoComponentsCard());
             p.Children.Add(SettingsPageEntry("files"));

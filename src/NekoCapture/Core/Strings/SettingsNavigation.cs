@@ -12,6 +12,8 @@ public static partial class K
         public static readonly Str QuickSettings = new("settingsnavigation.quickSettings", "常用设置", "Quick settings");
         /// <summary>概览中的使用指南说明。</summary>
         public static readonly Str GuideHint = new("settingsnavigation.guideHint", "查看截图、录制和编辑的基本操作", "Learn the basics of capture, recording, and editing");
+        /// <summary>快捷键、行为和预设所在的侧栏分组。</summary>
+        internal static readonly Str TriggersAndBehaviors = new("settingsnavigation.triggersAndBehaviors", "触发与行为", "Triggers & behaviors");
         /// <summary>按键触发入口说明。</summary>
         public static readonly Str HotkeysHint = new("settingsnavigation.hotkeysHint", "查看和修改启动截图或录制的按键", "View or change the keys that start capture or recording");
         /// <summary>托盘页的说明。</summary>
@@ -33,7 +35,8 @@ public static partial class K
         public static readonly Str PresetsHint = new("settingsnavigation.presetsHint", "触发入口与行为的预设方案", "Ready-made triggers and behaviors");
         public static readonly Str UiKeys = new("settingsnavigation.uiKeys", "界面快捷键", "Interface shortcuts");
         public static readonly Str UiKeysHint = new("settingsnavigation.uiKeysHint", "确认、取消、复制与编辑器按键", "Confirm, cancel, copy, and editor keys");
-        public static readonly Str SharedHint = new("settingsnavigation.sharedHint", "行为入口与动作链", "Reusable behaviors and action chains");
+        /// <summary>概览中的行为设置入口说明。</summary>
+        public static readonly Str SharedHint = new("settingsnavigation.sharedHint", "设置截图后复制、保存或打开编辑器", "Copy, save or edit after capture");
         public static readonly Str Execute = new("settingsnavigation.execute", "执行行为", "Run behavior");
         public static readonly Str ExecuteHint = new("settingsnavigation.executeHint", "操作顺序与事件分支", "Action order and event branches");
         public static readonly Str Selection = new("settingsnavigation.selection", "选区与吸附", "Selection and snapping");
@@ -86,5 +89,27 @@ public static partial class K
         public static readonly Str SearchBehavior = new("settingsnavigation.searchBehavior", "行为 动作链 流程 执行顺序 后续操作", "behavior action chain workflow sequence");
         public static readonly Str SearchDelay = new("settingsnavigation.searchDelay", "延迟 等待 停留 停顿", "delay dwell wait pause");
         public static readonly Str SearchVerbs = new("settingsnavigation.searchVerbs", "关闭 打开 修改 调整 不要 不想 禁用 启用 怎么 如何 关掉", "how to turn off|how to turn on|turn off|turn on|how to|disable|enable|change|adjust");
+        /// <summary>说明自动副本与动作保存的区别。</summary>
+        internal static readonly Str CopiesHelp = new("settingsnavigation.copiesHelp", "截图时保留原图，编辑器输出时可再保存副本。单独配置的保存动作也会写入文件。", "Keep the original screenshot and save a copy when sending edits. A Save action also writes its own file.");
+        /// <summary>打开系统保存位置选择器。</summary>
+        internal static readonly Str BrowseFolder = new("settingsnavigation.browseFolder", "选择文件夹", "Choose folder");
+        /// <summary>在资源管理器中打开保存位置。</summary>
+        internal static readonly Str OpenOutput = new("settingsnavigation.openOutput", "打开保存目录", "Open save folder");
+        /// <summary>清除自定义保存目录。</summary>
+        internal static readonly Str RestoreLocation = new("settingsnavigation.restoreLocation", "恢复默认位置", "Use default location");
+        /// <summary>目录缺失或无法访问时的反馈。</summary>
+        internal static readonly Str MissingFolder = new("settingsnavigation.missingFolder", "暂时无法打开这个文件夹。保存时会尝试创建目录，创建失败会改用默认位置。", "This folder is unavailable. When saving, NekoCapture will try to create it, then use the default location if creation fails.");
+        /// <summary>说明目录内的文件和重置方法。</summary>
+        internal static readonly Str FolderHelp = new("settingsnavigation.folderHelp", "截图保存为 PNG，录制使用所选导出格式。清空路径可恢复默认位置。", "Screenshots use PNG and recordings use the selected export format. Clear the path to use the default folder.");
+        /// <summary>选择 GIF 时说明适用场景。</summary>
+        internal static readonly Str GifHelp = new("settingsnavigation.gifHelp", "适合分享短动图。无需视频组件，长时间录制生成的文件通常较大。", "Good for short animations. No video component required. Long recordings can produce large files.");
+        /// <summary>选择 MP4 时解释透明区域。</summary>
+        internal static readonly Str Mp4Help = new("settingsnavigation.mp4Help", "适合在常见播放器中播放。透明部分会使用下方颜色填充。", "Plays in most video players. Transparent areas use the fill color below.");
+        /// <summary>选择 WebM 时说明兼容性。</summary>
+        internal static readonly Str WebmHelp = new("settingsnavigation.webmHelp", "适合保留透明边缘。若播放器不支持 WebM，可以换用 MP4。", "Keeps transparent edges. Choose MP4 if your player does not support WebM.");
+        /// <summary>短版保存与文件标签。</summary>
+        internal static readonly Str ShortFiles = new("settingsnavigation.shortFiles", "文件", "Files");
+        /// <summary>短版历史记录标签。</summary>
+        internal static readonly Str ShortHistory = new("settingsnavigation.shortHistory", "历史", "History");
     }
 }

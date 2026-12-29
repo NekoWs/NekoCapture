@@ -22,7 +22,7 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
     private readonly string _uiPath;
     private IntPtr _window, _keyboard, _mouse, _icon, _change;
     private Process? _worker;
-    private volatile bool _stopping, _paused;
+    private volatile bool _stopping, _paused, _pausedByUser;
     private bool _workerReady, _syncRequested, _tickActive;
     private long _workerStarted;
     private readonly bool _traceWake = ResidentProtocol.WakeTracing;
@@ -95,8 +95,10 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
                 if (args.FirstOrDefault() == "--resident-pause")
                 {
                     bool paused = args.ElementAtOrDefault(1) == "1";
-                    if (paused != _paused) { _paused = paused; _engine.SetBindings(_runtimeBindings); _syntheticEngine.SetBindings(_runtimeBindings); UpdateTick(); }
-                    QueueWork(["--update-icon"]);
+                    if (paused != _paused) { _paused = paused; _engine.ResetInput(); _syntheticEngine.ResetInput(); UpdateTick(); }
+                    // 兼容只发送有效状态的界面。临时输入不改变托盘图标，也不带入下一次界面启动。
+                    bool byUser = args.Length > 2 ? args[2] == "1" : paused;
+                    if (_pausedByUser != byUser) { _pausedByUser = byUser; QueueWork(["--update-icon"]); }
                 }
                 else if (args.FirstOrDefault() == "--resident-test-key" && Environment.GetEnvironmentVariable("NC_TEST_NO_FG") == "1"
                     && args.Length == 4 && int.TryParse(args[1], out int key) && int.TryParse(args[2], out int mods))
@@ -197,7 +199,7 @@ internal sealed partial class ResidentHost : IDisposable, IChainInvoker
         start.Environment["NC_RESIDENT_PATH"] = Environment.ProcessPath!;
         start.ArgumentList.Add(ResidentProtocol.WorkerFlag);
         start.ArgumentList.Add("--elevated-attempt");
-        start.ArgumentList.Add("--resident-paused"); start.ArgumentList.Add(_paused ? "1" : "0");
+        start.ArgumentList.Add("--resident-paused"); start.ArgumentList.Add(_pausedByUser ? "1" : "0");
         _worker?.Dispose();
         _workerReady = false; _workerStarted = Environment.TickCount64;
         _worker = Process.Start(start) ?? throw new InvalidOperationException("UI worker did not start");

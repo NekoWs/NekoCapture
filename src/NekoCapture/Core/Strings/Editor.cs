@@ -12,6 +12,14 @@ public static partial class K
         public static readonly Str StillWorkspace = new("editor.stillWorkspace", "截图编辑", "Image editor");
         public static readonly Str VideoWorkspace = new("editor.videoWorkspace", "录制编辑", "Recording editor");
         public static readonly Str Browse = new("editor.browse", "浏览", "Browse");
+        /// <summary>将当前画面交给后续动作。</summary>
+        internal static readonly Str AcceptEdits = new("editor.acceptEdits", "采用当前修改", "Use current edits");
+        /// <summary>保存或采用修改后要执行的动作。</summary>
+        internal static readonly Str NextStep = new("editor.nextStep", "下一步 · {0}", "Next · {0}");
+        /// <summary>已有可供后续动作使用的快照。</summary>
+        internal static readonly Str AfterClose = new("editor.afterClose", "关窗后 · {0}", "On close · {0}");
+        /// <summary>编辑快照交接和执行时机。</summary>
+        internal static readonly Str HandoffHint = new("editor.handoffHint", "保存或采用当前修改，关闭编辑器后执行“{0}”。继续修改后需要再次保存或采用。", "Save or use the current edits to run “{0}” when you close the editor. If you make more changes, save or use them again.");
         /// <summary>将当前编辑快照交给窗口关闭后的动作链。</summary>
         public static readonly Str UseEditedResult = new("editor.useEditedResult", "将编辑结果交给行为", "Use edits in behavior");
         /// <summary>快照交接成功时说明动作链在何时恢复。</summary>

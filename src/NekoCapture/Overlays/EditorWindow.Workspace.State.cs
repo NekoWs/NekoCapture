@@ -273,6 +273,7 @@ public sealed partial class EditorWindow
         if (_exportProgress != null) _exportProgress.IsIndeterminate = busy;
         if (_cancelExportButton != null) _cancelExportButton.IsEnabled = busy;
         if (_editingSurface != null) _editingSurface.IsEnabled = !busy;
+        if (_acceptEdits != null) _acceptEdits.IsEnabled = !busy && _ocrSelection == null;
         if (_toolPanel != null) _toolPanel.IsEnabled = !busy;
         if (_playPanel != null) _playPanel.IsEnabled = !busy;
         foreach (var (button, command, _, _) in _workspaceButtons)

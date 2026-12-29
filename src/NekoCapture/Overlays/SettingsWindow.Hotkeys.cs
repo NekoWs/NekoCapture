@@ -21,9 +21,13 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>每行重画「撞车」描边的回调：改组合键、改触发、增删条目之后都要重新比一遍。</summary>
     readonly List<Action> _hotClashSync = new();
+    private Dictionary<string, GestureBindingDto> _triggerConflicts = new();
 
-    /// <summary>开始录入组合键那一刻键盘钩子的状态，录入结束原样还回去。</summary>
-    bool _hotHookWasPaused;
+    private void RefreshTriggerState()
+    {
+        _triggerConflicts = _settings.Current.Gestures.ConflictOwners();
+        foreach (var repaint in _hotClashSync) repaint();
+    }
 
     /// <summary>装配触发总开关、有序配置列表和下级设置入口。</summary>
     /// <param name="panel">快捷键概要与下级入口的容器。</param>
@@ -35,10 +39,14 @@ public sealed partial class SettingsWindow : Window
             {
                 _settings.Mutate(s => s.Gestures.Enabled = value);
                 AppHost.Current.InstallHotkeys();
+                RefreshTriggerState();
             }));
         enabled.Children.Add(ToggleRow("speed", Loc.T(K.Hotkeys.Boost), Loc.T(K.Hotkeys.BoostHint),
             _settings.Current.HotkeyBoost, value => _settings.Mutate(s => s.HotkeyBoost = value)));
         Cardify(enabled); panel.Children.Add(enabled);
+        var guide = WorkflowNote(Loc.T(K.Behaviors.LinkHint));
+        guide.Margin = new Thickness(0, 0, 0, 8);
+        panel.Children.Add(guide);
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, SettingsCardGap) };
         var add = TriggerAddButton(K.Hotkeys.AddAHotkey, "settings-add-trigger", AddHotkey, primary: true);
         add.Margin = new Thickness(12, 0, 0, 0);
@@ -55,6 +63,9 @@ public sealed partial class SettingsWindow : Window
         bar.Children.Add(title);
         panel.Children.Add(bar);
 
+        _hotRecovery = new StackPanel();
+        panel.Children.Add(_hotRecovery);
+        ShowTriggerRecovery();
         _hotList = new StackPanel();
         panel.Children.Add(_hotList);
         RebuildHotkeys();
@@ -64,10 +75,12 @@ public sealed partial class SettingsWindow : Window
     void RebuildHotkeys()
     {
         if (_hotList == null) return;
+        ShowTriggerRecovery();
         _hotList.Children.Clear();
         _hotRows.Clear();
         _hotBoxes.Clear();
         _hotClashSync.Clear();
+        _triggerConflicts = _settings.Current.Gestures.ConflictOwners();
         foreach (var b in _settings.Current.Gestures.Bindings.Where(item => item.Source == TriggerSources.Keyboard))
             _hotList.Children.Add(BuildHotkeyOverviewEntry(b));
         ShowEmptyHotkeyList();
@@ -103,14 +116,12 @@ public sealed partial class SettingsWindow : Window
     void ShowAddedHotkey(GestureBindingDto b)
     {
         AppHost.Current.InstallHotkeys();
-        if (_hotList != null)
-        {
-            if (_hotRows.Count == 0 && _hotList.Children.Count == 1 && _hotList.Children[0] is TextBlock)
-                _hotList.Children.Clear();
-            var row = BuildHotkeyOverviewEntry(b);
-            _hotList.Children.Add(row);
-            Fluent.CascadeIn([row], risePx: 4, itemMs: Fluent.Motion.EnterMs);
-        }
+        OpenShortcutCapture(b);
+    }
+
+    void OpenShortcutCapture(GestureBindingDto b)
+    {
+        _settingsScroll.Remove("binding:" + b.Id);
         OpenSettingsBinding(b, _ =>
         {
             if (IsActive && _hotBoxes.TryGetValue(b.Id, out var box) && box.IsVisible) box.BeginCapture();
@@ -129,8 +140,6 @@ public sealed partial class SettingsWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(10, 0, 0, 0),
         };
-        box.CaptureBegan += () => { _hotHookWasPaused = HotkeyManager.Paused; HotkeyManager.Paused = true; };
-        box.CaptureEnded += () => HotkeyManager.Paused = _hotHookWasPaused;
         box.Picked += chord => { b.Chord = chord; CommitHotkeys(); };
         return box;
     }
@@ -267,6 +276,8 @@ public sealed partial class SettingsWindow : Window
         if (config.Graph.Flow(b.EntryId)?.Steps is [string nodeId]
             && config.Graph.Node(nodeId)?.Action == GestureActions.OpenHistory)
             return Loc.T(K.Actions.OpenHistoryLabel);
+        if (b.Id.StartsWith("user.", StringComparison.Ordinal) && config.Graph.Flow(b.EntryId) is { } linked)
+            return config.FlowName(linked);
         return b.Id switch
         {
             "default.capture" => Loc.T(K.Common.Capture),
@@ -283,7 +294,7 @@ public sealed partial class SettingsWindow : Window
         var cfg = _settings.Current.Gestures;
         _settings.Mutate(s => s.Gestures = cfg);
         AppHost.Current.InstallHotkeys();
-        foreach (var f in _hotClashSync) f();
+        RefreshTriggerState();
         RefreshSettingsPageTitle();
     }
 

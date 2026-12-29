@@ -19,7 +19,11 @@ public sealed partial class SettingsWindow
             _settingsSearchIndex.Add(new(id, title, NormalizeSettingsQuery(Both(title)), terms, location, keywords));
         }
         foreach (var page in _settingsPages.Values.Where(page => page.Id != "overview" && !IsDetailPage(page.Id)))
-            Index(page.Id, page.Title);
+        {
+            if (page.Id == "screenshot-history") Index(page.Id, page.Title, K.History.Search, K.History.SearchShots);
+            else if (page.Id == "recording-history") Index(page.Id, page.Title, K.History.Search, K.History.SearchRecordings);
+            else Index(page.Id, page.Title);
+        }
         Index("hotkeys", K.Settings.Hotkeys, K.SettingsNavigation.SearchKeys, K.Triggers.Keyboard);
         Index("hotkeys", K.Hotkeys.EnableHotkeys, K.SettingsNavigation.SearchKeys);
         Index("hotkeys", K.Hotkeys.Boost, K.Hotkeys.SearchBoost);
@@ -29,7 +33,16 @@ public sealed partial class SettingsWindow
         Index("ui-keys", K.Hotkeys.UiKeys, K.SettingsNavigation.SearchKeys);
         Index("ui-keys", K.Hotkeys.PickerNudge, K.SettingsNavigation.SearchPointer);
         Index("files", K.Settings.Output, K.SettingsNavigation.SearchFiles);
-        Index("behaviors", K.Behaviors.Title, K.SettingsNavigation.SearchBehavior, K.SettingsNavigation.Execute);
+        Index("behaviors", K.Behaviors.Title, K.SettingsNavigation.SearchBehavior, K.SettingsNavigation.Execute, K.Behaviors.ShortcutSearch);
+        Index("behaviors", K.Behaviors.Templates, K.Behaviors.Add);
+        Index("new-behavior", K.Behaviors.ShotCopy, K.Behaviors.FindCopy);
+        Index("new-behavior", K.Behaviors.ShotSave, K.Behaviors.FindSave);
+        Index("new-behavior", K.Behaviors.ShotEdit, K.Behaviors.FindEdit);
+        Index("new-behavior", K.Behaviors.ShotPin, K.Behaviors.MatchPin);
+        Index("new-behavior", K.Hotkeys.OcrCopyShortcut, K.Behaviors.MatchOcr);
+        Index("new-behavior", K.Behaviors.VideoEdit, K.Behaviors.FindRecording, K.Behaviors.MatchVideo);
+        Index("new-behavior", K.Behaviors.ScrollCopy);
+        Index("new-behavior", K.Behaviors.ScreenCopy);
         Index("hotkeys", K.Hotkeys.Trigger, K.SettingsNavigation.SearchKeys);
         Index("selection", K.Settings.SnapToControls, K.SettingsNavigation.SearchSnap);
         Index("selection", K.Settings.SnapDwell, K.SettingsNavigation.SearchSnap, K.SettingsNavigation.SearchDelay);
@@ -53,6 +66,7 @@ public sealed partial class SettingsWindow
         Index("ocr", K.Settings.ShowTheResultWindowAfter, K.SettingsNavigation.SearchOcr);
         Index("pin", K.Settings.PinSnapping, K.SettingsNavigation.SearchPin, K.SettingsNavigation.SearchSnap);
         Index("files", K.Settings.AutoSaveACopy, K.SettingsNavigation.SearchFiles);
+        Index("files", K.Settings.SaveFolderAutoSavedCopies, K.SettingsNavigation.OpenOutput, K.SettingsNavigation.BrowseFolder, K.SettingsNavigation.RestoreLocation);
         Index("files", K.Settings.PreferHdrPng, K.Settings.PreferHdrPngTip);
         Index("files", K.SettingsNavigation.Files, K.SettingsNavigation.SearchFiles);
         Index("screenshot-history", K.Settings.CaptureHistoryLimit);
@@ -77,5 +91,42 @@ public sealed partial class SettingsWindow
         Index("record-quality", K.Settings.CaptureTheAppItself, K.Settings.WhenOnTheEditorTheRecord);
         Index("updates", K.Updates.AutoCheck);
         Index("updates", K.Updates.Check);
+    }
+
+    private readonly List<SettingsSearchItem> _workflowSearch = new();
+
+    private void BuildWorkflowSearch()
+    {
+        _workflowSearch.Clear();
+        var cfg = _settings.Current.Gestures;
+        var actions = GestureActions.All.ToDictionary(action => action.Name);
+        foreach (var flow in cfg.Graph.Flows)
+        {
+            string name = cfg.FlowName(flow);
+            string[] aliases = cfg.FlowActions(flow.Id).Distinct().Where(actions.ContainsKey).Select(key =>
+            {
+                var synonyms = ActionSynonyms(key);
+                return NormalizeSettingsQuery($"{actions[key].SearchTerms} {synonyms.Zh} {synonyms.En}");
+            }).ToArray();
+            _workflowSearch.Add(new("behaviors", K.Behaviors.Title, NormalizeSettingsQuery(name), aliases,
+                Loc.F(K.Common.LabelWithContext, Loc.T(K.Behaviors.Title), SequenceSummary(cfg, flow)),
+                NormalizeSettingsQuery(Loc.T(K.Behaviors.Title)), flow.Id, name));
+        }
+        var indexed = new HashSet<(string, string)>();
+        var conflicts = cfg.ConflictIds();
+        foreach (var binding in cfg.Bindings)
+        {
+            bool key = binding.Source == TriggerSources.Keyboard;
+            string name = HotkeyDisplayName(binding);
+            string source = TriggerSummary(binding);
+            var flow = cfg.Graph.Flow(binding.EntryId);
+            string target = flow != null ? cfg.FlowName(flow) : Loc.T(K.Behaviors.Empty);
+            var title = key ? K.Settings.Hotkeys : K.Tray.Title;
+            _workflowSearch.Add(new(key ? "hotkeys" : "tray", title, NormalizeSettingsQuery($"{name} {source}"),
+                [NormalizeSettingsQuery(target)], Loc.F(K.Common.LabelWithContext, source, target),
+                NormalizeSettingsQuery(Loc.T(title)), binding.Id, name));
+            if (key && flow != null && binding.Enabled && binding.ToBinding() != null
+                && !conflicts.Contains(binding.Id) && cfg.RunnableFlow(binding)) IndexCaptureBranch(binding, flow, indexed);
+        }
     }
 }

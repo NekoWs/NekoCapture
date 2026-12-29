@@ -216,7 +216,7 @@ public sealed partial class CaptureController
             return BehaviorPorts.Done;
         }
         if (action is GestureActions.EditResult or GestureActions.EditLastStill or GestureActions.EditLastVideo)
-            return await RunBehaviorEditorAsync(action, context);
+            return await RunBehaviorEditorAsync(graph, node, context);
         ok = await RunChainStepAsync(action, context, false, recordingStarted: async () =>
         {
             if (!await emit(BehaviorPorts.Started)) throw new InvalidOperationException("Recording start branch failed");
@@ -227,8 +227,9 @@ public sealed partial class CaptureController
         return ok ? BehaviorPorts.Done : wasCancelled ? BehaviorPorts.Cancel : BehaviorPorts.Failed;
     }
 
-    async Task<string> RunBehaviorEditorAsync(string action, RunContext context)
+    async Task<string> RunBehaviorEditorAsync(BehaviorGraph graph, BehaviorNode node, RunContext context)
     {
+        string action = node.Action;
         if (_disposed || _editorEvent != null) return BehaviorPorts.Cancel;
         bool video = action == GestureActions.EditLastVideo
             || action == GestureActions.EditResult && context.LatestProduct == RunValue.Video;
@@ -262,6 +263,10 @@ public sealed partial class CaptureController
         try
         {
             editor.ManagedOutput = true;
+            if (node.Branches.TryGetValue(BehaviorPorts.Saved, out var saved) && saved.FirstOrDefault() is { } id
+                && graph.Node(id) is { } next)
+                editor.ShowBehaviorFollowUp(video && next.Action == GestureActions.CopyLast
+                    ? Loc.T(K.Common.CopyRecording) : GestureActions.LabelOf(next.Action));
             string exit = await closed.Task;
             if (_disposed || exit == BehaviorPorts.Cancel) return BehaviorPorts.Cancel;
             if (snapshot is not { } output) return outputFailed ? BehaviorPorts.Failed : BehaviorPorts.Closed;

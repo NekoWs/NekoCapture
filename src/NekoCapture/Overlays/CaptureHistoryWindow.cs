@@ -29,6 +29,7 @@ internal sealed partial class CaptureHistoryWindow : Window
     private readonly TextBlock _message, _status, _detail;
     private readonly Grid _listSurface = new();
     private readonly Border _stage;
+    private readonly StackPanel _emptyActions;
     private readonly Image _preview = new() { Stretch = Stretch.Uniform };
     private readonly Image _outgoingPreview = new() { Stretch = Stretch.Uniform };
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -78,17 +79,52 @@ internal sealed partial class CaptureHistoryWindow : Window
         left.Children.Add(_filter);
         _listSurface.Children.Add(_list);
         _listSurface.Children.Add(_message);
-        left.Children.Add(_listSurface);
-
+        _remove = ActionButton(K.History.Remove, RequestRemovalAsync);
+        _remove.Margin = new Thickness(0, 8, 0, 0);
+        DockPanel.SetDock(_remove, Dock.Bottom);
+        left.Children.Add(_remove);
         var imageLayer = new Grid { Margin = new Thickness(12), ClipToBounds = true };
         imageLayer.Children.Add(_outgoingPreview);
         imageLayer.Children.Add(_preview);
+        _emptyActions = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed,
+            Tag = "history-empty-controls" };
+        _emptyActions.Children.Add(new TextBlock { Text = Loc.T(K.History.Setup), FontSize = 15,
+            Foreground = Theme.TextBrush, FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) });
+        foreach (var (label, page) in new[] { (K.Common.ScreenshotHistory, "screenshot-history"),
+                     (K.Common.RecordingHistory, "recording-history") })
+        {
+            var link = Fluent.RoundButton(Loc.T(label), Theme.CardBg, Theme.Text, 14, true);
+            link.Background = Theme.CardBgBrush;
+            link.Foreground = Theme.TextBrush;
+            link.BorderThickness = new Thickness(1);
+            link.BorderBrush = Theme.StrokeFieldBrush;
+            link.Tag = "history-settings:" + page;
+            link.HorizontalAlignment = HorizontalAlignment.Center;
+            link.Margin = new Thickness(0, 4, 0, 4);
+            link.Click += (_, _) => SettingsWindow.ShowOrFocus(page);
+            _emptyActions.Children.Add(link);
+        }
+        imageLayer.Children.Add(_emptyActions);
         _stage = new Border { CornerRadius = new CornerRadius(12), Child = imageLayer };
         _detail = new TextBlock { Margin = new Thickness(0, 10, 0, 0), MinHeight = 20, TextTrimming = TextTrimming.CharacterEllipsis };
-        _status = new TextBlock { Margin = new Thickness(0, 4, 0, 4), Height = 20, TextTrimming = TextTrimming.CharacterEllipsis };
+        _status = new TextBlock { Margin = new Thickness(0, 4, 0, 4), MinHeight = 20, MaxHeight = 42,
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
         _save = ActionButton(K.Common.SaveAs, SaveSelectedAsync);
         _copy = ActionButton(K.Common.Copy, CopySelectedAsync);
         _edit = ActionButton(K.History.OpenEditor, EditSelectedAsync);
+        _list.MouseDoubleClick += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Left || !_edit.IsEnabled || e.OriginalSource is not DependencyObject source
+                || ItemsControl.ContainerFromElement(_list, source) is not ListBoxItem { IsSelected: true }) return;
+            e.Handled = true;
+            _ = EditSelectedAsync();
+        };
+        left.Children.Add(_listSurface);
+
+        _edit.ToolTip = _save.ToolTip = _list.ToolTip = Loc.T(K.History.Shortcuts);
+        _status.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = _status });
+        _detail.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = _detail });
         _cancel = ActionButton(K.Common.Cancel, () => { _operation?.Cancel(); return Task.CompletedTask; });
         var actions = new WrapPanel();
         actions.Children.Add(_save);
@@ -96,6 +132,9 @@ internal sealed partial class CaptureHistoryWindow : Window
         actions.Children.Add(_edit);
         actions.Children.Add(_cancel);
         var right = new DockPanel();
+        var removal = BuildRemovalPrompt();
+        DockPanel.SetDock(removal, Dock.Bottom);
+        right.Children.Add(removal);
         DockPanel.SetDock(actions, Dock.Bottom);
         DockPanel.SetDock(_status, Dock.Bottom);
         DockPanel.SetDock(_detail, Dock.Bottom);
@@ -136,7 +175,10 @@ internal sealed partial class CaptureHistoryWindow : Window
         Fluent.PopupEnter(this);
         ContentRendered += (_, _) =>
         {
-            if (!IsClosing) Fluent.CascadeIn([left, _stage, _detail, actions]);
+            if (IsClosing) return;
+            Fluent.CascadeIn([left, _stage, _detail, actions]);
+            if (IsActive && _list.SelectedItem != null && (!IsKeyboardFocusWithin || IsKeyboardFocused))
+                (_list.ItemContainerGenerator.ContainerFromItem(_list.SelectedItem) as ListBoxItem)?.Focus();
         };
         RefreshEntries();
     }
@@ -163,8 +205,25 @@ internal sealed partial class CaptureHistoryWindow : Window
         {
             e.Handled = true;
             if (e.IsRepeat) return;
-            if (_operation != null) _operation.Cancel();
+            if (_removalTarget != null) CancelRemoval();
+            else if (_operation != null) _operation.Cancel();
             else Close();
+        }
+        else if (_filter.IsDropDownOpen || e.Key == Key.ImeProcessed) return;
+        else if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None && _remove.IsEnabled && _list.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) _ = RequestRemovalAsync();
+        }
+        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && _edit.IsEnabled && _list.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) _ = EditSelectedAsync();
+        }
+        else if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control && _save.IsEnabled)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) _ = SaveSelectedAsync();
         }
         else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && _copy.IsEnabled)
         {
@@ -180,7 +239,8 @@ internal sealed partial class CaptureHistoryWindow : Window
         _message.Foreground = _status.Foreground = _detail.Foreground = Theme.TextDimBrush;
         Resources["CaptureListText"] = Theme.TextBrush.CloneCurrentValue();
         Resources["CaptureListDetail"] = Theme.TextDimBrush.CloneCurrentValue();
-        foreach (var button in new[] { _save, _copy, _edit, _cancel })
+        _removalText.Foreground = Theme.TextBrush;
+        foreach (var button in new[] { _save, _copy, _edit, _cancel, _remove, _keep, _confirmRemoval })
         {
             button.Foreground = Theme.TextBrush;
             button.Background = Theme.CardBgBrush;
@@ -249,9 +309,13 @@ internal sealed partial class CaptureHistoryWindow : Window
         _list.SelectedItem = _rows.FirstOrDefault(row => row.Entry.Id == selected?.Id) ?? _rows.FirstOrDefault();
         _refreshing = false;
         _message.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _message.Text = !_history.Ready ? Loc.T(K.History.Loading)
-            : !_settings.Current.ScreenshotHistoryEnabled && !_settings.Current.RecordingHistoryEnabled && _history.Entries.Count == 0
-                ? Loc.T(K.History.EnableHint) : Loc.T(K.History.Empty);
+        var settings = _settings.Current;
+        string summary = RetentionHint(settings, filter);
+        _message.Text = !_history.Ready ? Loc.T(K.History.Loading) :
+            summary.Length > 0 ? summary + Environment.NewLine + Loc.T(K.History.Awaiting) :
+            Loc.T(filter == 1 ? K.History.NoShots : filter == 2 ? K.History.NoClips : K.History.EnableHint);
+        _emptyActions.Visibility = _history.Ready && entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _detail.Visibility = _status.Visibility = entries.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         SelectEntry();
     }
 
@@ -259,10 +323,15 @@ internal sealed partial class CaptureHistoryWindow : Window
     {
         var row = _list.SelectedItem as Row;
         _detail.Text = row?.Detail ?? "";
+        string copy = Loc.T(row?.Entry.Video == null ? K.Common.Copy : K.Common.CopyRecording);
+        _copy.Content = copy;
+        _copy.ToolTip = Loc.T(K.History.Shortcuts);
+        AutomationProperties.SetName(_copy, copy);
         if (_selection == row?.Entry) { UpdateButtons(); return; }
+        _removalTarget = null;
         _selection = row?.Entry;
         UpdateButtons();
-        _status.Text = "";
+        _status.Text = _selection == null ? "" : Loc.T(K.History.Shortcuts);
         _previewRequest++;
         if (!_previewRunning) _ = UpdatePreviewAsync();
     }

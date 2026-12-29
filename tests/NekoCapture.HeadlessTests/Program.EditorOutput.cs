@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using NekoCapture.Capture;
@@ -14,7 +15,7 @@ namespace NekoCapture.HeadlessTests;
 
 static partial class Program
 {
-    static void TestEditorOutputFeedback() => CheckEditorOutputFeedback(video: false);
+    static void TestEditorOutputFeedback() => InBothLanguages(() => CheckEditorOutputFeedback(video: false));
 
     static void CheckEditorOutputFeedback(bool video)
     {
@@ -36,6 +37,7 @@ static partial class Program
         var oldContext = SynchronizationContext.Current;
         int outputs = 0, failures = 0, closes = 0;
         window.ManagedOutput = true;
+        window.ShowBehaviorFollowUp(Loc.T(K.Common.CopyRecording));
         window.OutputReady += output =>
         {
             using var lease = output.Frames as IDisposable;
@@ -48,6 +50,8 @@ static partial class Program
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(window.Dispatcher));
             var root = (FrameworkElement)window.Content;
+            root.Resources[typeof(ScrollBar)] = Fluent.ScrollBarStyle();
+            ((Grid)root).Background = Theme.WindowBgSolidBrush;
             window.Content = null;
             source.RootVisual = root;
             var size = new Size(900, 660);
@@ -60,16 +64,20 @@ static partial class Program
             var copy = buttons.Single(button => AutomationProperties.GetAutomationId(button) == "editor-copy");
             var saveCheck = VisualChildren(save).OfType<SvgIcon>().Single(icon => icon.Icon == "check");
             var copyCheck = VisualChildren(copy).OfType<SvgIcon>().Single(icon => icon.Icon == "check");
+            var handoff = buttons.Single(button => AutomationProperties.GetAutomationId(button) == "editor-behavior-output");
+            var next = VisualChildren(root).OfType<TextBlock>().Single(text => Equals(text.Tag, "editor-follow-up"));
+            Require(handoff.IsVisible && next.Text == Loc.F(K.Editor.NextStep, Loc.T(K.Common.CopyRecording)),
+                "A managed editor must disclose the next action before any result has been submitted.");
             double width = save.ActualWidth;
             Require(buttons.All(button => AutomationProperties.GetName(button) != Loc.T(K.Common.Done))
                 && saveCheck.Opacity == 0 && copyCheck.Opacity == 0,
                 "Output buttons must start with their operation icons and expose no Done action.");
 
-            string exported = Path.Combine(_output, "editor-feedback.gif");
+            string exported = Path.Combine(_output, video || Loc.IsEnglish ? "editor-feedback.gif" : "editor-feedback-zh.gif");
             Environment.SetEnvironmentVariable("NC_TEST_EXPORT", exported);
             Environment.SetEnvironmentVariable("NC_TEST_ENCODE_FAIL", null);
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(!save.IsEnabled && !copy.IsEnabled, "An output task must disable concurrent export and copy.");
+            Require(!save.IsEnabled && !copy.IsEnabled && !handoff.IsEnabled, "An output task must disable concurrent export and copy.");
             AwaitFrame(() => saveCheck.Opacity > 0.99 && save.IsEnabled);
             Require(File.Exists(exported) && outputs == 1 && failures == 0 && closes == 0
                 && copyCheck.Opacity == 0 && Math.Abs(save.ActualWidth - width) < 0.1,
@@ -84,6 +92,18 @@ static partial class Program
             Require(!File.Exists(rejected) && saveCheck.Opacity == 0 && outputs == 1 && closes == 0,
                 "Failed exports must keep the normal icon and leave the editor open for a retry.");
 
+            Require(handoff.IsEnabled && next.Text == Loc.F(K.Editor.AfterClose, Loc.T(K.Common.CopyRecording)),
+                "A failed retry must not discard the previous successful edit.");
+            Click(handoff);
+            Require(outputs == 2 && failures == 1 && closes == 0, "Handing off edits must not close the editor.");
+            var picture = RenderIcons(root, 720, 510);
+            var rail = VisualChildren(root).OfType<ScrollViewer>().Single(item => Equals(item.Tag, "editor-tool-scroll"));
+            var track = VisualChildren(rail).OfType<ScrollBar>().Single(bar => bar.Orientation == Orientation.Vertical);
+            var right = VisualChildren(rail).OfType<Button>().Where(button => button.ActualWidth > 0)
+                .Max(button => button.TranslatePoint(new Point(button.ActualWidth, 0), rail).X);
+            Require(track.IsVisible && track.TranslatePoint(new Point(), rail).X >= right - 0.5,
+                "At minimum width the editor scrollbar must not cover the tool buttons.");
+            BgraImage.SavePng(BgraImage.FromSource(picture)!, Path.Combine(_output, Loc.IsEnglish ? "ux-editor-en.png" : "ux-editor-zh.png"));
             if (!video) return;
             Environment.SetEnvironmentVariable("NC_TEST_ENCODE_FAIL", null);
             foreach (string extension in new[] { "mp4", "webm" })

@@ -11,8 +11,8 @@ internal sealed partial class ResidentHost
     private NotifyIconData IconData() => new()
     {
         Size = Marshal.SizeOf<NotifyIconData>(), Window = _window, Id = 1, Flags = 7, Callback = 0x8001,
-        Icon = _paused && _pausedIcon != IntPtr.Zero ? _pausedIcon : _icon, Tip = (_paused ? _manifest.PausedTooltip : _manifest.Tooltip) is { Length: > 127 } text ? text[..127]
-            : _paused ? _manifest.PausedTooltip : _manifest.Tooltip
+        Icon = _pausedByUser && _pausedIcon != IntPtr.Zero ? _pausedIcon : _icon, Tip = (_pausedByUser ? _manifest.PausedTooltip : _manifest.Tooltip) is { Length: > 127 } text ? text[..127]
+            : _pausedByUser ? _manifest.PausedTooltip : _manifest.Tooltip
     };
 
     private bool _iconAdded;

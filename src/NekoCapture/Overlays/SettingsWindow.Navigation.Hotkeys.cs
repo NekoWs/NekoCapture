@@ -20,14 +20,35 @@ public sealed partial class SettingsWindow
 
     private void OpenSettingsBinding(GestureBindingDto binding, Action<StackPanel>? afterLayout = null)
     {
-        string id = "binding:" + binding.Id;
-        _settingsPages[id] = new(id, "hotkeys", "hotkeys", K.Hotkeys.Shortcut, Str.Empty, "keyboard", 0,
+        var page = BindingPage(binding);
+        _settingsPages[page.Id] = page;
+        NavigateSettings(page.Id, true, afterLayout);
+    }
+
+    private SettingsPage BindingPage(GestureBindingDto binding)
+    {
+        bool key = binding.Source == TriggerSources.Keyboard;
+        string source = key ? "hotkeys" : "tray";
+        return new("binding:" + binding.Id, source, source, K.Hotkeys.Shortcut, Str.Empty, key ? "keyboard" : "tray", key ? 0 : 11,
             panel => BuildSettingsBindingDetail(panel, binding), () => HotkeyDisplayName(binding));
-        NavigateSettings(id, true, afterLayout);
+    }
+
+    private void RefreshBindingSource(GestureBindingDto binding)
+    {
+        var page = BindingPage(binding);
+        _settingsPages[page.Id] = page;
+        _cat = page.Category;
+        _settingsTrail.Clear();
+        _settingsTrail.AddRange(CanonicalSettingsPath(page.Id));
+        PaintSettingsNavigation();
+        RenderSettingsBreadcrumbs();
     }
 
     private void BuildSettingsBindingDetail(StackPanel panel, GestureBindingDto binding)
     {
+        _hotClashSync.Clear();
+        _triggerConflicts = _settings.Current.Gestures.ConflictOwners();
+        _hotBoxes.Clear();
         panel.Children.Add(BuildBindingInputCard(binding));
         panel.Children.Add(BuildBindingBehaviorCard(binding));
     }

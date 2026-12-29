@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -56,16 +57,28 @@ public sealed partial class SettingsWindow
         source.SelectionChanged += (_, _) =>
         {
             if (source.SelectedItem is not ComboBoxItem { Tag: string id } || id == binding.Source) return;
-            binding.Source = id; CommitHotkeys(); TransitionContent(input, RenderInput);
+            binding.Source = id;
+            RefreshBindingSource(binding);
+            CommitHotkeys();
+            TransitionContent(input, RenderInput);
         };
         AutomationProperties.SetName(source, Loc.T(K.Triggers.Source));
         rows.Children.Add(LabeledRow(Loc.T(K.Triggers.Source), source, Loc.T(K.Triggers.Source)));
         rows.Children.Add(input); RenderInput(); PaintEnabled();
+        var status = WorkflowNote("", true);
+        status.Tag = "binding-status";
+        rows.Children.Add(status);
         var card = AboutCard(rows); card.Tag = "settings-binding-input"; card.Padding = new Thickness(20);
         var stroke = new SolidColorBrush(Theme.Stroke); card.BorderBrush = stroke;
         void PaintConflict()
         {
-            bool conflict = _settings.Current.Gestures.ConflictIds().Contains(binding.Id);
+            string message = BindingStatus(binding);
+            bool awaitingKey = message == Loc.T(K.Behaviors.MissingKey);
+            status.Text = awaitingKey ? Loc.T(K.Behaviors.AddKeyTip) : message;
+            status.Foreground = awaitingKey || message == Loc.T(K.Behaviors.Paused) || message == Loc.T(K.Behaviors.NoConnection)
+                ? Theme.TextDimBrush : new SolidColorBrush(Theme.Danger);
+            status.Visibility = status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            bool conflict = _triggerConflicts.ContainsKey(binding.Id);
             card.ToolTip = conflict ? Loc.T(K.Hotkeys.AnotherHotkeyAlreadyUsesThis) : null;
             stroke.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(conflict ? Theme.Danger : Theme.Stroke,
                 TimeSpan.FromMilliseconds(Fluent.Motion.StateMs)) { EasingFunction = Fluent.Motion.ElegantEase() });
@@ -83,6 +96,7 @@ public sealed partial class SettingsWindow
         var action = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(12, 0, 0, 0) };
         var open = AboutButton(K.Hotkeys.EditSharedBehavior);
+        open.Tag = "binding-edit-shared";
         open.Click += (_, _) => OpenSettingsFlow(binding.EntryId);
         var create = TriggerAddButton(K.Hotkeys.CreateAndLinkBehavior, "settings-create-linked-behavior",
             () => CreateSettingsBehavior(binding), primary: true);
@@ -90,25 +104,65 @@ public sealed partial class SettingsWindow
         action.Children.Add(open);
         action.Children.Add(create);
         var details = new StackPanel();
+        var preview = WorkflowNote("");
+        preview.Tag = "binding-preview";
+        preview.Foreground = Theme.TextBrush;
+        preview.Margin = new Thickness(0, 10, 0, 4);
+        void RefreshPreview()
+        {
+            var config = _settings.Current.Gestures;
+            preview.Text = config.Graph.Flow(binding.EntryId) is { } target ? SequenceSummary(config, target, binding) : "";
+            preview.Visibility = preview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        _hotClashSync.Add(RefreshPreview);
+        var original = binding.EntryId;
+        bool hadOverrides = binding.Overrides.Count > 0;
         void RenderDetails()
         {
-            bool connected = _settings.Current.Gestures.Graph.Flow(binding.EntryId) != null;
-            open.Visibility = connected ? Visibility.Visible : Visibility.Hidden;
-            create.Visibility = connected ? Visibility.Hidden : Visibility.Visible;
+            var cfg = _settings.Current.Gestures;
+            var flow = cfg.Graph.Flow(binding.EntryId);
+            open.Visibility = flow != null ? Visibility.Visible : Visibility.Collapsed;
+            create.Visibility = flow == null ? Visibility.Visible : Visibility.Collapsed;
+            create.IsEnabled = cfg.Graph.Flows.Count < BehaviorGraph.MaxFlows;
             details.Children.Clear();
+            RefreshPreview();
+            if (hadOverrides && binding.EntryId != original)
+                details.Children.Add(WorkflowNote(Loc.T(K.Behaviors.SwapHint)));
+            if (flow == null) return;
+            details.Children.Add(preview);
+            var index = new BehaviorEditing(cfg);
+            int others = index.Users(flow.Id).Count(b => b != binding) + index.Callers(flow.Id).Count();
+            string editText = Loc.T(others == 0 ? K.Behaviors.EditOwn : K.Hotkeys.EditSharedBehavior);
+            open.Content = editText;
+            AutomationProperties.SetName(open, editText);
+            if (others != 0)
+            {
+                details.Children.Add(WorkflowNote(Loc.F(K.Behaviors.SharedCount, others)));
+                var copy = AboutButton(K.Behaviors.UseCopy);
+                copy.Tag = "binding-use-copy";
+                copy.ToolTip = Loc.T(K.Behaviors.CopyHint);
+                copy.Margin = new Thickness(0, 4, 0, 0);
+                copy.HorizontalAlignment = HorizontalAlignment.Left;
+                copy.Click += (_, _) => DuplicateBehavior(flow, binding);
+                details.Children.Add(copy);
+            }
             var parameters = BindingParameterOverrides(binding);
             if (parameters.Children.Count == 0) return;
             var heading = WorkflowHeading(Loc.T(K.Triggers.Parameters));
             heading.Margin = new Thickness(0, 14, 0, 0);
             details.Children.Add(heading);
+            details.Children.Add(WorkflowNote(Loc.T(K.Behaviors.PerTrigger)));
             details.Children.Add(parameters);
         }
+        var select = BindingTargetSelector();
         var picker = BehaviorEntryPicker(binding.EntryId, id =>
         {
-            SetBindingBehavior(binding, id);
+            select(binding, id);
             CommitHotkeys(); TransitionContent(details, RenderDetails);
         });
+        picker.Tag = "binding-target";
         picker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        picker.MaxWidth = double.PositiveInfinity;
         AutomationProperties.SetName(picker, Loc.T(K.Hotkeys.ChooseBehavior));
         var entry = new DockPanel();
         DockPanel.SetDock(action, Dock.Right);
@@ -126,10 +180,23 @@ public sealed partial class SettingsWindow
             element.HorizontalAlignment = HorizontalAlignment.Right;
     }
 
+    // 每个下拉框独立保留本页内切换前的参数，运行配置只含当前目标的设置。
+    private static Action<GestureBindingDto, string> BindingTargetSelector()
+    {
+        var previous = new Dictionary<string, Dictionary<string, Dictionary<string, JsonElement>>>();
+        return (binding, id) =>
+        {
+            if (binding.EntryId == id) return;
+            if (binding.EntryId.Length > 0 && binding.Overrides.Count > 0) previous[binding.EntryId] = binding.Overrides;
+            SetBindingBehavior(binding, id);
+            if (previous.Remove(id, out var values)) binding.Overrides = values;
+        };
+    }
+
     private static void SetBindingBehavior(GestureBindingDto binding, string id)
     {
         binding.EntryId = id;
-        binding.Overrides.Clear();
+        binding.Overrides = new();
         if (id.Length != 0) return;
         binding.Actions = binding.OnFail = Array.Empty<string>();
         binding.OnComplete = null;

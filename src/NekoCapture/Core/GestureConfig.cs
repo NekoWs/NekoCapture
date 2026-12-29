@@ -250,25 +250,28 @@ public sealed partial class GestureConfig
     /// <summary>哪些启用中的绑定在「组合键 + 触发方式」上撞了车：同一个键位触发上挂着多条，
     /// 引擎按优先级与顺序只走第一条，排在后面的永远不触发。非法或空组合键压根不进引擎，不参与判定。</summary>
     /// <returns>撞车绑定的 Id 集合——只收排在后面那几条，第一条照常触发、不标；没有撞车时为空集。</returns>
-    public HashSet<string> ConflictIds()
+    public HashSet<string> ConflictIds() => ConflictOwners().Keys.ToHashSet();
+
+    /// <summary>按引擎优先级和列表顺序，找出每个重复触发实际让位的入口。</summary>
+    /// <returns>重复项标识到优先绑定的映射。</returns>
+    internal Dictionary<string, GestureBindingDto> ConflictOwners()
     {
-        var seen = new HashSet<string>();
-        var clash = new HashSet<string>();
-        foreach (var b in Bindings)
+        var first = new Dictionary<string, GestureBindingDto>();
+        var conflicts = new Dictionary<string, GestureBindingDto>();
+        foreach (var binding in Bindings.OrderBy(item => item.Priority))
         {
-            if (!b.Enabled || !HasRunnableEntry(b)) continue;
-            if (b.Source != TriggerSources.Keyboard)
+            if (!binding.Enabled || !HasRunnableEntry(binding)) continue;
+            string key;
+            if (binding.Source == TriggerSources.Keyboard)
             {
-                if (b.Source is TriggerSources.TrayClick or TriggerSources.TrayDoubleClick && !seen.Add(b.Source)) clash.Add(b.Id);
-                continue;
+                if (binding.ToBinding() is not { } parsed) continue;
+                key = $"{parsed.Chord.Mods}|{parsed.Chord.Key}|{parsed.Trigger}";
             }
-            var spec = HotkeySpec.Parse(b.Chord);
-            if (spec == null) continue;
-            // 组合键按解析结果比，不按字符串比：Ctrl+Alt+A 与 ALT+CTRL+A 是同一个键。
-            string key = $"{spec.Ctrl}|{spec.Alt}|{spec.Shift}|{spec.Win}|{spec.VirtualKey}|{b.Trigger}";
-            if (!seen.Add(key)) clash.Add(b.Id);
+            else if (binding.Source is TriggerSources.TrayClick or TriggerSources.TrayDoubleClick) key = binding.Source;
+            else continue;
+            if (!first.TryAdd(key, binding)) conflicts[binding.Id] = first[key];
         }
-        return clash;
+        return conflicts;
     }
 
     /// <summary>「截图」键位文案（就绪卡用）：对当前范围截图与整帧即时截图都算截图。

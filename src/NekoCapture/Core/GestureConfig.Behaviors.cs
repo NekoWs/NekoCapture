@@ -4,8 +4,16 @@ namespace NekoCapture.Core;
 public sealed partial class GestureConfig
 {
     bool HasRunnableEntry(GestureBindingDto binding) => binding.EntryId.Length > 0
-        ? Graph.IsValid(binding.EntryId)
+        ? RunnableFlow(binding)
         : binding.Actions.Any(GestureActions.IsValid) || binding.OnComplete?.Any(GestureActions.IsValid) == true;
+
+    /// <summary>排除空行为，按触发实际指定的调用目标校验引用与循环。</summary>
+    /// <param name="binding">待检查的触发。</param>
+    /// <returns>对应的运行入口结构是否合法。</returns>
+    internal bool RunnableFlow(GestureBindingDto binding) =>
+        Graph.Flow(binding.EntryId)?.Steps.Count > 0 &&
+        (binding.Overrides.Values.Any(values => values.ContainsKey(nameof(BehaviorNode.TargetId)))
+            ? BindingGraph(binding) : Graph).IsValid(binding.EntryId);
 
     /// <summary>判断组合键是否配置了有效的长按入口。</summary>
     /// <param name="chord">待匹配的组合键。</param>
@@ -108,6 +116,18 @@ public sealed partial class GestureConfig
             break;
         }
         return result;
+    }
+
+    /// <summary>为自动创建的行为取不与现有入口重名的名称。</summary>
+    /// <param name="name">模板或副本的名称。</param>
+    /// <param name="current">正在填充的空行为，检查时忽略自身。</param>
+    /// <returns>原名称或附加序号的名称。</returns>
+    internal string UniqueFlowName(string name, BehaviorFlow? current = null)
+    {
+        var used = Graph.Flows.Where(flow => flow != current).Select(FlowName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string unique = name;
+        for (int suffix = 2; used.Contains(unique); suffix++) unique = $"{name} {suffix}";
+        return unique;
     }
 
     /// <summary>入口的界面名称，未命名时按首动作取名。</summary>

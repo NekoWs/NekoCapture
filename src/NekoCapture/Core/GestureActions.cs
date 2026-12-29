@@ -22,6 +22,9 @@ public readonly struct GestureAction
     /// <param name="desc">详细说明文案。</param>
     public GestureAction(string name, Str label, Str desc) { Name = name; _label = label; _desc = desc; }
 
+    /// <summary>动作选择器和设置搜索共用的双语索引。</summary>
+    internal string SearchTerms => $"{_label.Zh} {_label.En} {_desc.Zh} {_desc.En} {Name}";
+
     readonly Str _label;
     readonly Str _desc;
 }

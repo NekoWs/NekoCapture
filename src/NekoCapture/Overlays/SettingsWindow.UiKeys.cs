@@ -17,9 +17,6 @@ public sealed partial class SettingsWindow : Window
         };
         var box = Fluent.UiKeyBinding(get());
         box.EmptyHint = Loc.T(K.Hotkeys.ClickToSet);
-        bool wasPaused = false;
-        box.CaptureBegan += () => { wasPaused = HotkeyManager.Paused; HotkeyManager.Paused = true; };
-        box.CaptureEnded += () => HotkeyManager.Paused = wasPaused;
         box.Picked += chord =>
         {
             set(chord);

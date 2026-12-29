@@ -45,7 +45,7 @@ public sealed partial class SettingsWindow
         nav.VerticalAlignment = VerticalAlignment.Top; workspace.Children.Add(nav);
         foreach (var (label, iconId, selected) in new[]
         {
-            (K.Settings.Hotkeys, "keyboard", false), (K.Common.Capture, "crop", true), (K.Common.Recording, "video", false),
+            (K.SettingsNavigation.TriggersAndBehaviors, "keyboard", false), (K.Common.Capture, "crop", true), (K.Common.Recording, "video", false),
         })
         {
             var row = new Grid { Margin = new Thickness(12, 0, 8, 0) };

@@ -19,6 +19,9 @@ public sealed partial class SettingsWindow
 
     private void BuildTrayPage(StackPanel panel)
     {
+        _hotClashSync.Clear();
+        _hotBoxes.Clear();
+        _triggerConflicts = _settings.Current.Gestures.ConflictOwners();
         var clicks = new StackPanel();
         clicks.Children.Add(TrayBehaviorRow(TriggerSources.TrayClick, K.Triggers.TrayClick));
         clicks.Children.Add(TrayBehaviorRow(TriggerSources.TrayDoubleClick, K.Triggers.TrayDoubleClick));
@@ -26,10 +29,16 @@ public sealed partial class SettingsWindow
         panel.Children.Add(SettingsCard(clicks));
 
         panel.Children.Add(SectionHeader(Loc.T(K.Tray.MenuSection)));
+        panel.Children.Add(WorkflowNote(Loc.T(K.Tray.EditHint)));
+        _trayRecovery = new StackPanel();
+        panel.Children.Add(_trayRecovery);
+        ShowTriggerRecovery();
         _trayMenuList = new StackPanel();
         var menu = new StackPanel();
         menu.Children.Add(_trayMenuList);
         var add = TriggerAddButton(K.Triggers.AddMenuItem, "settings-tray-add", AddTrayMenuItem);
+        add.IsEnabled = _settings.Current.Gestures.Graph.Flows.Count < BehaviorGraph.MaxFlows;
+        if (!add.IsEnabled) menu.Children.Add(WorkflowNote(Loc.T(K.Behaviors.TooLarge), true));
         add.Margin = new Thickness(0, 6, 0, 0);
         menu.Children.Add(add);
         var card = SettingsCard(menu);
@@ -43,13 +52,49 @@ public sealed partial class SettingsWindow
     /// <returns>可直接放进卡片的一行。</returns>
     private FrameworkElement TrayBehaviorRow(string source, Str label)
     {
-        var binding = _settings.Current.Gestures.Bindings.FirstOrDefault(item => item.Source == source);
+        var rows = new StackPanel();
+        var matches = _settings.Current.Gestures.Bindings.Where(item => item.Source == source).OrderBy(item => item.Priority).ToArray();
+        if (matches.Length == 0) rows.Children.Add(TrayClickRow(source, label, null));
+        foreach (var binding in matches) rows.Children.Add(TrayClickRow(source, label, binding));
+        return rows;
+    }
+
+    private FrameworkElement TrayClickRow(string source, Str label, GestureBindingDto? binding)
+    {
+        var enabled = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+        var edit = TrayBindingButton(() => binding);
+        edit.IsEnabled = binding != null;
+        var select = BindingTargetSelector();
         var combo = FlowCombo(binding?.EntryId ?? "", id =>
         {
-            if (binding == null) return;
-            binding.EntryId = id; CommitHotkeys();
+            if (binding == null)
+            {
+                if (id.Length == 0) return;
+                binding = new GestureBindingDto { Id = "user." + Guid.NewGuid().ToString("N"), Source = source };
+                _settings.Current.Gestures.Bindings.Add(binding);
+                edit.IsEnabled = true;
+                edit.Tag = "tray-details:" + binding.Id;
+                enabled.Content = EnableSwitch(binding, () => { });
+            }
+            select(binding, id);
+            CommitHotkeys();
         });
-        return LabeledRow(Loc.T(label), combo, Loc.T(K.Triggers.TargetHint));
+        combo.Tag = "tray-action:" + source;
+        if (binding != null) enabled.Content = EnableSwitch(binding, () => { });
+        var controls = new DockPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        DockPanel.SetDock(edit, Dock.Right); controls.Children.Add(edit);
+        controls.Children.Add(enabled);
+        controls.Children.Add(combo);
+        var note = WorkflowNote("", true);
+        void Paint()
+        {
+            note.Text = binding == null || !binding.Enabled || binding.EntryId.Length == 0 ? "" : BindingStatus(binding);
+            note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            combo.Opacity = binding?.Enabled == false ? 0.65 : 1;
+        }
+        _hotClashSync.Add(Paint);
+        Paint();
+        return new StackPanel { Children = { LabeledRow(Loc.T(label), controls, Loc.T(K.Triggers.TargetHint)), note } };
     }
 
     private static bool IsTrayMenuItem(GestureBindingDto binding) => binding.Source == TriggerSources.TrayMenu;
@@ -75,6 +120,7 @@ public sealed partial class SettingsWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var handle = TrayIconHandle(binding);
         handle.Margin = new Thickness(0, 0, 8, 0);
         grid.Children.Add(handle);
@@ -82,12 +128,24 @@ public sealed partial class SettingsWindow
         var name = TrayMenuName(binding);
         Grid.SetColumn(name, 1); grid.Children.Add(name);
 
-        var behavior = FlowCombo(binding.EntryId, id => { binding.EntryId = id; CommitHotkeys(); });
+        var select = BindingTargetSelector();
+        var behavior = FlowCombo(binding.EntryId, id =>
+        {
+            select(binding, id);
+            CommitHotkeys();
+            if (handle.Child is SvgIcon icon) icon.Icon = TrayMenuIcons.Resolve(_settings.Current.Gestures, binding);
+            if (binding.Name.Length != 0) return;
+            grid.Children.Remove(name);
+            name = TrayMenuName(binding); Grid.SetColumn(name, 1); grid.Children.Add(name);
+        });
+        behavior.MaxWidth = 178;
         behavior.Margin = new Thickness(10, 0, 0, 0);
         Grid.SetColumn(behavior, 2); grid.Children.Add(behavior);
 
+        var edit = TrayBindingButton(() => binding);
+        Grid.SetColumn(edit, 3); grid.Children.Add(edit);
         var remove = TrayDeleteButton(binding);
-        Grid.SetColumn(remove, 3); grid.Children.Add(remove);
+        Grid.SetColumn(remove, 4); grid.Children.Add(remove);
 
         var card = new Border
         {
@@ -219,16 +277,11 @@ public sealed partial class SettingsWindow
     /// <returns>名称那一格。</returns>
     private FrameworkElement TrayMenuName(GestureBindingDto binding)
     {
-        var host = new ContentControl { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 240 };
+        var host = new ContentControl { VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, ClipToBounds = true };
         void Show()
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock
-            {
-                Text = HotkeyDisplayName(binding), FontSize = 13, Foreground = Theme.TextBrush,
-                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 190,
-            });
+            var row = new DockPanel();
             var rename = SettingsListAction("edit", K.Hotkeys.RenameThisHotkey, () =>
             {
                 host.Content = RenameBox(HotkeyDisplayName(binding), value =>
@@ -237,7 +290,15 @@ public sealed partial class SettingsWindow
                 }, Show);
             });
             rename.Width = 22; rename.Height = 20; rename.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(rename, Dock.Right);
             row.Children.Add(rename);
+            string title = HotkeyDisplayName(binding);
+            row.Children.Add(new TextBlock
+            {
+                Text = title, ToolTip = title, FontSize = 13, Foreground = Theme.TextBrush,
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                Opacity = binding.Enabled ? 1 : 0.6,
+            });
             host.Content = row;
         }
         Show();
@@ -249,23 +310,20 @@ public sealed partial class SettingsWindow
     /// <returns>图标按钮。</returns>
     private Button TrayDeleteButton(GestureBindingDto binding)
     {
-        var button = SettingsListAction("trash", K.Settings.DeleteThisHotkey, () =>
-        {
-            _settings.Mutate(settings => settings.Gestures.Bindings.RemoveAll(item => item.Id == binding.Id));
-            CommitHotkeys(); RenderTrayMenu();
-        });
+        var button = SettingsListAction("trash", K.Settings.DeleteThisHotkey, () => DetachHotkeyAnimated(binding));
         button.Width = 24; button.Height = 22;
         button.Margin = new Thickness(8, 0, 0, 0);
         return button;
     }
 
-    /// <summary>新增一枚菜单项：重建列表后只让新行播放入场动画，不重播整列的入场。</summary>
+    /// <summary>新建独立托盘菜单项并进入详情。</summary>
     private void AddTrayMenuItem()
     {
-        _settings.Mutate(settings => settings.Gestures.AddTrayMenu(Loc.T(K.Triggers.NewMenuItem)));
-        AppHost.Current.InstallHotkeys(); RenderTrayMenu();
-        if (_trayMenuList?.Children.Count > 0 && _trayMenuList.Children[^1] is FrameworkElement last)
-            PopIn(last, TimeSpan.Zero);
+        if (_settings.Current.Gestures.Graph.Flows.Count >= BehaviorGraph.MaxFlows) return;
+        GestureBindingDto? binding = null;
+        _settings.Mutate(settings => binding = settings.Gestures.AddTrayMenu(settings.Gestures.UniqueFlowName(Loc.T(K.Triggers.NewMenuItem))));
+        AppHost.Current.InstallHotkeys();
+        if (binding != null) OpenSettingsBinding(binding);
     }
 
     /// <summary>行为下拉：只列共享行为入口，空串表示不执行。</summary>
@@ -274,16 +332,20 @@ public sealed partial class SettingsWindow
     /// <returns>可直接放进一行右侧的下拉框。</returns>
     private ComboBox FlowCombo(string selected, Action<string> save)
     {
-        var cfg = _settings.Current.Gestures;
-        var combo = Fluent.Ui(new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 130 });
-        combo.Items.Add(new ComboBoxItem { Content = Loc.T(K.Behaviors.Empty), Tag = "" });
-        foreach (var flow in cfg.Graph.Flows)
-            combo.Items.Add(new ComboBoxItem { Content = cfg.FlowName(flow), Tag = flow.Id });
-        combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == selected) ?? combo.Items[0];
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (combo.SelectedItem is ComboBoxItem { Tag: string id }) save(id);
-        };
+        var combo = BehaviorEntryPicker(selected, save);
+        combo.MinWidth = 118;
+        combo.MaxWidth = 216;
         return combo;
+    }
+
+    private Button TrayBindingButton(Func<GestureBindingDto?> read)
+    {
+        var edit = SettingsListAction("chevron-right", K.SettingsNavigation.EditEntry, () =>
+        {
+            if (read() is { } binding) OpenSettingsBinding(binding);
+        });
+        edit.Margin = new Thickness(4, 0, 0, 0);
+        edit.Tag = "tray-details:" + read()?.Id;
+        return edit;
     }
 }

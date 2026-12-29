@@ -74,7 +74,7 @@ public sealed partial class SettingsWindow : Window
         }
         foreach (var paint in _hotClashSync) paint();
         _refreshingTheme = true;
-        try { _behaviorFlowTabs = null; RenderBehaviors(); }
+        try { RenderBehaviors(); }
         finally { _refreshingTheme = false; }
     }
 

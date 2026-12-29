@@ -147,6 +147,7 @@ public sealed partial class EditorWindow : Window
                 throw;
             }
         }
+        MarkBehaviorOutput();
     }
 
     sealed class ExportProgress(int count, Action<int> publish) : IProgress<int>

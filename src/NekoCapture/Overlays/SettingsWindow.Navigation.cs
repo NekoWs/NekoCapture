@@ -24,7 +24,7 @@ public sealed partial class SettingsWindow
         while (next != null && _settingsPages.TryGetValue(next, out var page) && !path.Contains(next))
         {
             path.Insert(0, next);
-            next = next == "flow" && _settingsPages.ContainsKey(_flowReturnPage) ? _flowReturnPage : page.Parent;
+            next = next is "flow" or "new-behavior" && _settingsPages.ContainsKey(_flowReturnPage) ? _flowReturnPage : page.Parent;
         }
         return path;
     }
@@ -33,6 +33,12 @@ public sealed partial class SettingsWindow
     {
         id = ResolveSettingsPage(id);
         if (id == _currentSettingsPage && !SettingsSearchActive && afterLayout == null) return;
+        if (_currentSettingsPage == "presets") _presetWarning?.Children.Clear();
+        if (id != "flow" && (_currentSettingsPage == "flow" || _currentSettingsPage == "search" && _settingsSearchReturn == "flow"))
+        {
+            _behaviorUndo.Clear();
+            _behaviorRedo.Clear();
+        }
         SaveSettingsScroll();
         ClearSettingsSearchText();
         CloseSettingsPopups();
@@ -53,6 +59,7 @@ public sealed partial class SettingsWindow
         {
             if (!_settingsBodies.TryGetValue(id, out var body)) return GetSettingsBody(id);
             if (id == "hotkeys") RebuildHotkeys();
+            else if (id == "overview") { body.Children.Clear(); BuildSettingsOverview(body); }
             else if (id.StartsWith("binding:", StringComparison.Ordinal)) RefreshSettingsBindingDetail();
             else if (id == "flow") RenderBehaviors();
             else if (id == "behaviors") { body.Children.Clear(); BuildSharedBehaviorList(body); }
@@ -71,6 +78,8 @@ public sealed partial class SettingsWindow
     private bool GoBackInSettings()
     {
         if (SettingsSearchActive) _settingsSearchBox.Clear();
+        else if (_currentSettingsPage == "flow" && _behaviorPath.Count > 1)
+            NavigateBehaviorPath(_behaviorPath.Count - 1);
         else if (_settingsTrail.Count > 1) NavigateSettings(_settingsTrail[^2], true);
         else return false;
         return true;
@@ -122,32 +131,84 @@ public sealed partial class SettingsWindow
     private void OpenSettingsFlow(string flowId)
     {
         if (_settings.Current.Gestures.Graph.Flow(flowId) == null) return;
-        _flowReturnPage = _currentSettingsPage.StartsWith("binding:", StringComparison.Ordinal) ? _currentSettingsPage : "behaviors";
-        _behaviorFlow = flowId; _behaviorPath.Clear();
-        NavigateSettings("flow", true);
+        if (_currentSettingsPage is not ("flow" or "new-behavior"))
+            _flowReturnPage = _currentSettingsPage.StartsWith("binding:", StringComparison.Ordinal) || _currentSettingsPage == "tray"
+                ? _currentSettingsPage : "behaviors";
+        StartBehaviorEdit();
+        _behaviorFlow = flowId;
+        _settingsScroll.Remove("flow");
+        var cfg = _settings.Current.Gestures;
+        if (cfg.Bindings.FirstOrDefault(b => "binding:" + b.Id == _flowReturnPage && b.EntryId == flowId) is { } binding
+            && cfg.Graph.Flow(flowId)?.Steps.FirstOrDefault() is { } first
+            && cfg.BindingGraph(binding).Node(first) is { Action: GestureActions.Select } node)
+            _behaviorPorts[first] = DefaultPort(node);
+        if (_currentSettingsPage == "flow")
+        {
+            RenderBehaviors();
+            _settingsScroller.ScrollToTop();
+        }
+        else NavigateSettings("flow", true);
     }
 
     private void BuildSharedBehaviorList(StackPanel panel)
     {
-        foreach (var flow in _settings.Current.Gestures.Graph.Flows)
-            panel.Children.Add(BuildBehaviorOverviewEntry(flow));
+        var config = _settings.Current.Gestures;
+        var index = new BehaviorEditing(config);
+        var intro = WorkflowNote(Loc.T(K.Behaviors.Intro));
+        intro.Margin = new Thickness(2, 0, 2, 12);
+        panel.Children.Add(intro);
+        _settingsAddBehavior.IsEnabled = config.Graph.Flows.Count < BehaviorGraph.MaxFlows;
+        if (!_settingsAddBehavior.IsEnabled) panel.Children.Add(WorkflowNote(Loc.T(K.Behaviors.TooLarge), true));
+        foreach (var flow in config.Graph.Flows)
+            panel.Children.Add(BuildBehaviorOverviewEntry(flow, index));
     }
 
     private void AddSettingsBehavior() => CreateSettingsBehavior(null);
 
     private void CreateSettingsBehavior(GestureBindingDto? binding)
     {
-        var flow = new BehaviorFlow(); _settings.Current.Gestures.Graph.Flows.Add(flow);
+        _flowReturnPage = binding == null ? "behaviors" : "binding:" + binding.Id;
+        _settingsScroll.Remove("new-behavior");
+        NavigateSettings("new-behavior", true);
+    }
+
+    private void BuildBehaviorChooser(StackPanel panel)
+    {
+        var body = new StackPanel();
+        body.Children.Add(BehaviorTemplates(null));
+        var blank = AboutButton(K.Behaviors.Blank);
+        blank.HorizontalAlignment = HorizontalAlignment.Left;
+        blank.Margin = new Thickness(0, 14, 0, 2);
+        blank.Tag = "behavior-blank";
+        blank.Click += (_, _) => AddBehavior(null);
+        body.Children.Add(blank);
+        panel.Children.Add(AboutCard(body));
+    }
+
+    private void AddBehavior(BehaviorTemplate? template)
+    {
+        var cfg = _settings.Current.Gestures;
+        if (cfg.Graph.Flows.Count >= BehaviorGraph.MaxFlows || template?.Fits(cfg.Graph) == false)
+        {
+            NoticeToast.Show(Loc.T(K.Behaviors.TooLarge));
+            return;
+        }
+        var binding = cfg.Bindings.FirstOrDefault(b => "binding:" + b.Id == _flowReturnPage);
+        var flow = new BehaviorFlow();
+        cfg.Graph.Flows.Add(flow);
         if (binding != null) SetBindingBehavior(binding, flow.Id);
+        var empty = template == null ? null : CaptureEditForNewBehavior();
+        if (template?.Apply(cfg.Graph, flow) == true) flow.Name = cfg.UniqueFlowName(flow.Name, flow);
         CommitBehaviorGraph();
-        if (_displayedSettingsBody is { Tag: "behaviors" } list)
-            list.Children.Add(BuildBehaviorOverviewEntry(flow));
         OpenSettingsFlow(flow.Id);
+        if (empty == null) return;
+        _behaviorUndo.Add(empty);
+        _undoBehavior!.IsEnabled = true;
     }
 
     /// <summary>详情页：从列表点进去的那几页，靠面包屑回去，不进页内分页条。</summary>
     /// <param name="id">页标识。</param>
     /// <returns>是详情页返回 true。</returns>
     private static bool IsDetailPage(string id) =>
-        id == "flow" || id.StartsWith("binding:", StringComparison.Ordinal);
+        id is "flow" or "new-behavior" || id.StartsWith("binding:", StringComparison.Ordinal);
 }

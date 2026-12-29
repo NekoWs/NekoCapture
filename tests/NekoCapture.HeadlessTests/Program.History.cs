@@ -15,9 +15,9 @@ static partial class Program
     {
         var defaults = new AppSettings { ScreenshotHistoryLimit = -10, RecordingHistoryLimit = 500 };
         defaults.Normalize();
-        Require(!defaults.ScreenshotHistoryEnabled && !defaults.RecordingHistoryEnabled
+        Require(defaults.ScreenshotHistoryEnabled && defaults.RecordingHistoryEnabled
             && defaults.ScreenshotHistoryLimit == 1 && defaults.RecordingHistoryLimit == 100,
-            "Capture collection is opt-in and clamps the two limits independently.");
+            "Capture history must default on and clamp both limits independently.");
 
         string directory = Path.Combine(_output, "history");
         var history = new CaptureHistory(directory, 2, 1);
@@ -72,6 +72,27 @@ static partial class Program
         Require(Directory.GetFiles(directory).Length == 5, "Pruned items must release their own media and metadata files.");
 
         var settings = new SettingsService();
+        InBothLanguages(() => CheckHistoryLayout(restored, settings));
+        InBothLanguages(() => CheckHistoryRemoval(settings));
+    }
+
+    static void CheckHistoryLayout(CaptureHistory restored, SettingsService settings)
+    {
+        string lang = Loc.IsEnglish ? "en" : "zh";
+        var firstRun = new AppSettings();
+        Border Welcome(bool first) => WelcomeToast.BuildCard(GestureConfig.DefaultCaptureKey, GestureConfig.DefaultRecordKey,
+            firstRun, first, () => { });
+        var welcome = Welcome(true);
+        welcome.Measure(new Size(372, double.PositiveInfinity));
+        var initial = RenderIcons(welcome, (int)Math.Ceiling(welcome.DesiredSize.Width), (int)Math.Ceiling(welcome.DesiredSize.Height));
+        BgraImage.SavePng(BgraImage.FromSource(initial)!, Path.Combine(_output, $"ux-welcome-{lang}.png"));
+        Require(VisualChildren(welcome).OfType<TextBlock>().Any(t => t.Text.Contains(Loc.F(K.History.BothLimits, 20, 10)))
+            && !VisualChildren(Welcome(false)).OfType<TextBlock>().Any(t => t.Text.Contains(Loc.T(K.History.Manage))),
+            "The first welcome must explain local retention without repeating on every launch.");
+        firstRun.ScreenshotHistoryEnabled = false;
+        firstRun.RecordingHistoryLimit = 4;
+        Require(CaptureHistoryWindow.RetentionHint(firstRun) == Loc.F(K.History.VideoLimit, 4),
+            "When only recording history is on the notice must use its current limit.");
         var window = new CaptureHistoryWindow(restored, settings, _ => Task.FromResult(true));
         try
         {
@@ -83,8 +104,53 @@ static partial class Program
             Require(list.Items.Count == 2 && list.SelectedIndex == 0, "The window must populate and select without awaiting media.");
             filter.SelectedIndex = 2;
             Require(list.Items.Count == 1 && list.SelectedIndex == 0, "Filtering to recordings must preserve a usable selection.");
+            ((DockPanel)root).Background = Theme.WindowBgSolidBrush;
+            var recording = RenderIcons(root, 590, 360);
+            BgraImage.SavePng(BgraImage.FromSource(recording)!, Path.Combine(_output, $"ux-history-recording-{lang}.png"));
+            var hint = VisualChildren(root).OfType<TextBlock>().Single(t => t.Text == Loc.T(K.History.Shortcuts));
+            Require(hint.ActualWidth > 0 && hint.TextWrapping == TextWrapping.Wrap && hint.ActualHeight < hint.MaxHeight,
+                "All history shortcuts must fit at the minimum window size.");
+            Require(VisualChildren(root).OfType<Button>().Any(button => Equals(button.Content, Loc.T(K.Common.CopyRecording))
+                && button.Visibility == Visibility.Visible), "The video copy action must name the GIF format.");
+            filter.SelectedIndex = 1;
+            Require(VisualChildren(root).OfType<Button>().Any(button => Equals(button.Content, Loc.T(K.Common.Copy))),
+                "The still image action must restore the normal copy label.");
         }
         finally { window.CloseImmediately(); }
+
+        var empty = new CaptureHistory(Path.Combine(_output, "empty-history"), 1, 1);
+        empty.ApplyLimits(1, 1).GetAwaiter().GetResult();
+        bool shots = settings.Current.ScreenshotHistoryEnabled, clips = settings.Current.RecordingHistoryEnabled;
+        settings.Mutate(s => s.ScreenshotHistoryEnabled = s.RecordingHistoryEnabled = true);
+        var unused = new CaptureHistoryWindow(empty, settings, _ => Task.FromResult(true));
+        try
+        {
+            var root = (FrameworkElement)unused.Content;
+            ((DockPanel)root).Background = Theme.WindowBgSolidBrush;
+            var image = RenderIcons(root, 590, 360);
+            BgraImage.SavePng(BgraImage.FromSource(image)!, Path.Combine(_output, $"ux-history-empty-{lang}.png"));
+            var controls = VisualChildren(root).OfType<StackPanel>().Single(p => Equals(p.Tag, "history-empty-controls"));
+            Require(controls.Visibility == Visibility.Visible && controls.Children.OfType<Button>().Count() == 2
+                && VisualChildren(root).OfType<TextBlock>().Any(t => t.Text.StartsWith(Loc.F(K.History.BothLimits, 20, 10))),
+                "A new history must show local limits and direct links to both preferences.");
+            settings.Mutate(s => s.ScreenshotHistoryEnabled = s.RecordingHistoryEnabled = false);
+            Require(CaptureHistoryWindow.RetentionHint(settings.Current).Length == 0
+                && VisualChildren(root).OfType<TextBlock>().Any(t => t.Text == Loc.T(K.History.EnableHint)),
+                "With both types off the window must explain how to enable them.");
+            settings.Mutate(s => s.ScreenshotHistoryEnabled = true);
+            HistoryVisual<ComboBox>(root)!.SelectedIndex = 1;
+            Require(VisualChildren(root).OfType<TextBlock>().Any(t => t.Text.Contains(Loc.T(K.History.Awaiting))
+                && t.Text.Contains(Loc.F(K.History.StillLimit, 20))),
+                "An enabled but empty archive should not ask the user to turn history on.");
+            HistoryVisual<ComboBox>(root)!.SelectedIndex = 2;
+            Require(VisualChildren(root).OfType<TextBlock>().Any(t => t.Text == Loc.T(K.History.NoClips)),
+                "The recording filter must use its own collection state.");
+        }
+        finally
+        {
+            unused.CloseImmediately();
+            settings.Mutate(s => { s.ScreenshotHistoryEnabled = shots; s.RecordingHistoryEnabled = clips; });
+        }
     }
 
     static CapturedFrame HistoryFrame(byte alpha, double time) => new()

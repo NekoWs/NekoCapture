@@ -1,4 +1,5 @@
 using System.IO;
+using NekoCapture.Core;
 
 namespace NekoCapture.HeadlessTests;
 
@@ -39,10 +40,14 @@ static partial class Program
             ("behavior-presets", TestPresets),
             ("tray-clicks", TestTrayClicks),
             ("behavior-events", TestBehaviorEvents),
+            ("behavior-editing", TestBehaviorEditing),
             ("settings-storage", TestSettingsStorage),
             ("settings-disclosure", TestSettingsDisclosure),
             ("settings-search", TestSettingsSearch),
+            ("settings-workflows", TestSettingsWorkflows),
+            ("behavior-navigation", TestBehaviorNavigation),
             ("settings-input", TestSettingsInput),
+            ("shortcut-input", TestShortcutInput),
             ("settings-custom-colors", TestSettingsCustomColors),
             ("settings-page-motion", TestSettingsPageMotion),
             ("color-format-motion", TestColorFormatMotion),
@@ -128,6 +133,20 @@ static partial class Program
         while (root != null && !File.Exists(Path.Combine(root.FullName, "NekoCapture.slnx"))) root = root.Parent;
         if (root == null) throw new InvalidOperationException("Run from the repository build output.");
         return Directory.CreateDirectory(Path.Combine(root.FullName, "test-out", "headless", Guid.NewGuid().ToString("N"))).FullName;
+    }
+
+    static void InBothLanguages(Action check)
+    {
+        string previous = Loc.IsEnglish ? Loc.PrefEn : Loc.PrefZh;
+        try
+        {
+            foreach (string language in new[] { Loc.PrefZh, Loc.PrefEn })
+            {
+                Loc.Apply(language);
+                check();
+            }
+        }
+        finally { Loc.Apply(previous); }
     }
 
     static void Require(bool condition, string message)

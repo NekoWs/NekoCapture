@@ -48,22 +48,31 @@ static partial class Program
                 window.Build("overview");
                 var root = (FrameworkElement)window.Content;
                 window.Content = null;
-                source.RootVisual = root;
-                Arrange();
-                AwaitFrame(() => root.IsLoaded);
                 var label = VisualChildren(root).OfType<TextBlock>().Single(text =>
                     AutomationProperties.GetHeadingLevel(text) == AutomationHeadingLevel.Level1);
+                var scroller = VisualChildren(root).OfType<ScrollViewer>()
+                    .Single(viewer => AutomationProperties.GetAutomationId(viewer) == "SettingsContent");
+                var host = (Grid)scroller.Content;
+                var overview = host.Children.OfType<StackPanel>().Single(panel => Equals(panel.Tag, "overview"));
+                var quickLinks = overview.Children.OfType<UniformGrid>().Single().Children.OfType<Button>().ToArray();
+                // 在页面启动入场的同一轮 Loaded 中记录首帧，后台计时器可能晚于第一次渲染。
+                bool? entrance = null;
+                host.Loaded += ObserveEntrance;
+                void ObserveEntrance(object sender, RoutedEventArgs args)
+                {
+                    host.Loaded -= ObserveEntrance;
+                    entrance = label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 0
+                        && quickLinks.Length > 0 && quickLinks.All(link => link.Opacity == 0);
+                }
+                source.RootVisual = root;
+                Arrange();
+                AwaitFrame(() => root.IsLoaded && entrance.HasValue);
                 var titleLayer = (Grid)label.Parent;
                 var titleDrawing = VisualChildren(titleLayer).OfType<DrawingVisual>().Single();
                 var heading = (Grid)titleLayer.Parent;
-                var scroller = VisualChildren(root).OfType<ScrollViewer>()
-                    .Single(viewer => AutomationProperties.GetAutomationId(viewer) == "SettingsContent");
                 double BodyTop() => scroller.TranslatePoint(new Point(), root).Y;
 
-                var overview = Body("overview");
-                var quickLinks = overview.Children.OfType<UniformGrid>().Single().Children.OfType<Button>().ToArray();
-                Require(label.Text == Loc.T(K.SettingsNavigation.Overview) && label.Opacity == 0
-                    && quickLinks.All(link => link.Opacity == 0),
+                Require(entrance == true,
                     "The starting page must begin its title and links at their entrance frames before the window fades in.");
                 Sample(() => quickLinks[0].Opacity > 0.15 && quickLinks[2].Opacity < 0.02);
                 AwaitFrame(() => label.Opacity == 1 && quickLinks.All(link => link.Opacity == 1));

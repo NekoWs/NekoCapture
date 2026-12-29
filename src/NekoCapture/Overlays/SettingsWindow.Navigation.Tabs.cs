@@ -89,7 +89,17 @@ public sealed partial class SettingsWindow
         foreach (string id in ids)
         {
             var ink = new SolidColorBrush(Theme.TextDim);
-            var tab = Fluent.TabRailButton(_settingsPages[id].Label);
+            string title = _settingsPages[id].Label;
+            string caption = !Loc.IsEnglish ? title : id switch
+            {
+                "selection" => Loc.T(K.Actions.ScopeSelectLabel),
+                "editing" => Loc.T(K.Common.Editor),
+                "files" => Loc.T(K.SettingsNavigation.ShortFiles),
+                "screenshot-history" or "recording-history" => Loc.T(K.SettingsNavigation.ShortHistory),
+                _ => title,
+            };
+            var tab = Fluent.TabRailButton(caption);
+            if (title != caption) tab.ToolTip = title;
             tab.Foreground = ink;
             tab.Tag = "settings-tab";
             tab.Click += (_, _) => { if (ReferenceEquals(group, _settingsTabGroup)) NavigateSettings(id, true); };

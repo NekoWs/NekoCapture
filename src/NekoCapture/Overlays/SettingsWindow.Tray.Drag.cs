@@ -42,7 +42,7 @@ public sealed partial class SettingsWindow
     private static bool IsInteractiveSource(DependencyObject? node, DependencyObject row)
     {
         for (var at = node; at != null && !ReferenceEquals(at, row); at = VisualTreeHelper.GetParent(at))
-            if (at is ButtonBase or ComboBox or TextBox or PasswordBox or ScrollBar) return true;
+            if (at is ButtonBase or ComboBox or TextBox or PasswordBox or ScrollBar or Border { Focusable: true }) return true;
         return false;
     }
 

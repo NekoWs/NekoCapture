@@ -11,7 +11,7 @@ namespace NekoCapture.Overlays;
 /// <summary>快捷键与行为名称的内联编辑、焦点反馈和提交。</summary>
 public sealed partial class SettingsWindow
 {
-    static FrameworkElement RenameBox(string current, Action<string> commit, Action cancel)
+    static FrameworkElement RenameBox(string current, Action<string> commit, Action cancel, Str? title = null)
     {
         var stroke = new SolidColorBrush(Theme.StrokeField);
         var measure = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold };
@@ -24,7 +24,7 @@ public sealed partial class SettingsWindow
             SelectionBrush = Theme.AccentBrush, SelectionOpacity = 0.3, SelectionTextBrush = Theme.TextBrush,
             Padding = new Thickness(8, 4, 8, 4), MinHeight = 32,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
-            FocusVisualStyle = null, ToolTip = Loc.T(K.Hotkeys.RenameThisHotkey),
+            FocusVisualStyle = null, ToolTip = Loc.T(title ?? K.Hotkeys.RenameThisHotkey),
             Template = (ControlTemplate)XamlReader.Parse("""
                 <ControlTemplate TargetType="TextBox" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
                   <Border CornerRadius="10" Background="{TemplateBinding Background}"

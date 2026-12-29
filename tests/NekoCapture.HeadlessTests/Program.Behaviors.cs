@@ -27,6 +27,15 @@ static partial class Program
         engine.OnKeyUp(chord.Key, chord.Mods, 1260);
         Require(invoker.Events.SequenceEqual(new[] { TriggerKind.Tap, TriggerKind.Hold, TriggerKind.HoldRelease }),
             "Long press must emit one Hold followed by one HoldRelease.");
+
+        engine.OnKeyDown(chord.Key, chord.Mods, 2000);
+        engine.ResetInput();
+        engine.Tick(2400);
+        engine.OnKeyUp(chord.Key, chord.Mods, 2401);
+        Require(!engine.NeedsTick && invoker.Events.Count == 3, "Suspending a pending hold must not fire it on resume.");
+        engine.OnKeyDown(chord.Key, chord.Mods, 3000);
+        engine.OnKeyUp(chord.Key, chord.Mods, 3050);
+        Require(invoker.Events.Count == 4 && invoker.Events[^1] == TriggerKind.Tap, "Resetting pending input must preserve all bindings.");
     }
 
     sealed class TriggerLog : IChainInvoker

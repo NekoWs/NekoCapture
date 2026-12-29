@@ -11,19 +11,24 @@ public static partial class K
     {
         public static readonly Str CaptureFrameDesc = new("actions.captureFrameDesc", "立即截取光标所在屏幕，不打开选区", "Capture the screen under the cursor without opening selection.");
         public static readonly Str CaptureFrameLabel = new("actions.captureFrameLabel", "全屏即时截图", "Instant Full-screen Capture");
-        public static readonly Str CaptureStoredDesc = new("actions.captureStoredDesc", "截取本链区域，没有区域时截光标所在屏幕", "Capture this chain's region, or the screen under the cursor if no region is set");
-        public static readonly Str CopyLastDesc = new("actions.copyLastDesc", "复制本链文字、静图或 GIF 录制，独立使用时复制上次截图", "Copy this chain's text, still image, or recording as a GIF. On its own, this action copies the last screenshot.");
+        /// <summary>说明截图使用的屏幕范围。</summary>
+        public static readonly Str CaptureStoredDesc = new("actions.captureStoredDesc", "截取选定区域。未选区时截取光标所在屏幕。", "Take a screenshot of the selection or, without a selection, the screen under the cursor.");
+        /// <summary>复制时按内容类型选择剪贴板格式。</summary>
+        public static readonly Str CopyLastDesc = new("actions.copyLastDesc", "复制文字、截图或 GIF 录制。单独使用时复制上次截图。", "Copy text, a screenshot or a recording as a GIF. On its own, copy the last screenshot.");
         public static readonly Str CopyLastLabel = new("actions.copyLastLabel", "复制到剪贴板", "Copy to Clipboard");
         public static readonly Str DelayedCaptureDesc = new("actions.delayedCaptureDesc", "倒数数秒后截当前范围，用来抓一点就消失的菜单和悬停", "Counts down a few seconds, then captures the current region — for menus and tooltips that vanish the moment you touch them");
         public static readonly Str EditLastStillDesc = new("actions.editLastStillDesc", "打开标注编辑器编辑上一次静图", "Opens the annotation editor on the last still image");
-        public static readonly Str EditLastVideoDesc = new("actions.editLastVideoDesc", "编辑本链录制，独立使用时编辑上次录制；放在录制步骤后执行", "Edit this chain's recording; when used alone, edit the last recording. Place after a recording step");
+        /// <summary>录制编辑器使用本次或最近的视频。</summary>
+        public static readonly Str EditLastVideoDesc = new("actions.editLastVideoDesc", "停止录制后打开编辑器。单独使用时打开上次录制。", "Open the editor after recording stops. On its own, open the last recording.");
         public static readonly Str EditLastVideoLabel = new("actions.editLastVideoLabel", "编辑录制", "Edit recording");
         public static readonly Str HelpOpenDesc = new("actions.helpOpenDesc", "打开使用说明窗口", "Opens the usage guide window");
         public static readonly Str HelpOpenLabel = new("actions.helpOpenLabel", "打开帮助", "Open Help");
         public static readonly Str OpenHistoryDesc = new("actions.openHistoryDesc", "打开捕获历史窗口", "Opens the capture history window");
         public static readonly Str OpenHistoryLabel = new("actions.openHistoryLabel", "捕获历史", "Capture History");
-        public static readonly Str NotifyToastDesc = new("actions.notifyToastDesc", "显示本链静图浮窗，独立使用时显示上次截图", "Show this chain's still image as a toast; when used alone, show the last still");
-        public static readonly Str NotifyToastLabel = new("actions.notifyToastLabel", "提示", "Notify");
+        /// <summary>截图提示可以打开编辑器。</summary>
+        public static readonly Str NotifyToastDesc = new("actions.notifyToastDesc", "有截图时显示预览浮窗，取消或失败时显示相应提示。", "Show a screenshot preview or a status message for cancellation or failure.");
+        /// <summary>捕获提示动作。</summary>
+        public static readonly Str NotifyToastLabel = new("actions.notifyToastLabel", "显示提示", "Show preview or notice");
         /// <summary>直接复制全文动作的名称。</summary>
         public static readonly Str OcrCopyAllLabel = new("actions.ocrCopyAllLabel", "识别并复制全文", "Recognize and Copy All Text");
         /// <summary>直接复制全文动作的说明。</summary>

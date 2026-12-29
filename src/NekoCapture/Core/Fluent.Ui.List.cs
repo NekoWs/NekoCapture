@@ -16,9 +16,24 @@ public static partial class Fluent
         control.BorderThickness = new Thickness(0);
         control.Background = System.Windows.Media.Brushes.Transparent;
         ScrollViewer.SetCanContentScroll(control, true);
+        ScrollViewer.SetVerticalScrollBarVisibility(control, ScrollBarVisibility.Auto);
         ScrollViewer.SetHorizontalScrollBarVisibility(control, ScrollBarVisibility.Disabled);
         VirtualizingPanel.SetVirtualizationMode(control, VirtualizationMode.Recycling);
         VirtualizingPanel.SetScrollUnit(control, ScrollUnit.Pixel);
+        // 系统模板在禁用期间会盖上一层白底。容器保持主题背景，列表项继续由虚拟化面板生成。
+        control.Template = (ControlTemplate)XamlReader.Parse("""
+            <ControlTemplate TargetType="ListBox" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+              <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+                <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"
+                              CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+                              HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                              VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                  <ItemsPresenter/>
+                </ScrollViewer>
+              </Border>
+            </ControlTemplate>
+            """);
         control.ItemContainerStyle = (Style)XamlReader.Parse("""
             <Style TargetType="ListBoxItem" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">

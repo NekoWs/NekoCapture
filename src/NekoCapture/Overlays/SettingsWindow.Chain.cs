@@ -32,6 +32,8 @@ public sealed partial class SettingsWindow : Window
         readonly Func<string, string>? _nodeLabel;
         readonly Action<int>? _openNode;
         readonly Func<string, bool>? _isSelected;
+        readonly Func<string[]>? _suggest;
+        readonly Str? _addLabel;
         readonly WrapPanel _chips = new();
         readonly Popup _pop = new() { AllowsTransparency = true, StaysOpen = true, Placement = PlacementMode.Right };
         Border _add = null!;
@@ -79,9 +81,14 @@ public sealed partial class SettingsWindow : Window
         /// <param name="nodeLabel">图节点的显示名称；为空时按动作目录显示。</param>
         /// <param name="openNode">点击未拖动的节点时进入其事件出口。</param>
         /// <param name="isSelected">节点是否位于当前编辑路径。</param>
+        /// <param name="addLabel">当前列表的添加按钮文案。</param>
+        /// <param name="suggest">按优先级排列的推荐动作标识。</param>
         public ChainEditor(Func<string[]> get, Func<int, IEnumerable<GestureAction>> candidates, Action<string[]> set,
-            Func<string, string>? nodeLabel = null, Action<int>? openNode = null, Func<string, bool>? isSelected = null)
+            Func<string, string>? nodeLabel = null, Action<int>? openNode = null, Func<string, bool>? isSelected = null,
+            Func<string[]>? suggest = null, Str? addLabel = null)
         {
+            _addLabel = addLabel;
+            _suggest = suggest;
             _get = get;
             _candidates = candidates;
             _set = set;
@@ -192,15 +199,29 @@ public sealed partial class SettingsWindow : Window
                 Child = body,
                 ToolTip = Loc.T(K.Hotkeys.RunsInOrderDragToReorder),
                 Focusable = _openNode != null,
+                Tag = _openNode != null ? "behavior-step:" + index : null,
             };
             System.Windows.Automation.AutomationProperties.SetName(chip, text);
             chip.KeyDown += (_, e) =>
             {
-                if (_openNode == null || e.Key is not (Key.Enter or Key.Space)
-                    || SettingsInputContains(close, e.OriginalSource as DependencyObject)) return;
+                if (_openNode == null || SettingsInputContains(close, e.OriginalSource as DependencyObject)) return;
+                if (e.Key == Key.System && e.SystemKey is Key.Left or Key.Right && e.KeyboardDevice.Modifiers == ModifierKeys.Alt)
+                {
+                    int offset = e.SystemKey == Key.Left ? -1 : 1;
+                    e.Handled = true;
+                    if (index + offset >= 0 && index + offset < _get().Length)
+                    {
+                        Move(index, offset);
+                        _chips.Children[index + offset].Focus();
+                    }
+                    return;
+                }
+                if (e.Key == Key.Delete) { e.Handled = true; if (!e.IsRepeat) remove(); return; }
+                if (e.Key is not (Key.Enter or Key.Space)) return;
                 e.Handled = true;
                 _openNode(index);
             };
+            Fluent.ApplyKeyboardFocus(chip);
             Fluent.ChipHover(chip);
             chip.MouseLeftButtonDown += (_, e) =>
             {
@@ -217,12 +238,21 @@ public sealed partial class SettingsWindow : Window
             return chip;
         }
 
+        /// <summary>通过当前列表的同一个保存入口添加步骤，保留拖动动画与焦点。</summary>
+        /// <param name="action">动作目录标识。</param>
+        internal void Append(string action)
+        {
+            _set([.. _get(), action]);
+            Render();
+            if (Root.IsVisible) (_add.Child as Button)?.Focus();
+        }
+
         /// <summary>序列末尾打开动作选择器的按钮。</summary>
         /// <param name="empty">是否为当前层的首个动作。</param>
         /// <returns>按钮与弹层定位容器。</returns>
         Border AddChip(bool empty)
         {
-            var button = TriggerAddButton(K.Behaviors.AddAction, "settings-add-action", () =>
+            var button = TriggerAddButton(_addLabel ?? K.Behaviors.AddAction, "settings-add-action", () =>
             { if (_pop.IsOpen && !_pickerClosing) ClosePicker(); else OpenPicker(); }, primary: empty);
             button.Margin = new Thickness(0);
             return new Border { Child = button, Margin = new Thickness(2), VerticalAlignment = VerticalAlignment.Center };
@@ -233,7 +263,6 @@ public sealed partial class SettingsWindow : Window
         {
             int generation = ++_pickerGeneration; _pickerClosing = false;
             var list = new StackPanel { Margin = new Thickness(4) };
-            var actions = _candidates(_get().Length).ToArray();
             var filter = Fluent.Ui(new TextBox { FontSize = 13, Padding = new Thickness(9, 7, 9, 7),
                 Background = Theme.CardBgBrush, Foreground = Theme.TextBrush, BorderThickness = new Thickness(1),
                 BorderBrush = Theme.StrokeFieldBrush, MinWidth = 204 });
@@ -250,29 +279,17 @@ public sealed partial class SettingsWindow : Window
             field.Children.Add(placeholder);
             void Pick(GestureAction action)
             {
-                var now = _get().ToList();
-                now.Add(action.Name);
+                if (_pickerClosing) return;
                 ClosePicker();
-                _set(now.ToArray());
-                Render();
-                (_add.Child as Button)?.Focus();
+                Append(action.Name);
             }
-            var scroll = new ScrollViewer { MaxHeight = 260, Padding = new Thickness(2),
+            var scroll = new ScrollViewer { MaxHeight = 342, Padding = new Thickness(2),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
             Fluent.OverlayScroll(scroll);
-            GestureAction[] matches = actions;
+            GestureAction[] matches = [];
             void RenderChoices()
             {
-                string query = filter.Text.Trim();
-                matches = actions.Where(action => action.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToArray();
-                list.Children.Clear();
-                foreach (var action in matches) list.Children.Add(PickerItem(action, () => Pick(action)));
-                if (matches.Length == 0)
-                {
-                    var empty = WorkflowHeading(Loc.T(K.Behaviors.NoMatchingActions));
-                    empty.Margin = new Thickness(8);
-                    list.Children.Add(empty);
-                }
+                matches = ShowChoices(list, filter.Text.Trim(), Pick);
                 placeholder.Visibility = filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 scroll.ScrollToTop();
             }
@@ -280,7 +297,7 @@ public sealed partial class SettingsWindow : Window
             filter.PreviewKeyDown += (_, e) =>
             {
                 if (SettingsCompositionOwnsKey(e)) return;
-                if (e.Key == Key.Enter && filter.Text.Length > 0 && matches.Length > 0)
+                if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(filter.Text) && matches.Length > 0)
                 { e.Handled = true; Pick(matches[0]); }
                 else if (e.Key == Key.Down && list.Children.OfType<Button>().FirstOrDefault() is { } first)
                 { e.Handled = true; first.Focus(); }
@@ -293,7 +310,7 @@ public sealed partial class SettingsWindow : Window
             var card = new Border
             {
                 Focusable = true,
-                Tag = "settings-action-picker",
+                Tag = "settings-action-picker", Width = 338,
                 CornerRadius = new CornerRadius(6),
                 BorderBrush = Theme.StrokeBrush,
                 BorderThickness = new Thickness(1),
@@ -310,8 +327,18 @@ public sealed partial class SettingsWindow : Window
                     || IsInside(card, e.NewFocus as DependencyObject)) return;
                 ClosePicker();
             };
+            KeyboardNavigation.SetTabNavigation(card, KeyboardNavigationMode.Cycle);
             card.PreviewKeyDown += (_, e) =>
             {
+                if (e.Key is Key.Up or Key.Down && e.OriginalSource is Button current && !SettingsCompositionOwnsKey(e))
+                {
+                    var buttons = list.Children.OfType<Button>().ToList();
+                    int index = buttons.IndexOf(current) + (e.Key == Key.Up ? -1 : 1);
+                    if (index < 0) filter.Focus();
+                    else if (index < buttons.Count) buttons[index].Focus();
+                    e.Handled = true;
+                    return;
+                }
                 if (e.Key != Key.Escape || SettingsCompositionOwnsKey(e)) return;
                 e.Handled = true;
                 if (e.IsRepeat) return;
@@ -379,7 +406,7 @@ public sealed partial class SettingsWindow : Window
                 var tt = new TranslateTransform(18, 0);
                 c.RenderTransform = tt;
                 c.Opacity = 0;
-                var begin = TimeSpan.FromMilliseconds(Fluent.Motion.EnterMs * 0.5 + i * RowStep.TotalMilliseconds);
+                var begin = TimeSpan.FromMilliseconds(Math.Min(Fluent.Motion.CascadeSpreadMs, i * RowStep.TotalMilliseconds));
                 c.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1,
                     new Duration(TimeSpan.FromMilliseconds(Fluent.Motion.QuickMs)))
                     { BeginTime = begin, EasingFunction = Fluent.Motion.ElegantEase() });
@@ -402,6 +429,7 @@ public sealed partial class SettingsWindow : Window
             if (!_pop.IsOpen || _pop.Child is not Border card) { _pop.IsOpen = false; return; }
             if (_pickerClosing) return;
             _pickerClosing = true;
+            card.IsHitTestVisible = false;
             int generation = ++_pickerGeneration;
             if (card.Child is ScrollViewer sv && sv.Content is Panel list)
             {
@@ -435,13 +463,19 @@ public sealed partial class SettingsWindow : Window
         /// <returns>已接事件的条目。</returns>
         static Button PickerItem(GestureAction a, Action apply)
         {
+            var info = new StackPanel();
+            info.Children.Add(new TextBlock { Text = a.Label, Foreground = Theme.TextBrush, FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap });
+            var description = WorkflowNote(a.Description);
+            description.Margin = new Thickness(0, 2, 0, 0);
+            info.Children.Add(description);
             var button = Fluent.Ui(new Button
             {
-                Content = new TextBlock { Text = a.Label, TextWrapping = TextWrapping.Wrap, MaxWidth = 250 },
+                Content = info,
                 FontSize = 13, Padding = new Thickness(9, 6, 9, 6),
                 Margin = new Thickness(1),
                 Background = Theme.PanelBgBrush, BorderThickness = new Thickness(0),
-                HorizontalContentAlignment = HorizontalAlignment.Left, ToolTip = a.Description,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
             System.Windows.Automation.AutomationProperties.SetName(button, a.Label);
             button.Click += (_, _) => apply();

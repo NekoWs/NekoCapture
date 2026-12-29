@@ -38,17 +38,23 @@ public sealed partial class TrayService
         string signature = System.Text.Json.JsonSerializer.Serialize(new
         {
             _host.Settings.Current.Gestures.Enabled,
+            HotkeyManager.Paused,
             Items = _host.Settings.Current.Gestures.Bindings.Where(b => b.Source == TriggerSources.TrayMenu)
                 .Select(b => new { b.Id, b.Name, b.Enabled, b.EntryId, b.MenuIcon,
                     Flow = _host.Settings.Current.Gestures.Graph.Flow(b.EntryId)?.Name,
-                    Runnable = _host.Settings.Current.Gestures.Graph.Flow(b.EntryId) is { Steps.Count: > 0 }
-                        && _host.Settings.Current.Gestures.Graph.IsValid(b.EntryId),
+                    Runnable = _host.Settings.Current.Gestures.RunnableFlow(b),
                     Actions = _host.Settings.Current.Gestures.FlowActions(b.EntryId).ToArray() }).ToArray(),
         });
         _menuTriggersDirty = false;
         if (ready && _menuTriggerSignature == signature) return;
         _menuTriggerSignature = signature; BuildMenu();
     }
+
+    /// <summary>临时录入不改变托盘菜单。用户始终可以解除主动暂停。</summary>
+    /// <param name="config">当前手势总开关。</param>
+    /// <returns>暂停或恢复操作的文案、图标和可用性。</returns>
+    internal static (Str Label, string Icon, bool Enabled) PauseMenuCommand(GestureConfig config) =>
+        HotkeyManager.Paused ? (K.Tray.ResumeKeys, "play", true) : (K.Tray.PauseKeys, "pause", config.Enabled);
 
     private void BuildMenu()
     {
@@ -76,9 +82,11 @@ public sealed partial class TrayService
             var flow = config.Graph.Flow(binding.EntryId);
             string label = binding.Name.Length > 0 ? binding.Name : flow == null ? Loc.T(K.Triggers.TrayMenu) : config.FlowName(flow);
             Item(label, TrayMenuIcons.Resolve(config, binding), () => TriggerExecution.Run(_host, binding.Id),
-                config.Enabled && binding.Enabled && flow is { Steps.Count: > 0 } && config.Graph.IsValid(binding.EntryId));
+                config.Enabled && binding.Enabled && config.RunnableFlow(binding));
         }
         if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        var pause = PauseMenuCommand(config);
+        Item(Loc.T(pause.Label), pause.Icon, () => TogglePause(), pause.Enabled);
         Item(Loc.T(K.Common.Settings), "settings", OpenSettings);
         Item(Loc.T(K.Tray.Exit), "sign-out", () => { ResidentBridge.RetireHost(); Dispose(); Application.Current?.Shutdown(); });
 

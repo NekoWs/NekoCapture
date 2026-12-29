@@ -238,7 +238,7 @@ internal static class ResidentBridge
             case "--resident-welcome":
                 bool firstRun = !host.Settings.Current.FirstRunHintShown;
                 if (firstRun) host.Settings.Mutate(settings => settings.FirstRunHintShown = true);
-                WelcomeToast.Show(host.Settings.Current.Gestures.CaptureKeyText(), host.Settings.Current.Gestures.RecordKeyText());
+                WelcomeToast.Show(host.Settings.Current.Gestures.CaptureKeyText(), host.Settings.Current.Gestures.RecordKeyText(), firstRun);
                 break;
             case "--welcome":
                 var gestures = host.Settings.Current.Gestures;
@@ -312,9 +312,10 @@ internal static class ResidentBridge
 
     /// <summary>同步运行时暂停状态；仅传递布尔状态，不传递按键。</summary>
     /// <param name="paused">是否暂停全局手势。</param>
-    internal static void PublishPause(bool paused)
+    /// <param name="byUser">用户是否主动暂停，供托盘和新界面进程使用。</param>
+    internal static void PublishPause(bool paused, bool byUser)
     {
-        if (IsWorker) ResidentProtocol.Send(ResidentProtocol.FindHost(), ["--resident-pause", paused ? "1" : "0"]);
+        if (IsWorker) ResidentProtocol.Send(ResidentProtocol.FindHost(), ["--resident-pause", paused ? "1" : "0", byUser ? "1" : "0"]);
     }
 
     /// <summary>权限重启或主动退出前收起原生宿主，下一实例按目标权限重建。</summary>

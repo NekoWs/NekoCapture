@@ -210,6 +210,15 @@ public sealed partial class SettingsWindow : Window
             (RecordFormat.WebM, "WebM", Loc.T(K.Settings.AnOpenVideoFormatEncoded)),
         };
         // H.264 没有透明通道，只有 MP4 使用透明边填充色。
+        var description = UiNote("");
+        description.Tag = "settings-format-description";
+        var bitrate = Fluent.Revealable(new StackPanel { Children =
+        {
+            VideoBitrateRow(),
+            UiNote(Loc.F(K.Settings.VideoBitrateHint, AppSettings.VideoBitrateMinMbps, AppSettings.VideoBitrateMaxMbps)),
+        } });
+        bool showBitrate = _settings.Current.RecordFormat != RecordFormat.Gif;
+        if (showBitrate) Fluent.RevealOpen(bitrate);
         var matte = Fluent.Revealable(MatteColorRow());
         bool matteOpen = _settings.Current.RecordFormat == RecordFormat.Mp4;
         if (matteOpen) Fluent.RevealOpen(matte);
@@ -217,12 +226,26 @@ public sealed partial class SettingsWindow : Window
             id =>
             {
                 _settings.Mutate(s => s.RecordFormat = id);
-                RefreshMatte();
+                RefreshFormat();
             });
 
-        void RefreshMatte()
+        void RefreshFormat()
         {
-            bool wantMatte = _settings.Current.RecordFormat == RecordFormat.Mp4;
+            var format = _settings.Current.RecordFormat;
+            description.Text = Loc.T(format switch
+            {
+                RecordFormat.Gif => K.SettingsNavigation.GifHelp,
+                RecordFormat.Mp4 => K.SettingsNavigation.Mp4Help,
+                _ => K.SettingsNavigation.WebmHelp,
+            });
+            bool video = format != RecordFormat.Gif;
+            if (video != showBitrate)
+            {
+                showBitrate = video;
+                if (video) Fluent.Reveal(bitrate);
+                else Fluent.Conceal(bitrate);
+            }
+            bool wantMatte = format == RecordFormat.Mp4;
             if (wantMatte == matteOpen) return;
             matteOpen = wantMatte;
             if (wantMatte) Fluent.Reveal(matte);
@@ -231,8 +254,9 @@ public sealed partial class SettingsWindow : Window
 
         Grid.SetColumn(rail, 2);
         row.Children.Add(rail);
-        _repaint.Add(() => { refresh(); RefreshMatte(); });
-        return new StackPanel { Children = { row, matte } };
+        _repaint.Add(() => { refresh(); RefreshFormat(); });
+        RefreshFormat();
+        return new StackPanel { Children = { row, description, matte, bitrate } };
     }
 
     Popup? _mattePop;

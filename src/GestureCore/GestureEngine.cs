@@ -91,18 +91,24 @@ public sealed class GestureEngine
             .Select(b => b.Clone())
             .OrderBy(b => b.Priority)
             .ToList();
-        _state.Clear();
+        ResetInput();
         _triggers.Clear();
-        _keyDown.Clear();
-        _swallowKeyUp.Clear();
-        _swallowThisEvent = false;
-        _pressCandidates.Clear();
         foreach (var b in _bindings)
         {
             if (!_triggers.TryGetValue(b.Chord, out var set))
                 _triggers[b.Chord] = set = new HashSet<TriggerKind>();
             set.Add(b.Trigger);
         }
+    }
+
+    /// <summary>清除尚未结束的按键、长按和连击，保留绑定表及触发类型。</summary>
+    public void ResetInput()
+    {
+        _state.Clear();
+        _keyDown.Clear();
+        _swallowKeyUp.Clear();
+        _swallowThisEvent = false;
+        _pressCandidates.Clear();
     }
 
     // 激活判定：绑定的修饰键必须全部按下，多按的修饰键不算冲突（绑 Ctrl+Alt 时按住 Ctrl+Alt+Shift 仍激活）；
