@@ -52,30 +52,37 @@ public static partial class Fluent
     public static Style ToolTipStyle()
     {
         string duration = TimeSpan.FromMilliseconds(Motion.QuickMs).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
-        string xaml = $"""
+        string xaml = $$"""
             <Style TargetType="ToolTip"
                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                   xmlns:motion="{Motion.ElegantXamlNamespace}">
+                   xmlns:sys="clr-namespace:System;assembly=mscorlib"
+                   xmlns:motion="{{Motion.ElegantXamlNamespace}}">
               <Setter Property="OverridesDefaultStyle" Value="True"/>
               <Setter Property="HasDropShadow" Value="False"/>
-              <Setter Property="FontSize" Value="12"/>
+              <Setter Property="FontSize" Value="14"/>
               <Setter Property="FontFamily" Value="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"/>
-              <Setter Property="TextBlock.Foreground" Value="{Hex(Theme.Text)}"/>
+              <Setter Property="TextBlock.Foreground" Value="{{Hex(Theme.Text)}}"/>
               <Setter Property="Template">
                 <Setter.Value>
                   <ControlTemplate TargetType="ToolTip">
-                    <Border x:Name="bd" CornerRadius="8" Background="{Hex(Theme.CardBg)}"
-                            BorderBrush="{Hex(Theme.Stroke)}" BorderThickness="1"
+                    <Border x:Name="bd" CornerRadius="8" Background="{{Hex(Theme.CardBg)}}"
+                            BorderBrush="{{Hex(Theme.Stroke)}}" BorderThickness="1"
                             Padding="10,7,10,7" Opacity="0">
-                      <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="{(Theme.IsDark ? 0.35 : 0.14):0.00}"/></Border.Effect>
-                      <ContentPresenter VerticalAlignment="Center"/>
+                      <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="{{(Theme.IsDark ? 0.35 : 0.14):0.00}}"/></Border.Effect>
+                      <ContentPresenter VerticalAlignment="Center">
+                        <ContentPresenter.Resources>
+                          <DataTemplate DataType="{x:Type sys:String}">
+                            <TextBlock Text="{Binding}" MaxWidth="420" TextWrapping="Wrap"/>
+                          </DataTemplate>
+                        </ContentPresenter.Resources>
+                      </ContentPresenter>
                     </Border>
                     <ControlTemplate.Triggers>
                       <EventTrigger RoutedEvent="FrameworkElement.Loaded">
                         <BeginStoryboard><Storyboard>
                           <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="Opacity"
-                                           From="0" To="1" Duration="{duration}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                                           From="0" To="1" Duration="{{duration}}"><DoubleAnimation.EasingFunction><motion:ElegantEase/></DoubleAnimation.EasingFunction></DoubleAnimation>
                         </Storyboard></BeginStoryboard>
                       </EventTrigger>
                     </ControlTemplate.Triggers>

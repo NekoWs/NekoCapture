@@ -107,9 +107,10 @@ static partial class Program
             ((DockPanel)root).Background = Theme.WindowBgSolidBrush;
             var recording = RenderIcons(root, 590, 360);
             BgraImage.SavePng(BgraImage.FromSource(recording)!, Path.Combine(_output, $"ux-history-recording-{lang}.png"));
-            var hint = VisualChildren(root).OfType<TextBlock>().Single(t => t.Text == Loc.T(K.History.Shortcuts));
-            Require(hint.ActualWidth > 0 && hint.TextWrapping == TextWrapping.Wrap && hint.ActualHeight < hint.MaxHeight,
-                "All history shortcuts must fit at the minimum window size.");
+            string shortcuts = Loc.T(K.History.Shortcuts);
+            Require(Equals(list.ToolTip, shortcuts) && System.Windows.Automation.AutomationProperties.GetHelpText(list) == shortcuts &&
+                !VisualChildren(root).OfType<TextBlock>().Any(t => t.Text == shortcuts),
+                "Keep history commands available on hover and to screen readers without a repeated footer.");
             Require(VisualChildren(root).OfType<Button>().Any(button => Equals(button.Content, Loc.T(K.Common.CopyRecording))
                 && button.Visibility == Visibility.Visible), "The video copy action must name the GIF format.");
             filter.SelectedIndex = 1;

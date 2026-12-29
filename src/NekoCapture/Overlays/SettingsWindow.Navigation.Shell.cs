@@ -45,7 +45,7 @@ public sealed partial class SettingsWindow
         var windowHeader = new Grid { Children = { bar, BuildPausedShortcuts() } };
         DockPanel.SetDock(windowHeader, Dock.Top); dock.Children.Add(windowHeader);
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Loc.IsEnglish ? 214 : 190) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Loc.IsEnglish ? 220 : 190) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
         layout.ColumnDefinitions.Add(new ColumnDefinition());
         var side = new DockPanel { Margin = new Thickness(12, 14, 10, 10) };
@@ -138,11 +138,11 @@ public sealed partial class SettingsWindow
     /// <returns>可点的导航行。</returns>
     private Button NavigationButton(string id, string title, string iconId)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(15, 0, 10, 0) };
-        var icon = Fluent.Vector(iconId, 16, new SolidColorBrush(Theme.TextDim)); icon.Width = 22;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 8, 0) };
+        var icon = Fluent.Vector(iconId, 19, new SolidColorBrush(Theme.TextDim)); icon.Width = 22;
         icon.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(icon);
         var label = new TextBlock { Text = title, Tag = "settings-page", VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 0, 0), FontSize = 13, Foreground = new SolidColorBrush(Theme.TextDim) };
+            Margin = new Thickness(6, 0, 0, 0), FontSize = Loc.IsEnglish ? 14 : 15, Foreground = new SolidColorBrush(Theme.TextDim) };
         row.Children.Add(label);
         var button = Fluent.Ui(new Button { Content = row, Height = 38, Padding = new Thickness(0),
             Background = new SolidColorBrush(Theme.NavBg), BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
@@ -178,25 +178,34 @@ public sealed partial class SettingsWindow
         var icon = Fluent.Vector(iconId, 16, Theme.TextDimBrush); icon.Margin = new Thickness(0, 0, gap, 0);
         icon.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(icon);
         var label = new StackPanel();
-        label.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold,
+        label.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold,
             Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap });
-        if (summary.Length > 0)
-            label.Children.Add(new TextBlock { Text = summary, FontSize = 12, Foreground = Theme.TextDimBrush,
+        if (!compact && summary.Length > 0)
+            label.Children.Add(new TextBlock { Text = summary, FontSize = 14, Foreground = Theme.TextDimBrush,
                 Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
         Grid.SetColumn(label, 1); row.Children.Add(label);
-        var arrow = Fluent.Vector("chevron-right", 11, Theme.TextDimBrush); arrow.Margin = new Thickness(gap, 0, 0, 0);
+        var arrow = Fluent.Vector("chevron-right", 14, Theme.TextDimBrush); arrow.Margin = new Thickness(gap, 0, 0, 0);
         arrow.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
         var button = SettingsSurfaceButton(row); StyleSettingsCard(button);
-        if (compact) button.Padding = new Thickness(12, 10, 12, 10);
+        if (compact)
+        {
+            button.MinHeight = 60;
+            button.Padding = new Thickness(14, 10, 14, 10);
+            if (summary.Length > 0)
+            {
+                button.ToolTip = summary;
+                System.Windows.Automation.AutomationProperties.SetHelpText(button, summary);
+            }
+        }
         System.Windows.Automation.AutomationProperties.SetName(button, title);
         button.Click += (_, _) => open();
         return button;
     }
 
-    private Button SettingsPageEntry(string id, bool compact = false)
+    private Button SettingsPageEntry(string id)
     {
         var page = _settingsPages[id];
-        return SettingsEntry(page.Label, Loc.T(page.Summary), page.Icon, () => NavigateSettings(id, true), compact);
+        return SettingsEntry(page.Label, Loc.T(page.Summary), page.Icon, () => NavigateSettings(id, true), compact: true);
     }
 
     private void PaintSettingsNavigation(bool animate = true)

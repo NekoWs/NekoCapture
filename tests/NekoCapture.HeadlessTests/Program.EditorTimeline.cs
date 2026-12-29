@@ -33,6 +33,9 @@ static partial class Program
 
             var timeline = VisualChildren(root).OfType<FrameworkElement>()
                 .Single(view => Equals(view.ToolTip, Loc.T(K.Editor.TimelineHint)));
+            Require(System.Windows.Automation.AutomationProperties.GetHelpText(timeline) == Loc.T(K.Editor.TimelineHint)
+                && !VisualChildren(root).OfType<TextBlock>().Any(label => label.Text == Loc.T(K.Editor.TimelineHint)),
+                "Timeline instructions must remain accessible without a permanent footer.");
             double timelineWidth = timeline.ActualWidth;
             Require(window.TimelineHandleAt(new Point(2, 18), timelineWidth) == true &&
                 window.TimelineHandleAt(new Point(timelineWidth - 2, 18), timelineWidth) == false &&

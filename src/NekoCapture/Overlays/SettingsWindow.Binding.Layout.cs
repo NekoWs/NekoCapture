@@ -151,7 +151,7 @@ public sealed partial class SettingsWindow
             var heading = WorkflowHeading(Loc.T(K.Triggers.Parameters));
             heading.Margin = new Thickness(0, 14, 0, 0);
             details.Children.Add(heading);
-            details.Children.Add(WorkflowNote(Loc.T(K.Behaviors.PerTrigger)));
+            heading.ToolTip = Loc.T(K.Behaviors.PerTrigger);
             details.Children.Add(parameters);
         }
         var select = BindingTargetSelector();

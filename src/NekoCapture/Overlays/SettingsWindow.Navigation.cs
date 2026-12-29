@@ -103,7 +103,7 @@ public sealed partial class SettingsWindow
         {
             var button = Fluent.Ui(new Button { Content = title, Background = Brushes.Transparent,
                 BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1), Foreground = Theme.TextDimBrush,
-                Padding = new Thickness(7, 4, 7, 4), FontSize = 12, MaxWidth = 250 });
+                Padding = new Thickness(7, 4, 7, 4), FontSize = 14, MaxWidth = 250 });
             if (back)
             {
                 button.Content = Fluent.Vector("back", 14, Theme.TextDimBrush);
@@ -154,9 +154,7 @@ public sealed partial class SettingsWindow
     {
         var config = _settings.Current.Gestures;
         var index = new BehaviorEditing(config);
-        var intro = WorkflowNote(Loc.T(K.Behaviors.Intro));
-        intro.Margin = new Thickness(2, 0, 2, 12);
-        panel.Children.Add(intro);
+        _settingsAddBehavior.ToolTip = Loc.T(K.Behaviors.Intro);
         _settingsAddBehavior.IsEnabled = config.Graph.Flows.Count < BehaviorGraph.MaxFlows;
         if (!_settingsAddBehavior.IsEnabled) panel.Children.Add(WorkflowNote(Loc.T(K.Behaviors.TooLarge), true));
         foreach (var flow in config.Graph.Flows)

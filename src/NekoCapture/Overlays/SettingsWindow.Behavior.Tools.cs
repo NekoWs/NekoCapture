@@ -9,7 +9,7 @@ namespace NekoCapture.Overlays;
 /// <summary>行为编辑工具、使用者导航和常用模板。</summary>
 public sealed partial class SettingsWindow
 {
-    private TextBlock? _flowWarning, _flowUses, _orderHint;
+    private TextBlock? _flowWarning, _flowUses, _orderTitle;
     private StackPanel? _flowMap, _flowLinks, _flowNotice;
     private Button? _openMap;
     private bool _showBehaviorMap, _showBehaviorUsers;
@@ -20,7 +20,7 @@ public sealed partial class SettingsWindow
         var cfg = _settings.Current.Gestures;
         var header = new DockPanel();
         var right = new StackPanel { Orientation = Orientation.Horizontal };
-        var title = WorkflowHeading(Loc.T(K.Hotkeys.ChainTitle));
+        var title = _orderTitle = WorkflowHeading(Loc.T(K.Hotkeys.ChainTitle));
         var name = new ContentControl { Content = title, VerticalAlignment = VerticalAlignment.Center };
         _undoBehavior = BehaviorIcon("undo", K.Behaviors.UndoEdit, () => RestoreBehavior(true));
         _redoBehavior = BehaviorIcon("redo", K.Behaviors.RedoEdit, () => RestoreBehavior(false));
@@ -71,10 +71,6 @@ public sealed partial class SettingsWindow
             ShowAddedHotkey(binding);
         };
         bar.Children.Add(link);
-        var saved = WorkflowNote(Loc.T(K.Behaviors.SavedLive));
-        saved.VerticalAlignment = VerticalAlignment.Center;
-        saved.Margin = new Thickness(10, 4, 0, 4);
-        bar.Children.Add(saved);
         body.Children.Add(bar);
         _flowMap = new StackPanel();
         body.Children.Add(_flowMap);
@@ -88,10 +84,14 @@ public sealed partial class SettingsWindow
         RefreshSettingsPageTitle();
         _undoBehavior!.IsEnabled = _behaviorUndo.Count > 0;
         _redoBehavior!.IsEnabled = _behaviorRedo.Count > 0;
-        if (_orderHint != null)
-            _orderHint.Text = Loc.T(flow.Steps.Count == 0 ? K.Behaviors.FirstHint :
-                flow.Steps.Count == 1 && cfg.Graph.Node(flow.Steps[0]) is { Action: GestureActions.Select, ShowModeSwitch: true }
-                    ? K.Behaviors.PickOrder : K.Behaviors.OrderHint);
+        if (_orderTitle != null)
+        {
+            string hint = Loc.T(flow.Steps.Count == 1 && cfg.Graph.Node(flow.Steps[0]) is
+                { Action: GestureActions.Select, ShowModeSwitch: true } ? K.Behaviors.PickOrder : K.Behaviors.OrderHint);
+            hint += Environment.NewLine + Loc.T(K.Behaviors.SavedLive);
+            _orderTitle.ToolTip = hint;
+            AutomationProperties.SetHelpText(_orderTitle, hint);
+        }
         _flowWarning.Visibility = cfg.Graph.IsValid(flow.Id) ? Visibility.Collapsed : Visibility.Visible;
         _flowWarning.Text = BehaviorParameters.Reachable(cfg.Graph, flow.Id)
             .Any(node => node.Action == GestureActions.CallBehavior && cfg.Graph.Flow(node.TargetId) == null)
@@ -209,8 +209,9 @@ public sealed partial class SettingsWindow
     private FrameworkElement BehaviorTemplates(BehaviorFlow? flow)
     {
         var body = new StackPanel();
-        body.Children.Add(WorkflowHeading(Loc.T(K.Behaviors.Templates)));
-        body.Children.Add(WorkflowNote(Loc.T(flow == null ? K.Behaviors.CreateHint : K.Behaviors.TemplateHint)));
+        var title = WorkflowHeading(Loc.T(K.Behaviors.Templates));
+        title.ToolTip = Loc.T(flow == null ? K.Behaviors.CreateHint : K.Behaviors.TemplateHint);
+        body.Children.Add(title);
         var tiles = new UniformGrid { Columns = 2, Margin = new Thickness(-4, 4, -4, -4) };
         foreach (var template in BehaviorTemplate.All)
         {

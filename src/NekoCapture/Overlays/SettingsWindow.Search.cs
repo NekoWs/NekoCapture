@@ -30,12 +30,12 @@ public sealed partial class SettingsWindow
         var field = new Grid { ClipToBounds = true, Margin = new Thickness(0, 0, 3, 0) }; Grid.SetColumn(field, 1); grid.Children.Add(field);
         _settingsSearchBox = Fluent.Ui(new TextBox { Background = Brushes.Transparent, Foreground = Theme.TextBrush,
             CaretBrush = Theme.TextBrush, SelectionBrush = Theme.AccentBrush, SelectionOpacity = 0.3, SelectionTextBrush = Theme.TextBrush,
-            BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(0, 3, 0, 3), VerticalContentAlignment = VerticalAlignment.Center });
+            BorderThickness = new Thickness(0), FontSize = 14, Padding = new Thickness(0, 3, 0, 3), VerticalContentAlignment = VerticalAlignment.Center });
         InputMethod.SetIsInputMethodEnabled(_settingsSearchBox, true);
         TrackSettingsComposition(_settingsSearchBox);
         System.Windows.Automation.AutomationProperties.SetName(_settingsSearchBox, Loc.T(K.SettingsNavigation.Search));
         var placeholder = new TextBlock { Text = Loc.T(K.SettingsNavigation.Search), Foreground = Theme.TextDimBrush,
-            FontSize = 12, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            FontSize = 14, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         field.Children.Add(_settingsSearchBox); field.Children.Add(placeholder);
         var clear = AboutButton(K.SettingsNavigation.ClearSearch); clear.Content = Fluent.Vector("close", 11, Theme.TextDimBrush);
         clear.Padding = new Thickness(4); clear.ToolTip = Loc.T(K.SettingsNavigation.ClearSearch);

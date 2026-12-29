@@ -13,7 +13,7 @@ public sealed partial class SettingsWindow : Window
     {
         var text = new TextBlock
         {
-            Text = label, FontSize = 13, Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap,
+            Text = label, FontSize = 15, Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap,
         };
         var box = Fluent.UiKeyBinding(get());
         box.EmptyHint = Loc.T(K.Hotkeys.ClickToSet);

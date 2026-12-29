@@ -23,7 +23,7 @@ public partial class App : Application
 
     // 二次实例 → 主实例的转发通道：消息专用窗（HWND_MESSAGE），按窗口名互找
     static readonly IntPtr HWND_MESSAGE = new(-3);
-    const string SinkName = "NekoCapture.MessageSink";
+    static string SinkName => Services.ResidentBridge.UiSinkName;
     const string MsgOpenSettings = "NekoCapture_OpenSettings";
     const string MsgOpenHelp = "NekoCapture_OpenHelp";
     const string MsgEditLast = "NekoCapture_EditLast";

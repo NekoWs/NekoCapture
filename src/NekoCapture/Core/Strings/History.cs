@@ -27,13 +27,13 @@ public static partial class K
         /// <summary>空档案的收集设置。</summary>
         internal static readonly Str Setup = new("history.setup", "管理捕获历史", "Manage capture history");
         /// <summary>截图筛选无记录时的入口。</summary>
-        internal static readonly Str NoShots = new("history.noShots", "截图历史未开启。可在截图历史设置中开启收集。", "Screenshot history is off. Enable it in screenshot history settings.");
+        internal static readonly Str NoShots = new("history.noShots", "截图历史已关闭。", "Screenshot history is off.");
         /// <summary>录制筛选无记录时的入口。</summary>
-        internal static readonly Str NoClips = new("history.noClips", "录制历史未开启。可在录制历史设置中开启收集。", "Recording history is off. Enable it in recording history settings.");
+        internal static readonly Str NoClips = new("history.noClips", "录制历史已关闭。", "Recording history is off.");
         /// <summary>开启后暂无捕获。</summary>
         internal static readonly Str Awaiting = new("history.awaiting", "完成捕获后，记录会显示在这里。", "New captures will appear here.");
         /// <summary>两类历史的当前保留上限。</summary>
-        internal static readonly Str BothLimits = new("history.bothLimits", "本机保留截图 {0} 张、录制 {1} 段。", "Local history limits · Screenshots {0} · Recordings {1}");
+        internal static readonly Str BothLimits = new("history.bothLimits", "本机保留截图 {0} 张、录制 {1} 段。", "Saved locally · {0} screenshots, {1} recordings");
         /// <summary>截图历史的当前上限。</summary>
         internal static readonly Str StillLimit = new("history.stillLimit", "本机历史最多保留 {0} 张截图。", "Local screenshot history limit · {0}.");
         /// <summary>录制历史的当前上限。</summary>

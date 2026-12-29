@@ -55,6 +55,18 @@ static partial class Program
             "快捷键呼出加速应在新配置和未指定该选项的已有配置中默认开启。");
         Require(Path.GetFullPath(SettingsService.FilePath) == Path.Combine(_output, "profile", "settings.json"),
             "Settings must be written to the isolated test profile.");
+        string? instance = Environment.GetEnvironmentVariable("NC_RESIDENT_INSTANCE");
+        try
+        {
+            Environment.SetEnvironmentVariable("NC_RESIDENT_INSTANCE", null);
+            Require(ResidentBridge.UiMutexName == @"Local\NekoCapture.SingleInstance" && ResidentBridge.UiSinkName == "NekoCapture.MessageSink",
+                "The standard standalone instance names must remain compatible.");
+            Environment.SetEnvironmentVariable("NC_RESIDENT_INSTANCE", "UiCheck");
+            Require(ResidentBridge.UiMutexName.EndsWith(".Standalone.UiCheck", StringComparison.Ordinal)
+                && ResidentBridge.UiSinkName.EndsWith(".Standalone.UiCheck", StringComparison.Ordinal),
+                "Isolated settings windows must not forward startup requests to another instance.");
+        }
+        finally { Environment.SetEnvironmentVariable("NC_RESIDENT_INSTANCE", instance); }
         Require(!settings.Current.TrimControlBorder && !previousProfile.TrimControlBorder,
             "Border cropping must be opt-in for new and existing profiles.");
         Require(!settings.Current.DragPreviewBorder && !previousProfile.DragPreviewBorder,

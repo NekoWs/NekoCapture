@@ -29,7 +29,7 @@ $runner = "./test-out/background/bin/NekoCapture.HeadlessTests/debug/NekoCapture
 - `--video-export` 需要 MP4 和 WebM 组件或可用的系统 FFmpeg。它从编辑器导出按钮写出 GIF、MP4、WebM，检查容器、失败反馈与重试。需要检查解码帧数和透明度时，对输出文件另运行 ffprobe。
 - `--clipboard-station` 需要管理员权限创建单独的命名窗口站。普通的独立桌面仍共享同一窗口站的剪贴板。测试进程和实际工作进程先核对本次随机窗口站与桌面，隔离失败即退出，不回退到交互剪贴板。只在专用窗口站内验证中日韩文字、透明 PNG、4K 位图、录制文件、工作进程退出、竞争读取、取消与队列恢复。预期超时会在本次输出的 `profile/clipboard.log` 留下记录。
 
-需要人工操作界面时，使用 `test-out/background/bin/NekoCapture/debug/NekoCapture.exe`。启动时传入 `--settings --page selection` 可打开「选区与吸附」。
+需要人工操作界面时，使用 `test-out/background/bin/NekoCapture/debug/NekoCapture.exe`。启动时传入 `--settings --page selection` 可打开「选区与吸附」。独立运行的试用版同时指定隔离目录 `NC_SETTINGS_DIR` 和专用实例名 `NC_RESIDENT_INSTANCE` 时，只向该实例转发二次启动命令。加上 `--pause-toggle` 可在首次启动时暂停全局快捷键。
 
 如果已安装实例占用仓库中的构建目录，构建时添加 `--artifacts-path test-out/dev-artifacts`，并从 `test-out/dev-artifacts/bin` 启动程序或无窗口测试。共用输出目录时，开发构建可能覆盖增量更新所需的发行基线。
 

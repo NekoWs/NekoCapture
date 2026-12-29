@@ -32,7 +32,7 @@ public sealed partial class SettingsWindow : Window
         var lbl = new TextBlock
         {
             Text = label,
-            FontSize = 13,
+            FontSize = 15,
             Foreground = Theme.TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
@@ -42,7 +42,7 @@ public sealed partial class SettingsWindow : Window
         var hud = new TextBlock
         {
             Text = fmt(val),
-            FontSize = 11,
+            FontSize = 14,
             Foreground = Theme.TextDimBrush,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 0, 0),
@@ -91,7 +91,7 @@ public sealed partial class SettingsWindow : Window
         var lbl = new TextBlock
         {
             Text = label,
-            FontSize = 13,
+            FontSize = 15,
             Foreground = Theme.TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
@@ -212,11 +212,7 @@ public sealed partial class SettingsWindow : Window
         // H.264 没有透明通道，只有 MP4 使用透明边填充色。
         var description = UiNote("");
         description.Tag = "settings-format-description";
-        var bitrate = Fluent.Revealable(new StackPanel { Children =
-        {
-            VideoBitrateRow(),
-            UiNote(Loc.F(K.Settings.VideoBitrateHint, AppSettings.VideoBitrateMinMbps, AppSettings.VideoBitrateMaxMbps)),
-        } });
+        var bitrate = Fluent.Revealable(VideoBitrateRow());
         bool showBitrate = _settings.Current.RecordFormat != RecordFormat.Gif;
         if (showBitrate) Fluent.RevealOpen(bitrate);
         var matte = Fluent.Revealable(MatteColorRow());
@@ -360,13 +356,13 @@ public sealed partial class SettingsWindow : Window
         p.Children.Add(SettingsCard(inner));
     }
 
-    /// <summary>一行只读小字：说当前状态，不带控件。挂在卡片里与设置行同一列节奏。</summary>
+    /// <summary>只读说明，用于展示当前状态。挂在卡片里与设置行同一列节奏。</summary>
     /// <param name="text">已取好词的文字。</param>
     /// <returns>可直接加进分页的一行。</returns>
     static TextBlock UiNote(string text) => new()
     {
         Text = text,
-        FontSize = 11.5,
+        FontSize = 14,
         Foreground = Theme.TextDimBrush,
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(32, 2, 4, 4),
@@ -392,7 +388,7 @@ public sealed partial class SettingsWindow : Window
         var lbl = new TextBlock
         {
             Text = label,
-            FontSize = 13,
+            FontSize = 15,
             Foreground = Theme.TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 12, 0),

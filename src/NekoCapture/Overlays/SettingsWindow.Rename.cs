@@ -14,11 +14,11 @@ public sealed partial class SettingsWindow
     static FrameworkElement RenameBox(string current, Action<string> commit, Action cancel, Str? title = null)
     {
         var stroke = new SolidColorBrush(Theme.StrokeField);
-        var measure = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold };
+        var measure = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold };
         var host = new Grid { HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 320, ClipToBounds = true };
         var box = Fluent.Ui(new TextBox
         {
-            Text = current, FontSize = 13, FontWeight = FontWeights.SemiBold,
+            Text = current, FontSize = 15, FontWeight = FontWeights.SemiBold,
             Background = Theme.CardBgBrush, BorderBrush = stroke, BorderThickness = new Thickness(1),
             CaretBrush = Theme.AccentBrush, Foreground = Theme.TextBrush,
             SelectionBrush = Theme.AccentBrush, SelectionOpacity = 0.3, SelectionTextBrush = Theme.TextBrush,

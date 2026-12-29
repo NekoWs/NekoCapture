@@ -66,10 +66,7 @@ public sealed partial class SettingsWindow
         if ((output & (RunValue.Still | RunValue.Video)) == 0) return;
 
         var bar = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-        var heading = WorkflowNote(Loc.T(K.Behaviors.Suggestions));
-        heading.VerticalAlignment = VerticalAlignment.Center;
-        heading.Margin = new Thickness(2, 0, 8, 0);
-        bar.Children.Add(heading);
+        AutomationProperties.SetName(bar, Loc.T(K.Behaviors.Suggestions));
         void Offer(string icon, Str label, string action)
         {
             if (actions.Contains(action)) return;
@@ -77,13 +74,13 @@ public sealed partial class SettingsWindow
             button.Tag = "behavior-quick:" + action;
             button.ToolTip = GestureActions.All.First(item => item.Name == action).Description;
             button.Margin = new Thickness(0, 2, 6, 2);
-            button.Padding = new Thickness(8, 5, 8, 5);
+            button.Padding = new Thickness(10, 7, 10, 7);
             button.Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Children =
                 {
-                    Fluent.Vector(icon, 12, Theme.TextDimBrush),
+                    Fluent.Vector(icon, 16, Theme.TextDimBrush),
                     new TextBlock { Text = Loc.T(label), Margin = new Thickness(5, 0, 0, 0) },
                 },
             };
@@ -95,7 +92,7 @@ public sealed partial class SettingsWindow
         if (!actions.Contains(GestureActions.SavePng)) Offer("save", K.Behaviors.AddSave, GestureActions.SaveResult);
         if (port != BehaviorPorts.Saved) Offer("edit", K.Behaviors.AddEdit, GestureActions.EditResult);
         if (output == RunValue.Still) Offer("pin", K.Behaviors.AddPin, GestureActions.PinSelection);
-        if (bar.Children.Count > 1) _actionGuidance.Children.Add(bar);
+        if (bar.Children.Count > 0) _actionGuidance.Children.Add(bar);
         if (_settings.Current.AutoSaveCopy && output == RunValue.Still &&
             actions.Any(action => action is GestureActions.SavePng or GestureActions.SaveResult))
             _actionGuidance.Children.Add(WorkflowNote(Loc.T(K.Behaviors.AutoCopyWarning)));

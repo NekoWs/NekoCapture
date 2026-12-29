@@ -45,8 +45,8 @@ public sealed partial class EditorWindow
     {
         var button = Fluent.Ui(new Button
         {
-            Content = Loc.T(label), Height = 32, MinWidth = 32, Padding = new Thickness(12, 0, 12, 0),
-            Margin = new Thickness(2), FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5,
+            Content = Loc.T(label), Height = 32, MinWidth = 32, Padding = new Thickness(9, 0, 9, 0),
+            Margin = new Thickness(2), FontFamily = new FontFamily("Segoe UI"), FontSize = 14,
             FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = Theme.TextBrush, Background = Brushes.Transparent,
             BorderBrush = Theme.StrokeSoftBrush, BorderThickness = new Thickness(1),
@@ -78,7 +78,7 @@ public sealed partial class EditorWindow
         }
     }
 
-    TextBlock WorkspaceLabel(string text, double size = 12)
+    TextBlock WorkspaceLabel(string text, double size = 14)
     {
         var label = new TextBlock
         {

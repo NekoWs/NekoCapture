@@ -79,7 +79,7 @@ public sealed class WelcomeToast : Window
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.Children.Add(new TextBlock
         {
-            Text = Loc.T(K.Capture.NekoCaptureIsReady), FontSize = 15, FontWeight = FontWeights.Bold,
+            Text = Loc.T(K.Capture.NekoCaptureIsReady), FontSize = 17, FontWeight = FontWeights.Bold,
             Foreground = Theme.TextBrush, FontFamily = new FontFamily("Segoe UI"), VerticalAlignment = VerticalAlignment.Center,
         });
         var close = Fluent.IconButton("\uE711", Loc.T(K.Common.Close), 26, 12, Theme.TextDimBrush);
@@ -96,7 +96,7 @@ public sealed class WelcomeToast : Window
             root.Children.Add(new TextBlock
             {
                 Text = summary + Environment.NewLine + Loc.T(K.History.Manage), TextWrapping = TextWrapping.Wrap,
-                Foreground = Theme.TextDimBrush, FontSize = 12, Margin = new Thickness(0, 12, 0, 0)
+                Foreground = Theme.TextDimBrush, FontSize = 14, Margin = new Thickness(0, 12, 0, 0)
             });
         }
         card.Child = root;
@@ -113,7 +113,7 @@ public sealed class WelcomeToast : Window
         var lb = new TextBlock
         {
             Text = label,
-            FontSize = 13,
+            FontSize = 15,
             Foreground = Theme.TextDimBrush,
             FontFamily = new FontFamily("Segoe UI"),
             Margin = new Thickness(0, 0, 10, 0),
@@ -121,7 +121,7 @@ public sealed class WelcomeToast : Window
         };
         Grid.SetColumn(lb, 0);
         g.Children.Add(lb);
-        var keys = Keycaps.ChordRow(key, Core.Fluent.KeycapTheme(12.5), KeySeparators,
+        var keys = Keycaps.ChordRow(key, Core.Fluent.KeycapTheme(14), KeySeparators,
             Loc.T(K.Common.NoKey));
         keys.HorizontalAlignment = HorizontalAlignment.Right;
         g.Children.Add(keys);

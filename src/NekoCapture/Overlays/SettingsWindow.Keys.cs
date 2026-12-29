@@ -37,13 +37,13 @@ public sealed partial class SettingsWindow : Window
                 title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 title.Children.Add(new TextBlock
                 {
-                    Text = Loc.T(command.Name), FontSize = 13, Foreground = Theme.TextBrush,
+                    Text = Loc.T(command.Name), FontSize = 15, Foreground = Theme.TextBrush,
                     TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
                 });
                 label.Children.Add(title);
                 var note = new TextBlock
                 {
-                    FontSize = 11, Foreground = Theme.DangerBrush, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
+                    FontSize = 14, Foreground = Theme.DangerBrush, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
                 };
                 label.Children.Add(note);
                 var boxes = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };

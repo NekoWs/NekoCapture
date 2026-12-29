@@ -22,7 +22,7 @@ public sealed partial class SettingsWindow
     {
         var choices = entries.ToArray();
         var tabs = new TabControl { BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-            HorizontalContentAlignment = HorizontalAlignment.Left, FontSize = 12.5 };
+            HorizontalContentAlignment = HorizontalAlignment.Left, FontSize = 15 };
         tabs.Template = (ControlTemplate)XamlReader.Parse("""
             <ControlTemplate TargetType="TabControl"
                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

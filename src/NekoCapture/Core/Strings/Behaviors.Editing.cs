@@ -9,7 +9,7 @@ public static partial class K
         /// <summary>行为列表的编辑入口说明。</summary>
         internal static readonly Str Intro = new("behaviors.intro", "触发决定何时开始，行为决定接下来做什么。多个快捷键或托盘项可以共用一个行为。", "A trigger starts a behavior. Its actions run in order. Shortcuts and tray items can share the same behavior.");
         /// <summary>行为关联的触发与调用方。</summary>
-        internal static readonly Str Uses = new("behaviors.uses", "用于 {0}", "Used by {0}");
+        internal static readonly Str Uses = new("behaviors.uses", "关联 · {0}", "Used by {0}");
         /// <summary>说明编辑对其他入口的影响。</summary>
         internal static readonly Str Shared = new("behaviors.shared", "以下入口共用这个行为。修改会一起生效。", "Changes apply to all of these triggers and behaviors.");
         /// <summary>未使用的行为。</summary>
@@ -137,7 +137,7 @@ public static partial class K
         /// <summary>事件列表添加。</summary>
         internal static readonly Str AddFollow = new("behaviors.addFollow", "添加后续动作", "Add follow-up");
         /// <summary>共享行为提示。</summary>
-        internal static readonly Str SharedCount = new("behaviors.sharedCount", "另有 {0} 个入口共用此行为。编辑前可为此触发创建独立副本。", "Shared with {0} other entries. Make a copy to edit only this trigger.");
+        internal static readonly Str SharedCount = new("behaviors.sharedCount", "另有 {0} 个入口共用。只改这里可先创建副本。", "Shared with {0} other entries. Make a copy to edit only this trigger.");
         /// <summary>概览当前快捷键区域。</summary>
         internal static readonly Str ReadySteps = new("behaviors.readySteps", "常用快捷键", "Your shortcuts");
         /// <summary>无按键时的快捷入口。</summary>
@@ -170,6 +170,8 @@ public static partial class K
         internal static readonly Str AddEdit = new("behaviors.addEdit", "添加编辑", "Add editor");
         /// <summary>添加后续贴图动作。</summary>
         internal static readonly Str AddPin = new("behaviors.addPin", "添加贴图", "Add pin");
+        /// <summary>选区动作中初始模式和触发参数的折叠入口。</summary>
+        internal static readonly Str SelectionOptions = new("behaviors.selectionOptions", "选区设置", "Selection settings");
         /// <summary>添加常用动作的行名。</summary>
         internal static readonly Str Suggestions = new("behaviors.suggestions", "快捷添加", "Quick add");
         /// <summary>选区确认后紧接截图的执行摘要。</summary>
@@ -179,13 +181,13 @@ public static partial class K
         /// <summary>行为使用者中未绑定按键的触发。</summary>
         internal static readonly Str UnnamedKey = new("behaviors.unnamedKey", "{0} · 待录入按键", "{0} · No shortcut yet");
         /// <summary>多入口行为的使用范围。</summary>
-        internal static readonly Str SharedUses = new("behaviors.sharedUses", "共用此行为的入口有 {0}", "Shared by {0}");
+        internal static readonly Str SharedUses = new("behaviors.sharedUses", "共用 · {0}", "Shared by {0}");
         /// <summary>未关联行为的下一步。</summary>
         internal static readonly Str UnlinkedHint = new("behaviors.unlinkedHint", "下一步可以关联快捷键，或在托盘页选择这个行为。", "Link a shortcut or select this behavior on the Tray page.");
         /// <summary>尚未录入按键时的操作引导。</summary>
         internal static readonly Str AddKeyTip = new("behaviors.addKeyTip", "点击上方的组合键框，再按下想用的快捷键。", "Select the shortcut field above and press the keys you want to use.");
         /// <summary>已有快捷键时继续添加触发。</summary>
-        internal static readonly Str AddKeyAgain = new("behaviors.addKeyAgain", "再关联一个快捷键", "Link another shortcut");
+        internal static readonly Str AddKeyAgain = new("behaviors.addKeyAgain", "再关联快捷键", "Link another shortcut");
         /// <summary>已有未录入按键的触发时继续编辑。</summary>
         internal static readonly Str WaitingKey = new("behaviors.waitingKey", "继续设置快捷键", "Finish linking shortcut");
         /// <summary>强调所选模式没有执行结果。</summary>

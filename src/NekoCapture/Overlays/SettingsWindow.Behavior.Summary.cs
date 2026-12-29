@@ -10,7 +10,7 @@ public sealed partial class SettingsWindow
 {
     private static TextBlock WorkflowNote(string text, bool warning = false) => new()
     {
-        Text = text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap,
+        Text = text, FontSize = 14, TextWrapping = TextWrapping.Wrap,
         Foreground = warning ? new SolidColorBrush(Theme.Danger) : Theme.TextDimBrush,
         Margin = new Thickness(0, 4, 0, 4),
     };
@@ -42,10 +42,13 @@ public sealed partial class SettingsWindow
         _ => GestureActions.PortLabel(node.Action, port),
     };
 
+    private static bool InactiveMode(BehaviorNode node, string port) =>
+        port is BehaviorPorts.Still or BehaviorPorts.Record && !node.ShowModeSwitch
+            && node.RecordMode != (port == BehaviorPorts.Record);
+
     private static string PortHint(BehaviorNode node, string port) => port switch
     {
-        BehaviorPorts.Still or BehaviorPorts.Record => Loc.F(!node.ShowModeSwitch
-            && node.RecordMode != (port == BehaviorPorts.Record) ? K.Behaviors.InactiveMode : K.Behaviors.AfterPick,
+        BehaviorPorts.Still or BehaviorPorts.Record => Loc.F(InactiveMode(node, port) ? K.Behaviors.InactiveMode : K.Behaviors.AfterPick,
             GestureActions.PortLabel(node.Action, port)),
         BehaviorPorts.Failed => Loc.T(K.Behaviors.AfterFail),
         BehaviorPorts.Cancel => Loc.T(K.Behaviors.AfterCancel),
@@ -132,7 +135,9 @@ public sealed partial class SettingsWindow
     private string BehaviorUseLabel(BehaviorEditing index, BehaviorFlow flow)
     {
         var cfg = _settings.Current.Gestures;
-        string[] users = index.Users(flow.Id).Select(TriggerSummary)
+        string[] users = index.Users(flow.Id).Select(binding =>
+                binding.Source == TriggerSources.TrayMenu && binding.Enabled && HotkeyDisplayName(binding) == cfg.FlowName(flow)
+                    ? Loc.T(K.Triggers.TrayMenu) : TriggerSummary(binding))
             .Concat(index.Callers(flow.Id).Select(cfg.FlowName)).ToArray();
         return users.Length == 0 ? Loc.T(K.Behaviors.Unlinked)
             : Loc.F(users.Length > 1 ? K.Behaviors.SharedUses : K.Behaviors.Uses, string.Join("  ·  ", users));

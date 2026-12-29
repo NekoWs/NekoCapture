@@ -12,17 +12,9 @@ public sealed partial class SettingsWindow
     private FrameworkElement VideoComponentsCard()
     {
         var content = new StackPanel();
-        var heading = new StackPanel { Margin = new Thickness(4, 7, 4, 9) };
-        heading.Children.Add(new TextBlock
-        {
-            Text = Loc.T(K.Common.VideoComponent), FontSize = 14, FontWeight = FontWeights.SemiBold,
-            Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap,
-        });
-        heading.Children.Add(new TextBlock
-        {
-            Text = Loc.T(K.Common.VideoComponentDescription), FontSize = 12,
-            Foreground = Theme.TextDimBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0),
-        });
+        var heading = WorkflowHeading(Loc.T(K.Common.VideoComponent));
+        heading.Margin = new Thickness(4, 7, 4, 9);
+        heading.ToolTip = Loc.T(K.Common.VideoComponentDescription);
         content.Children.Add(heading);
         foreach (var format in new[] { VideoFormat.Mp4, VideoFormat.WebM })
         {
@@ -41,21 +33,22 @@ public sealed partial class SettingsWindow
         var row = new Grid { MinHeight = 40 };
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var labels = new StackPanel { Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var labels = new DockPanel { Margin = new Thickness(0, 3, 12, 3), VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(new TextBlock
         {
-            Text = package.Label, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
+            Text = package.Label, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush,
+            MinWidth = 68, VerticalAlignment = VerticalAlignment.Center,
         });
         var detail = new TextBlock
         {
-            FontSize = 12, Foreground = Theme.TextDimBrush, TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 3, 0, 0), Tag = "video-component-status",
+            FontSize = 14, Foreground = Theme.TextDimBrush, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center, Tag = "video-component-status",
         };
         labels.Children.Add(detail);
         row.Children.Add(labels);
         var button = Fluent.Ui(new Button
         {
-            FontSize = 12, MinHeight = 30, Padding = new Thickness(12, 4, 12, 4),
+            FontSize = 14, MinHeight = 30, Padding = new Thickness(12, 4, 12, 4),
             VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1),
             Background = Theme.ChipBgBrush,
         });
@@ -66,7 +59,7 @@ public sealed partial class SettingsWindow
             Height = 4, Minimum = 0, Maximum = 100, Margin = new Thickness(0, 8, 0, 1),
             Tag = "video-component-progress",
         });
-        var outer = new StackPanel { Margin = new Thickness(4, 8, 4, 8), Tag = "video-component-" + package.Id };
+        var outer = new StackPanel { Margin = new Thickness(4, 4, 4, 4), Tag = "video-component-" + package.Id };
         outer.Children.Add(row);
         outer.Children.Add(track);
 

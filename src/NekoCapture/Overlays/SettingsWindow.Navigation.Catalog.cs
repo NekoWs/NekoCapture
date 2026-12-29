@@ -100,12 +100,19 @@ public sealed partial class SettingsWindow
         {
             p.Children.Add(ToggleRow("save", Loc.T(K.Settings.PreferHdrPng), Loc.T(K.Settings.PreferHdrPngTip),
                 _settings.Current.PreferHdrPng, v => _settings.Mutate(s => s.PreferHdrPng = v)));
-            p.Children.Add(UiNote(Loc.T(K.SettingsNavigation.SharedFiles)));
+            var copies = Fluent.Revealable(UiNote(Loc.T(K.SettingsNavigation.CopiesHelp)), slidePx: 0);
+            if (_settings.Current.AutoSaveCopy) Fluent.RevealOpen(copies);
             p.Children.Add(ToggleRow("save", Loc.T(K.Settings.AutoSaveACopy), Loc.T(K.Settings.AfterACaptureOnTop),
-                _settings.Current.AutoSaveCopy, v => _settings.Mutate(s => s.AutoSaveCopy = v)));
-            p.Children.Add(UiNote(Loc.T(K.SettingsNavigation.CopiesHelp)));
+                _settings.Current.AutoSaveCopy, v =>
+                {
+                    _settings.Mutate(s => s.AutoSaveCopy = v);
+                    SetDependentSettings(copies, v);
+                }));
+            p.Children.Add(copies);
             Cardify(p);
-            p.Children.Add(SectionHeader(Loc.T(K.Settings.SaveFolderAutoSavedCopies)));
+            var folder = SectionHeader(Loc.T(K.Settings.SaveFolderAutoSavedCopies));
+            folder.ToolTip = Loc.T(K.SettingsNavigation.SharedFiles);
+            p.Children.Add(folder);
             p.Children.Add(SettingsCard(PathRow()));
         });
         Page("screenshot-history", "selection", "capture", K.Common.ScreenshotHistory, K.SettingsNavigation.ScreenshotHistoryHint,

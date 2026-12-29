@@ -51,6 +51,7 @@ public sealed partial class SettingsWindow : Window
         Background = Theme.WindowBgSolidBrush;
         SizeToContent = SizeToContent.Manual;   // 分页后每页很短，固定舒适尺寸起步，可拖边缩放
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        FontSize = 14;
         Width = 840; Height = Math.Min(680, SystemParameters.WorkArea.Height - 120);
         MinWidth = 700; MinHeight = 460;
         ShowInTaskbar = true;   // 普通工具窗：任务栏要有它，从别的应用切回来才找得到

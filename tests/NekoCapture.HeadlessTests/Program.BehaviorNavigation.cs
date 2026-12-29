@@ -65,6 +65,12 @@ static partial class Program
             Arrange();
             WaitForContent();
             var ports = Find<TabControl>("behavior-ports");
+            ClickTagged("behavior-toggle-options");
+            var options = Find<Border>("behavior-selection-options");
+            AwaitFrame(() => options.Opacity == 1 && options.ActualHeight > 0 &&
+                options.TranslatePoint(new Point(0, options.ActualHeight), root).Y <= root.ActualHeight);
+            ClickTagged("behavior-toggle-options");
+            AwaitFrame(() => options.Visibility == Visibility.Collapsed);
             void Select(string port)
             {
                 ports.SelectedItem = ports.Items.OfType<TabItem>().Single(tab => Equals(tab.Tag, port));

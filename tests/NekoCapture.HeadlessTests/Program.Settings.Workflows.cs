@@ -51,7 +51,17 @@ static partial class Program
                     Snapshot("hotkeys");
                     Tab(K.Behaviors.Title);
                     Snapshot("behaviors");
-                    Click(Buttons().First(b => AutomationProperties.GetAutomationId(b) == "behavior:preset.dual.capture"));
+                    var card = Buttons().Single(b => AutomationProperties.GetAutomationId(b) == "behavior:preset.dual.capture");
+                    Require(VisualChildren(card).OfType<TextBlock>().Count(t => t.Text.Length > 0) == 2 &&
+                        AutomationProperties.GetHelpText(card).Contains(Loc.T(K.Behaviors.RecordRegion)),
+                        "Behavior rows must show just the name and triggers, with the sequence available on demand.");
+                    var tip = new ToolTip { Style = Fluent.ToolTipStyle(), Content = card.ToolTip };
+                    tip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    tip.Arrange(new Rect(tip.DesiredSize));
+                    var tipText = VisualChildren(tip).OfType<TextBlock>().Single();
+                    Require(tipText.Text == (string)card.ToolTip && tipText.FontSize >= 14 && tipText.TextWrapping == TextWrapping.Wrap,
+                        "The full preview must use a readable font and wrap within the tooltip.");
+                    Click(card);
                     Snapshot("flow");
                     var config = settings.Current.Gestures;
                     var originalFlow = config.Graph.Flow("preset.dual.capture")!;
@@ -86,6 +96,12 @@ static partial class Program
                         .Single(note => Equals(note.Tag, "behavior-mode-overrides"));
                     Require(Modes().Text.Contains(GestureConfig.DefaultRecordKey) && Modes().Text.Contains(Loc.T(K.Common.Recording)),
                         "A shared selection must identify the triggers using their own modes.");
+                    var options = VisualChildren(Body("flow")).OfType<Border>().Single(b => Equals(b.Tag, "behavior-selection-options"));
+                    Require(options.Visibility == Visibility.Collapsed, "Selection settings should start folded.");
+                    Press("flow", "behavior-toggle-options");
+                    Require(options.Visibility == Visibility.Visible && Ports().FontSize >= 14,
+                        "Selection settings must expand without hiding the event tabs.");
+                    Snapshot("selection-options");
                     Press("flow", "settings-action-exposure");
                     CheckBox Option(string name) => VisualChildren(Body("flow")).OfType<CheckBox>()
                         .Single(option => Equals(option.Tag, "settings-action-expose:" + name));
@@ -309,6 +325,11 @@ static partial class Program
                     Require(choices.First().Name == GestureActions.CopyLast && choices.Distinct().Count() == GestureActions.All.Length,
                         "Recommendations should come first, without duplicating or losing any action.");
                     var image = RenderIcons(list, 320, 500);
+                    var firstChoice = list.Children.OfType<Button>().First();
+                    Require(firstChoice.FontSize >= 14 && Equals(firstChoice.ToolTip, choices.First().Description)
+                        && AutomationProperties.GetHelpText(firstChoice) == choices.First().Description
+                        && !VisualChildren(firstChoice).OfType<TextBlock>().Any(t => t.Text == choices.First().Description),
+                        "Action names must be readable with their descriptions available on demand.");
                     BgraImage.SavePng(BgraImage.FromSource(image)!, Path.Combine(_output, $"ux-picker-{language}.png"));
                     Require(picker.ShowChoices(list, "ＯＣＲ 全文", _ => { }).First().Name == GestureActions.OcrCopyAll
                         && picker.ShowChoices(list, "录屏", _ => { }).Any(a => a.Name == GestureActions.RecordStart),
@@ -335,7 +356,7 @@ static partial class Program
             root.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Fluent.ScrollBarStyle();
             void Save(string name)
             {
-                var image = RenderIcons(root, 950, 825);
+                var image = RenderIcons(root, 950, 660);
                 BgraImage.SavePng(BgraImage.FromSource(image)!, Path.Combine(_output, $"ux-{name}-wide-{language}.png"));
             }
             Save("hotkeys");

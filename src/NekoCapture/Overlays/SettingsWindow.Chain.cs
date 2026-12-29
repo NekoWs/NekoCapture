@@ -143,7 +143,7 @@ public sealed partial class SettingsWindow : Window
                 {
                     chip.ToolTip = Loc.T(K.Behaviors.Description);
                     var body = (StackPanel)chip.Child;
-                    var order = new TextBlock { Text = (i + 1).ToString(), Foreground = Theme.TextBrush,
+                    var order = new TextBlock { Text = (i + 1).ToString(), FontSize = 15, Foreground = Theme.TextBrush,
                         FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
                         Margin = new Thickness(0, 0, 8, 0) };
                     body.Children.Insert(0, order);
@@ -181,7 +181,7 @@ public sealed partial class SettingsWindow : Window
                     new TextBlock
                     {
                         Text = text,
-                        FontSize = 13,
+                        FontSize = 15,
                         Foreground = Theme.TextBrush,
                         VerticalAlignment = VerticalAlignment.Center,
                     },
@@ -263,7 +263,7 @@ public sealed partial class SettingsWindow : Window
         {
             int generation = ++_pickerGeneration; _pickerClosing = false;
             var list = new StackPanel { Margin = new Thickness(4) };
-            var filter = Fluent.Ui(new TextBox { FontSize = 13, Padding = new Thickness(9, 7, 9, 7),
+            var filter = Fluent.Ui(new TextBox { FontSize = 15, Padding = new Thickness(9, 7, 9, 7),
                 Background = Theme.CardBgBrush, Foreground = Theme.TextBrush, BorderThickness = new Thickness(1),
                 BorderBrush = Theme.StrokeFieldBrush, MinWidth = 204 });
             InputMethod.SetIsInputMethodEnabled(filter, true);
@@ -272,7 +272,7 @@ public sealed partial class SettingsWindow : Window
                 filter.BorderBrush = filter.IsKeyboardFocusWithin ? Theme.AccentBrush : Theme.StrokeFieldBrush;
             System.Windows.Automation.AutomationProperties.SetName(filter, Loc.T(K.Behaviors.SearchActions));
             var placeholder = new TextBlock { Text = Loc.T(K.Behaviors.SearchActions), Foreground = Theme.TextBrush,
-                FontSize = 13, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 15, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false };
             var field = new Grid { Margin = new Thickness(6, 6, 6, 1) };
             field.Children.Add(filter);
@@ -457,27 +457,23 @@ public sealed partial class SettingsWindow : Window
             card.BeginAnimation(OpacityProperty, fade);
         }
 
-        /// <summary>候选卡里的一条：动作短名在上，说明在下，整条可点。</summary>
+        /// <summary>候选动作显示名称，完整说明供悬停和读屏时查看。</summary>
         /// <param name="a">这个动作。</param>
         /// <param name="apply">选中要跑的动作。</param>
         /// <returns>已接事件的条目。</returns>
         static Button PickerItem(GestureAction a, Action apply)
         {
-            var info = new StackPanel();
-            info.Children.Add(new TextBlock { Text = a.Label, Foreground = Theme.TextBrush, FontWeight = FontWeights.SemiBold,
-                TextWrapping = TextWrapping.Wrap });
-            var description = WorkflowNote(a.Description);
-            description.Margin = new Thickness(0, 2, 0, 0);
-            info.Children.Add(description);
             var button = Fluent.Ui(new Button
             {
-                Content = info,
-                FontSize = 13, Padding = new Thickness(9, 6, 9, 6),
+                Content = new TextBlock { Text = a.Label, Foreground = Theme.TextBrush, TextWrapping = TextWrapping.Wrap },
+                ToolTip = a.Description, MinHeight = 40,
+                FontSize = 15, Padding = new Thickness(9, 6, 9, 6),
                 Margin = new Thickness(1),
                 Background = Theme.PanelBgBrush, BorderThickness = new Thickness(0),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
             System.Windows.Automation.AutomationProperties.SetName(button, a.Label);
+            System.Windows.Automation.AutomationProperties.SetHelpText(button, a.Description);
             button.Click += (_, _) => apply();
             return button;
         }

@@ -19,8 +19,8 @@ public sealed partial class SettingsWindow
     {
         _presetCards.Clear(); _paintedPreset = "";
         var body = new StackPanel { Margin = SettingsCardMargin };
-        body.Children.Add(SectionHeader(Loc.T(K.Hotkeys.PresetBehaviors)));
         var grid = new Grid { Tag = "settings-preset-grid" };
+        AutomationProperties.SetName(grid, Loc.T(K.Hotkeys.PresetBehaviors));
         grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -37,7 +37,7 @@ public sealed partial class SettingsWindow
         _presetWarning = new StackPanel();
         body.Children.Add(_presetWarning);
         body.Children.Add(new TextBlock { Text = Loc.T(K.Hotkeys.PresetHint), Foreground = Theme.TextDimBrush,
-            FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, SettingsCardGap, 0, 0) });
+            FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, SettingsCardGap, 0, 0) });
         SyncBehaviorPresets();
         return body;
     }
@@ -45,7 +45,7 @@ public sealed partial class SettingsWindow
     Button PresetCard(string id)
     {
         var contents = new StackPanel();
-        contents.Children.Add(new TextBlock { Text = Loc.T(BehaviorPresets.Label(id)), FontSize = 13,
+        contents.Children.Add(new TextBlock { Text = Loc.T(BehaviorPresets.Label(id)), FontSize = 16, TextWrapping = TextWrapping.Wrap,
             FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush, Margin = new Thickness(0, 0, 0, 5) });
         var description = id switch
         {
@@ -54,11 +54,9 @@ public sealed partial class SettingsWindow
             BehaviorPresets.Single => K.Hotkeys.PresetSingleDesc,
             _ => K.Hotkeys.PresetCustomDesc,
         };
-        contents.Children.Add(new TextBlock { Text = Loc.T(description), Foreground = Theme.TextDimBrush,
-            FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 7) });
         if (id == BehaviorPresets.Custom)
         {
-            _customSchemeSummary = new TextBlock { FontSize = 11.5, Foreground = Theme.TextBrush,
+            _customSchemeSummary = new TextBlock { FontSize = 14, Foreground = Theme.TextBrush,
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
             contents.Children.Add(_customSchemeSummary);
         }
@@ -71,15 +69,16 @@ public sealed partial class SettingsWindow
                 contents.Children.Add(PresetFlowRow(GestureConfig.DefaultRecordKey,
                     Loc.T(id == BehaviorPresets.Dual ? K.Common.Recording : K.Hotkeys.PresetGestures)));
             else contents.Children.Add(new TextBlock { Text = Loc.T(K.Hotkeys.PresetModeChoice), Foreground = Theme.TextBrush,
-                FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0) });
+                FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0) });
         }
-        var button = Fluent.Ui(new Button { Content = contents, Tag = id, Padding = new Thickness(10), MinHeight = 143,
+        var button = Fluent.Ui(new Button { Content = contents, Tag = id, Padding = new Thickness(10), MinHeight = 122,
             Margin = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top, Cursor = System.Windows.Input.Cursors.Hand,
             BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Theme.StrokeSoft),
             Background = new SolidColorBrush(Theme.CardBg), Foreground = Theme.TextBrush,
             Template = PresetCardTemplate(), ToolTip = Loc.T(description) });
         AutomationProperties.SetName(button, Loc.T(BehaviorPresets.Label(id)));
+        AutomationProperties.SetHelpText(button, Loc.T(description));
         button.Resources["preset-hover"] = new SolidColorBrush(Theme.Hover);
         StyleSettingsCard(button, outerSpacing: false);
         button.Click += (_, _) =>
@@ -106,18 +105,18 @@ public sealed partial class SettingsWindow
     {
         var grid = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
         grid.Children.Add(Keycaps.Row(chord, new KeycapTheme { Face = Theme.RowBg, Text = Theme.Text,
-            Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 9.5 }));
+            Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 13 }));
         _repaint.Add(() =>
         {
             grid.Children.RemoveAt(0);
             grid.Children.Insert(0, Keycaps.Row(chord, new KeycapTheme { Face = Theme.RowBg, Text = Theme.Text,
-                Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 9.5 }));
+                Stroke = Theme.StrokeSoft, Dim = Theme.TextDim, Size = 13 }));
         });
-        var arrow = Fluent.Vector("chevron-right", 9, Theme.TextDimBrush);
+        var arrow = Fluent.Vector("chevron-right", 13, Theme.TextDimBrush);
         arrow.Margin = new Thickness(4, 0, 4, 0);
         var summary = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
         summary.Children.Add(arrow);
-        var text = new TextBlock { Text = result, FontSize = 11, Foreground = Theme.TextBrush,
+        var text = new TextBlock { Text = result, FontSize = 14, Foreground = Theme.TextBrush,
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) };
         summary.Children.Add(text);
         grid.Children.Add(summary);

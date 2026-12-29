@@ -132,7 +132,8 @@ internal sealed partial class CaptureHistoryWindow
         _remove.IsEnabled = !busy && _selection != null;
         _remove.Visibility = _selection != null && !confirming ? Visibility.Visible : Visibility.Collapsed;
         _removalPrompt.Visibility = confirming ? Visibility.Visible : Visibility.Collapsed;
-        _status.Visibility = _selection != null && !confirming ? Visibility.Visible : Visibility.Collapsed;
+        if (_selection == null || confirming) _status.Visibility = Visibility.Collapsed;
+        else _status.ClearValue(VisibilityProperty);
         _cancel.Visibility = _operation != null ? Visibility.Visible : Visibility.Collapsed;
         _save.Visibility = _copy.Visibility = _edit.Visibility = _selection == null || confirming ? Visibility.Collapsed : Visibility.Visible;
     }

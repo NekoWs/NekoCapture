@@ -28,12 +28,14 @@ public sealed partial class SettingsWindow
         panel.Children.Add(SectionHeader(Loc.T(K.Tray.ClickSection)));
         panel.Children.Add(SettingsCard(clicks));
 
-        panel.Children.Add(SectionHeader(Loc.T(K.Tray.MenuSection)));
-        panel.Children.Add(WorkflowNote(Loc.T(K.Tray.EditHint)));
+        var heading = SectionHeader(Loc.T(K.Tray.MenuSection));
+        heading.ToolTip = Loc.T(K.Tray.EditHint);
+        panel.Children.Add(heading);
         _trayRecovery = new StackPanel();
         panel.Children.Add(_trayRecovery);
         ShowTriggerRecovery();
         _trayMenuList = new StackPanel();
+        System.Windows.Automation.AutomationProperties.SetHelpText(_trayMenuList, Loc.T(K.Tray.EditHint));
         var menu = new StackPanel();
         menu.Children.Add(_trayMenuList);
         var add = TriggerAddButton(K.Triggers.AddMenuItem, "settings-tray-add", AddTrayMenuItem);
@@ -295,7 +297,7 @@ public sealed partial class SettingsWindow
             string title = HotkeyDisplayName(binding);
             row.Children.Add(new TextBlock
             {
-                Text = title, ToolTip = title, FontSize = 13, Foreground = Theme.TextBrush,
+                Text = title, ToolTip = title, FontSize = 15, Foreground = Theme.TextBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
                 Opacity = binding.Enabled ? 1 : 0.6,
             });

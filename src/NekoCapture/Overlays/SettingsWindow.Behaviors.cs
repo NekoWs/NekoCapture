@@ -39,8 +39,7 @@ public sealed partial class SettingsWindow
         if (flow == null) { BuildSharedBehaviorList(_behaviorContent); return; }
         var body = new StackPanel();
         BuildBehaviorTools(body, flow);
-        _orderHint = WorkflowNote("");
-        body.Children.Add(_orderHint);
+        if (flow.Steps.Count == 0) body.Children.Add(WorkflowNote(Loc.T(K.Behaviors.FirstHint)));
         if (_behaviorPath.Count == 0 && flow.Steps.FirstOrDefault() is { } first) _behaviorPath.Add(first);
         _behaviorRootEditor = BehaviorChain(() => flow.Steps, list => flow.Steps = list, null);
         body.Children.Add(_behaviorRootEditor.Root);
@@ -220,8 +219,11 @@ public sealed partial class SettingsWindow
             _behaviorDetails.Children.Add(WorkflowNote(Loc.T(K.Behaviors.SharedAction)));
         if (ActionPrerequisite(node) is { } warning) _behaviorDetails.Children.Add(WorkflowNote(warning, true));
         var definition = GestureActions.All.FirstOrDefault(action => action.Name == node.Action);
-        if (definition.Name != null && node.Action != GestureActions.Select)
-            _behaviorDetails.Children.Add(WorkflowNote(definition.Description));
+        if (_behaviorActionTitle is { } title)
+        {
+            title.ToolTip = definition.Name == null ? null : definition.Description;
+            System.Windows.Automation.AutomationProperties.SetHelpText(title, definition.Name == null ? "" : definition.Description);
+        }
         if (node.Action is GestureActions.SavePng or GestureActions.SaveResult && _settings.Current.AutoSaveCopy)
             _behaviorDetails.Children.Add(WorkflowNote(Loc.T(K.Behaviors.AutoCopyWarning)));
         if (node.Action == GestureActions.CallBehavior)
@@ -241,21 +243,25 @@ public sealed partial class SettingsWindow
         _behaviorBranchNode = _behaviorBranchPort = "";
         _behaviorDetails.Children.Add(_behaviorBranchContent);
         RenderBehaviorBranch(node);
+        _modeOverrides = null;
         if (node.Action == GestureActions.Select)
         {
+            var options = new StackPanel();
             _modeOverrides = WorkflowNote("");
             _modeOverrides.Tag = "behavior-mode-overrides";
-            _behaviorDetails.Children.Add(_modeOverrides);
+            options.Children.Add(_modeOverrides);
             RefreshModeOverrides(node);
-            _behaviorDetails.Children.Add(ToggleRow("capture", Loc.T(K.Behaviors.ShowSwitch),
+            options.Children.Add(ToggleRow("capture", Loc.T(K.Behaviors.ShowSwitch),
                 Loc.T(K.Triggers.ModeSwitchHint), node.ShowModeSwitch, value =>
                 {
                     ChangeBehavior(() => node.ShowModeSwitch = value);
                     RefreshPortHint(node);
                 }));
-            _behaviorDetails.Children.Add(BehaviorModeRow(node));
+            options.Children.Add(BehaviorModeRow(node));
+            options.Children.Add(BehaviorExposureSettings(node));
+            _behaviorDetails.Children.Add(SelectionOptions(options));
         }
-        _behaviorDetails.Children.Add(BehaviorExposureSettings(node));
+        else _behaviorDetails.Children.Add(BehaviorExposureSettings(node));
     }
 
     string SelectedPort(BehaviorNode node, string[] ports) =>
@@ -274,6 +280,7 @@ public sealed partial class SettingsWindow
             item.Tag = ports[i];
             item.ToolTip = PortHint(node, ports[i]);
             System.Windows.Automation.AutomationProperties.SetName(item, label);
+            System.Windows.Automation.AutomationProperties.SetHelpText(item, (string)item.ToolTip);
         }
     }
 
@@ -281,8 +288,15 @@ public sealed partial class SettingsWindow
     {
         RefreshModeOverrides(node);
         if (_behaviorBranchNode == node.Id && _behaviorBranchContent?.Children[0] is TextBlock note)
-            note.Text = PortHint(node, _behaviorBranchPort);
+            UpdatePortWarning(note, node, _behaviorBranchPort);
         RefreshBranchLabels();
+    }
+
+    private static void UpdatePortWarning(TextBlock note, BehaviorNode node, string port)
+    {
+        bool inactive = InactiveMode(node, port);
+        note.Visibility = inactive ? Visibility.Visible : Visibility.Collapsed;
+        note.Text = inactive ? PortHint(node, port) : "";
     }
 
     void RenderBehaviorBranch(BehaviorNode node)
@@ -299,7 +313,9 @@ public sealed partial class SettingsWindow
             _behaviorBranchContent.Children.Clear();
             _behaviorEditors.RemoveAll(e => !ReferenceEquals(e, _behaviorRootEditor));
             RefreshBranchLabels();
-            _behaviorBranchContent.Children.Add(WorkflowNote(PortHint(node, selected)));
+            var warning = WorkflowNote("", true);
+            UpdatePortWarning(warning, node, selected);
+            _behaviorBranchContent.Children.Add(warning);
             var chain = BehaviorChain(() => node.Branches.GetValueOrDefault(selected) ?? new(),
                 list => node.Branches[selected] = list, node);
             _behaviorBranchContent.Children.Add(chain.Root);

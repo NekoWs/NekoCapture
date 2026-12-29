@@ -16,8 +16,13 @@ internal static class ResidentBridge
     private static readonly string[] Arguments = Environment.GetCommandLineArgs();
     /// <summary>当前进程由轻量宿主按需启动。</summary>
     internal static bool IsWorker { get; } = Arguments.Contains(ResidentProtocol.WorkerFlag);
+    // 仅显式指定实例名和隔离目录时分开独立界面，避免试用窗口把二次启动请求送给日用实例。
+    private static string StandaloneSuffix => !IsWorker && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("NC_SETTINGS_DIR"))
+        && ResidentProtocol.Suffix is { Length: > 0 } suffix ? ".Standalone" + suffix : "";
     /// <summary>本配置的界面互斥名称。</summary>
-    internal static string UiMutexName => @"Local\NekoCapture.SingleInstance" + (IsWorker ? ".Worker" + ResidentProtocol.Suffix : "");
+    internal static string UiMutexName => @"Local\NekoCapture.SingleInstance" + (IsWorker ? ".Worker" + ResidentProtocol.Suffix : StandaloneSuffix);
+    /// <summary>启动命令只转发到对应界面实例的消息窗口。</summary>
+    internal static string UiSinkName => "NekoCapture.MessageSink" + StandaloneSuffix;
     private static string ResidentPath => Environment.GetEnvironmentVariable("NC_TEST_NO_FG") == "1"
         && Environment.GetEnvironmentVariable("NC_RESIDENT_PATH") is { Length: > 0 } path ? path
             : Path.Combine(AppContext.BaseDirectory, "NekoCapture.Resident.exe");

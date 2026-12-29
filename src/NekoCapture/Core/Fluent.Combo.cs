@@ -56,7 +56,7 @@ public static partial class Fluent
         // 文本框自己不带底色与描边，圆角与描边由外层这一圈画，聚焦时整圈转强调色。
         string content = editable
             ? $@"<Grid Grid.Column=""0"" ClipToBounds=""True""><TextBox x:Name=""PART_EditableTextBox"" Background=""Transparent"" BorderThickness=""0"" FocusVisualStyle=""{{x:Null}}""
-        Foreground=""{hexText}"" CaretBrush=""{hexAccent}"" FontSize=""12.5"" Height=""28""
+        Foreground=""{hexText}"" CaretBrush=""{hexAccent}"" FontSize=""{{TemplateBinding FontSize}}"" Height=""28""
         Padding=""7,0,0,0"" VerticalContentAlignment=""Center"" Typography.NumeralAlignment=""Tabular""/>
         <Canvas x:Name=""numberRoll"" IsHitTestVisible=""False"" Visibility=""Collapsed""/></Grid>"
             : $@"<Grid x:Name=""selectionViewport"" Grid.Column=""0"" Margin=""10,0,28,0"" ClipToBounds=""True"" IsHitTestVisible=""False"">
@@ -181,7 +181,7 @@ public static partial class Fluent
             var presenter = new ContentPresenter { Content = content, ContentTemplate = template ?? c.ItemTemplate,
                 ContentStringFormat = c.ItemStringFormat, FlowDirection = c.FlowDirection };
             TextElement.SetFontFamily(presenter, c.FontFamily);
-            TextElement.SetFontSize(presenter, c.IsEditable ? 12.5 : c.FontSize);
+            TextElement.SetFontSize(presenter, c.FontSize);
             TextElement.SetFontWeight(presenter, c.FontWeight);
             TextElement.SetFontStyle(presenter, c.FontStyle);
             if (c.IsEditable) Typography.SetNumeralAlignment(presenter, FontNumeralAlignment.Tabular);

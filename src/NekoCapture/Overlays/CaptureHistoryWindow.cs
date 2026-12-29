@@ -26,7 +26,7 @@ internal sealed partial class CaptureHistoryWindow : Window
     private readonly ListBox _list;
     private readonly ComboBox _filter;
     private readonly Button _save, _copy, _edit, _cancel;
-    private readonly TextBlock _message, _status, _detail;
+    private readonly TextBlock _message, _status;
     private readonly Grid _listSurface = new();
     private readonly Border _stage;
     private readonly StackPanel _emptyActions;
@@ -53,6 +53,7 @@ internal sealed partial class CaptureHistoryWindow : Window
         _settings = settings;
         _openEditor = openEditor;
         Title = Loc.T(K.Actions.OpenHistoryLabel);
+        FontSize = 14;
         Width = 810;
         Height = Math.Min(560, SystemParameters.WorkArea.Height - 36);
         MinWidth = 590;
@@ -95,6 +96,7 @@ internal sealed partial class CaptureHistoryWindow : Window
                      (K.Common.RecordingHistory, "recording-history") })
         {
             var link = Fluent.RoundButton(Loc.T(label), Theme.CardBg, Theme.Text, 14, true);
+            link.FontSize = 14;
             link.Background = Theme.CardBgBrush;
             link.Foreground = Theme.TextBrush;
             link.BorderThickness = new Thickness(1);
@@ -107,7 +109,6 @@ internal sealed partial class CaptureHistoryWindow : Window
         }
         imageLayer.Children.Add(_emptyActions);
         _stage = new Border { CornerRadius = new CornerRadius(12), Child = imageLayer };
-        _detail = new TextBlock { Margin = new Thickness(0, 10, 0, 0), MinHeight = 20, TextTrimming = TextTrimming.CharacterEllipsis };
         _status = new TextBlock { Margin = new Thickness(0, 4, 0, 4), MinHeight = 20, MaxHeight = 42,
             TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
         _save = ActionButton(K.Common.SaveAs, SaveSelectedAsync);
@@ -123,10 +124,15 @@ internal sealed partial class CaptureHistoryWindow : Window
         left.Children.Add(_listSurface);
 
         _edit.ToolTip = _save.ToolTip = _list.ToolTip = Loc.T(K.History.Shortcuts);
+        AutomationProperties.SetHelpText(_list, Loc.T(K.History.Shortcuts));
+        _status.Style = new Style(typeof(TextBlock))
+        {
+            Triggers = { new Trigger { Property = TextBlock.TextProperty, Value = "",
+                Setters = { new Setter(VisibilityProperty, Visibility.Collapsed) } } },
+        };
         _status.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = _status });
-        _detail.SetBinding(ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = _detail });
         _cancel = ActionButton(K.Common.Cancel, () => { _operation?.Cancel(); return Task.CompletedTask; });
-        var actions = new WrapPanel();
+        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         actions.Children.Add(_save);
         actions.Children.Add(_copy);
         actions.Children.Add(_edit);
@@ -137,10 +143,8 @@ internal sealed partial class CaptureHistoryWindow : Window
         right.Children.Add(removal);
         DockPanel.SetDock(actions, Dock.Bottom);
         DockPanel.SetDock(_status, Dock.Bottom);
-        DockPanel.SetDock(_detail, Dock.Bottom);
         right.Children.Add(actions);
         right.Children.Add(_status);
-        right.Children.Add(_detail);
         right.Children.Add(_stage);
         var content = new Grid { Margin = new Thickness(16, 14, 16, 14) };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(225) });
@@ -176,7 +180,7 @@ internal sealed partial class CaptureHistoryWindow : Window
         ContentRendered += (_, _) =>
         {
             if (IsClosing) return;
-            Fluent.CascadeIn([left, _stage, _detail, actions]);
+            Fluent.CascadeIn([left, _stage, actions]);
             if (IsActive && _list.SelectedItem != null && (!IsKeyboardFocusWithin || IsKeyboardFocused))
                 (_list.ItemContainerGenerator.ContainerFromItem(_list.SelectedItem) as ListBoxItem)?.Focus();
         };
@@ -236,7 +240,7 @@ internal sealed partial class CaptureHistoryWindow : Window
     {
         Background = Theme.WindowBgSolidBrush;
         _stage.Background = Theme.NavBgBrush;
-        _message.Foreground = _status.Foreground = _detail.Foreground = Theme.TextDimBrush;
+        _message.Foreground = _status.Foreground = Theme.TextDimBrush;
         Resources["CaptureListText"] = Theme.TextBrush.CloneCurrentValue();
         Resources["CaptureListDetail"] = Theme.TextDimBrush.CloneCurrentValue();
         _removalText.Foreground = Theme.TextBrush;
@@ -315,14 +319,12 @@ internal sealed partial class CaptureHistoryWindow : Window
             summary.Length > 0 ? summary + Environment.NewLine + Loc.T(K.History.Awaiting) :
             Loc.T(filter == 1 ? K.History.NoShots : filter == 2 ? K.History.NoClips : K.History.EnableHint);
         _emptyActions.Visibility = _history.Ready && entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _detail.Visibility = _status.Visibility = entries.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         SelectEntry();
     }
 
     private void SelectEntry()
     {
         var row = _list.SelectedItem as Row;
-        _detail.Text = row?.Detail ?? "";
         string copy = Loc.T(row?.Entry.Video == null ? K.Common.Copy : K.Common.CopyRecording);
         _copy.Content = copy;
         _copy.ToolTip = Loc.T(K.History.Shortcuts);
@@ -331,7 +333,7 @@ internal sealed partial class CaptureHistoryWindow : Window
         _removalTarget = null;
         _selection = row?.Entry;
         UpdateButtons();
-        _status.Text = _selection == null ? "" : Loc.T(K.History.Shortcuts);
+        _status.Text = "";
         _previewRequest++;
         if (!_previewRunning) _ = UpdatePreviewAsync();
     }
@@ -381,7 +383,7 @@ internal sealed partial class CaptureHistoryWindow : Window
     {
         var button = Fluent.Ui(new Button
         {
-            Content = Loc.T(label), Padding = new Thickness(12, 7, 12, 7),
+            Content = Loc.T(label), FontSize = 14, Padding = new Thickness(9, 7, 9, 7),
             MinHeight = 34, MinWidth = 68, Margin = new Thickness(0, 0, 8, 0)
         });
         button.Click += async (_, _) => await action();
@@ -393,11 +395,15 @@ internal sealed partial class CaptureHistoryWindow : Window
         var stack = new FrameworkElementFactory(typeof(StackPanel));
         var title = new FrameworkElementFactory(typeof(TextBlock));
         title.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Row.Title)));
+        title.SetValue(TextBlock.FontSizeProperty, 15.0);
+        title.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
         title.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
         title.SetResourceReference(TextBlock.ForegroundProperty, "CaptureListText");
         var detail = new FrameworkElementFactory(typeof(TextBlock));
         detail.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Row.Detail)));
-        detail.SetValue(TextBlock.FontSizeProperty, 11.0);
+        detail.SetValue(TextBlock.FontSizeProperty, 14.0);
+        detail.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        detail.SetValue(TextBlock.MarginProperty, new Thickness(0, 3, 0, 0));
         detail.SetResourceReference(TextBlock.ForegroundProperty, "CaptureListDetail");
         stack.AppendChild(title);
         stack.AppendChild(detail);

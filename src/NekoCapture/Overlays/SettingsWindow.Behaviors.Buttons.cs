@@ -13,7 +13,7 @@ public sealed partial class SettingsWindow
 {
     static Button BehaviorButton(string text, Action click, bool selected = false, Color? backing = null)
     {
-        var button = Fluent.Ui(new Button { Content = text, FontSize = 12,
+        var button = Fluent.Ui(new Button { Content = text, FontSize = 15,
             BorderBrush = selected ? Theme.AccentBrush : Brushes.Transparent,
             BorderThickness = new Thickness(1), Padding = new Thickness(10, 5, 10, 5),
             Margin = new Thickness(2, 1, 2, 1), Cursor = Cursors.Hand });
@@ -24,8 +24,8 @@ public sealed partial class SettingsWindow
 
     static Button BehaviorIcon(string icon, Str tip, Action click)
     {
-        var button = Fluent.Ui(new Button { Content = Fluent.Vector(icon, 16),
-            ToolTip = Loc.T(tip), Width = 30, Height = 30, Cursor = Cursors.Hand,
+        var button = Fluent.Ui(new Button { Content = Fluent.Vector(icon, 18),
+            ToolTip = Loc.T(tip), Width = 34, Height = 34, Cursor = Cursors.Hand,
             BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
             Padding = new Thickness(6), Margin = new Thickness(3, 0, 3, 0) });
         button.Template = BehaviorButtonTemplate(Theme.CardBg, false, Theme.TextDim);

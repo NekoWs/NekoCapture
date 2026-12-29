@@ -99,6 +99,8 @@ public sealed partial class SettingsWindow
                 _ => title,
             };
             var tab = Fluent.TabRailButton(caption);
+            tab.FontSize = 14;
+            tab.Height = 34;
             if (title != caption) tab.ToolTip = title;
             tab.Foreground = ink;
             tab.Tag = "settings-tab";

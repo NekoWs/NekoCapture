@@ -81,7 +81,7 @@ public sealed partial class EditorWindow : Window
         _fontGroup = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         var fMinus = IconBtn("text-smaller", Loc.T(K.Editor.SmallerText)); fMinus.Click += (_, _) => StepFontSize(-1);
         var fPlus = IconBtn("text-larger", Loc.T(K.Editor.LargerText)); fPlus.Click += (_, _) => StepFontSize(+1);
-        _fontLabel = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontSize = 11, Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, MinWidth = 36, TextAlignment = TextAlignment.Center };
+        _fontLabel = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontSize = 14, Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, MinWidth = 36, TextAlignment = TextAlignment.Center };
         _fontGroup.Children.Add(fMinus);
         _fontGroup.Children.Add(_fontLabel);
         _fontGroup.Children.Add(fPlus);
@@ -218,7 +218,7 @@ public sealed partial class EditorWindow : Window
         if (_widthPop == null)
         {
             _widthSlider = Fluent.Ui(new Slider { Minimum = 1, Maximum = 24, IsSnapToTickEnabled = true, TickFrequency = 1, Width = 150 });
-            _widthVal = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontSize = 11, Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            _widthVal = new TextBlock { FontFamily = new FontFamily("Segoe UI"), FontSize = 14, Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
             _widthPreview = new System.Windows.Shapes.Ellipse { Fill = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
             _widthSlider.ValueChanged += (_, e) =>
             {

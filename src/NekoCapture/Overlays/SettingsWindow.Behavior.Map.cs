@@ -55,8 +55,8 @@ public sealed partial class SettingsWindow
                 });
                 string action = StepLabel(config, node);
                 var row = new DockPanel();
-                row.Children.Add(new TextBlock { Text = (i + 1).ToString(), MinWidth = 23, FontSize = 13, Foreground = Theme.TextDimBrush });
-                row.Children.Add(new TextBlock { Text = action, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Theme.TextBrush });
+                row.Children.Add(new TextBlock { Text = (i + 1).ToString(), MinWidth = 23, FontSize = 15, Foreground = Theme.TextDimBrush });
+                row.Children.Add(new TextBlock { Text = action, FontSize = 15, TextWrapping = TextWrapping.Wrap, Foreground = Theme.TextBrush });
                 step.Content = row;
                 AutomationProperties.SetName(step, $"{condition} {i + 1} {action}".TrimStart());
                 step.Click += (_, _) =>

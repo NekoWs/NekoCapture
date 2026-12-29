@@ -26,14 +26,14 @@ public sealed partial class SettingsWindow
 
         var box = Fluent.Ui(new TextBox
         {
-            Tag = "settings-save-folder", FontSize = 12,
+            Tag = "settings-save-folder", FontSize = 14,
             Foreground = Theme.TextBrush,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             CaretBrush = Theme.TextBrush,
             VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(0),
-            ToolTip = Loc.T(K.Settings.SaveFolderAutoSavedCopies),
+            ToolTip = Loc.T(K.SettingsNavigation.FolderHelp),
         });
         // 整窗关了输入法（避免拼音拦快捷键），但这是一个要打字的框：文件夹名可能是中文，
         // 只给这个框把输入法放回来——键位录入框不是文本控件，不受影响。
@@ -44,7 +44,7 @@ public sealed partial class SettingsWindow
         var hint = new TextBlock
         {
             Text = Loc.T(K.Settings.PicturesNekoCaptureDefaultLocation),
-            FontSize = 12,
+            FontSize = 14,
             Foreground = Theme.TextDimBrush,
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
@@ -71,7 +71,6 @@ public sealed partial class SettingsWindow
         var browse = Fluent.VectorButton("folder-open", Loc.T(K.SettingsNavigation.BrowseFolder), 30, 14);
         Grid.SetColumn(browse, 2);
         g.Children.Add(browse);
-        body.Children.Add(UiNote(Loc.T(K.SettingsNavigation.FolderHelp)));
         var buttons = new WrapPanel { Margin = new Thickness(32, 8, 0, 6) };
         var open = AboutButton(K.SettingsNavigation.OpenOutput);
         open.Tag = "settings-open-folder";

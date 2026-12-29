@@ -44,29 +44,23 @@ public sealed partial class SettingsWindow : Window
         enabled.Children.Add(ToggleRow("speed", Loc.T(K.Hotkeys.Boost), Loc.T(K.Hotkeys.BoostHint),
             _settings.Current.HotkeyBoost, value => _settings.Mutate(s => s.HotkeyBoost = value)));
         Cardify(enabled); panel.Children.Add(enabled);
-        var guide = WorkflowNote(Loc.T(K.Behaviors.LinkHint));
-        guide.Margin = new Thickness(0, 0, 0, 8);
-        panel.Children.Add(guide);
-        var bar = new DockPanel { Margin = new Thickness(0, 0, 0, SettingsCardGap) };
+        var bar = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, SettingsCardGap) };
         var add = TriggerAddButton(K.Hotkeys.AddAHotkey, "settings-add-trigger", AddHotkey, primary: true);
+        add.ToolTip = Loc.T(K.Behaviors.LinkHint);
         add.Margin = new Thickness(12, 0, 0, 0);
-        DockPanel.SetDock(add, Dock.Right);
-        bar.Children.Add(add);
         var addOcr = TriggerAddButton(K.Hotkeys.OcrCopyShortcut, "settings-add-ocr-copy", AddOcrCopyHotkey);
         addOcr.IsEnabled = _settings.Current.Gestures.CanAddOcrCopyShortcut;
         addOcr.ToolTip = Loc.T(K.Actions.OcrCopyAllDesc);
-        addOcr.Margin = new Thickness(8, 0, 0, 0);
-        DockPanel.SetDock(addOcr, Dock.Right);
+        addOcr.Margin = new Thickness(0);
         bar.Children.Add(addOcr);
-        var title = WorkflowHeading(Loc.T(K.SettingsNavigation.KeyboardTriggers));
-        title.VerticalAlignment = VerticalAlignment.Center;
-        bar.Children.Add(title);
+        bar.Children.Add(add);
         panel.Children.Add(bar);
 
         _hotRecovery = new StackPanel();
         panel.Children.Add(_hotRecovery);
         ShowTriggerRecovery();
         _hotList = new StackPanel();
+        System.Windows.Automation.AutomationProperties.SetName(_hotList, Loc.T(K.SettingsNavigation.KeyboardTriggers));
         panel.Children.Add(_hotList);
         RebuildHotkeys();
     }
@@ -244,7 +238,7 @@ public sealed partial class SettingsWindow : Window
         var lbl = new TextBlock
         {
             Text = label,
-            FontSize = 13,
+            FontSize = 15,
             Foreground = Theme.TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 14, 0),

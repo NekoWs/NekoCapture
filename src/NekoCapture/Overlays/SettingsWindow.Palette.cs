@@ -431,7 +431,7 @@ public sealed partial class SettingsWindow : Window
     static TextBlock SectionHeader(string text) => new()
     {
         Text = text,
-        FontSize = 12,
+        FontSize = 15,
         FontWeight = FontWeights.SemiBold,
         Foreground = Theme.TextDimBrush,
         Margin = new Thickness(0, 4, 0, 6),

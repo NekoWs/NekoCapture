@@ -66,18 +66,10 @@ public sealed partial class EditorWindow
             _rangeHost.Margin = new Thickness(6, 5, 6, 0);
             panel.Children.Add(_rangeHost);
         }
-        _trimSummary = WorkspaceLabel(Loc.T(K.Editor.FullRecording), 11);
+        _trimSummary = WorkspaceLabel(Loc.T(K.Editor.FullRecording));
         _trimSummary.Margin = new Thickness(6, 0, 6, 0);
-        var footer = new DockPanel();
-        footer.Children.Add(_trimSummary);
-        var hint = WorkspaceLabel(Loc.T(K.Editor.TimelineHint), 11);
-        hint.Foreground = Theme.TextDimBrush;
-        hint.Margin = new Thickness(10, 0, 6, 0);
-        hint.TextTrimming = TextTrimming.CharacterEllipsis;
-        hint.TextAlignment = TextAlignment.Right;
-        System.Windows.Automation.AutomationProperties.SetName(hint, hint.Text);
-        footer.Children.Add(hint);
-        panel.Children.Add(footer);
+        System.Windows.Automation.AutomationProperties.SetHelpText(_rangeCanvas, Loc.T(K.Editor.TimelineHint));
+        panel.Children.Add(_trimSummary);
         return panel;
     }
 
@@ -201,15 +193,18 @@ public sealed partial class EditorWindow
             double x = frame * px;
             context.DrawLine(tickPen, new Point(x, 16), new Point(x, 22));
         }
-        int labelStep = Math.Max(1, (int)Math.Ceiling((count - 1.0) * 88 / width));
+        int labelStep = Math.Max(1, (int)Math.Ceiling((count - 1.0) * 108 / width));
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var typeface = new Typeface("Segoe UI");
+        double nextLabel = 0;
         for (int index = 0; index < count; index += labelStep)
         {
             var label = new FormattedText(ClockText(FrameTime(index)), CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight, typeface, 10, text, dpi);
+                FlowDirection.LeftToRight, typeface, 13, text, dpi);
             double x = Math.Clamp(index * px - label.Width / 2, 0, Math.Max(0, width - label.Width));
-            context.DrawText(label, new Point(x, 31));
+            if (x < nextLabel) continue;
+            context.DrawText(label, new Point(x, 30));
+            nextLabel = x + label.Width + 12;
         }
         var handleBrush = new SolidColorBrush(trimmed ? Theme.Accent : Color.FromArgb(0x80, Theme.Text.R, Theme.Text.G, Theme.Text.B));
         context.DrawRoundedRectangle(handleBrush, null, TimelineHandleBounds(left, width), 2, 2);

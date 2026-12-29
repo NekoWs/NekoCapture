@@ -15,6 +15,7 @@ public sealed partial class SettingsWindow
     private Button AboutButton(Str text, bool accent = false)
     {
         var button = Fluent.RoundButton(Loc.T(text), accent ? Theme.Accent : Theme.RowBg, Theme.Text, 12, false);
+        button.FontSize = 14;
         button.Background = accent ? Theme.AccentBrush : Theme.RowBgBrush;
         button.Foreground = accent ? new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent)) : Theme.TextBrush;
         if (accent) _repaint.Add(() => button.Foreground = new SolidColorBrush(Fluent.OnAccentColor(Theme.Accent)));
@@ -35,7 +36,7 @@ public sealed partial class SettingsWindow
         AddProductText(new TextBlock { Text = Loc.T(K.About.Product), FontSize = 25,
             FontWeight = FontWeights.SemiBold, Foreground = Theme.TextBrush }, 0);
         AddProductText(new TextBlock { Text = Loc.F(K.About.Version, UpdateService.CurrentVersion),
-            Foreground = Theme.TextDimBrush, FontSize = 12, Margin = new Thickness(0, 5, 0, 0) }, 1);
+            Foreground = Theme.TextDimBrush, FontSize = 14, Margin = new Thickness(0, 5, 0, 0) }, 1);
         panel.Children.Add(product);
         panel.Children.Add(SettingsPageEntry("updates"));
         panel.Children.Add(SettingsPageEntry("project"));
@@ -53,7 +54,7 @@ public sealed partial class SettingsWindow
         var links = new StackPanel();
         links.Children.Add(new TextBlock
         {
-            Text = Loc.T(K.About.Project), FontSize = 13, FontWeight = FontWeights.SemiBold,
+            Text = Loc.T(K.About.Project), FontSize = 15, FontWeight = FontWeights.SemiBold,
             Foreground = Theme.TextBrush, Margin = new Thickness(2, 0, 2, 8),
         });
         var status = UiNote(""); status.Margin = new Thickness(2, 8, 2, 0); status.Visibility = Visibility.Collapsed;
@@ -71,8 +72,8 @@ public sealed partial class SettingsWindow
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var label = new StackPanel();
-            label.Children.Add(new TextBlock { Text = Loc.T(text), Foreground = Theme.TextBrush, FontSize = 13 });
-            label.Children.Add(new TextBlock { Text = detail, Foreground = Theme.TextDimBrush, FontSize = 11.5, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
+            label.Children.Add(new TextBlock { Text = Loc.T(text), Foreground = Theme.TextBrush, FontSize = 15 });
+            label.Children.Add(new TextBlock { Text = detail, Foreground = Theme.TextDimBrush, FontSize = 14, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
             row.Children.Add(label);
             var arrow = Fluent.Vector("external-link", 14, Theme.TextDimBrush);
             arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Margin = new Thickness(14, 0, 0, 0);

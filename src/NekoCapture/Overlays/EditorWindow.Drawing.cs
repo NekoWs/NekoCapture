@@ -59,7 +59,7 @@ public sealed partial class EditorWindow
     readonly Core.RangeDragState _rd = new();
     TimelineSurface _rangeCanvas = new()
     {
-        Height = 46,
+        Height = 50,
         Cursor = Cursors.Hand,
         ToolTip = Loc.T(K.Editor.TimelineHint),
     };
